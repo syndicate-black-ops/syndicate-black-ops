@@ -356,3 +356,109 @@ def track_moved_away(t):
     t.fire('kill_npc')
     t.flags('player2', '-FL_NOTARGET')
     t.flags('player1', '-FL_GODMODE')
+
+
+# ------------------------------------------------------------------------- a strike shows him (SBO 2.3)
+STRIKE_ROOM = ROOM
+PLAYER_AT = (-200, -200, 0)     # player1 strikes east at the victim next to him
+
+
+def strike_setup(t):
+    """player1 cloaked and standing still (render amount 30) at PLAYER_AT facing east, next to a victim Fed (a
+    prisoner with 1 health: it sees nobody; one hit of the Wong fists every player carries kills it, often gibbed)."""
+    t.point('monster_human_grunt', at=(-150, -200, 0), targetname='victim', angles='0 180 0', spawnflags='16')
+    cloaked_still(t, PLAYER_AT, 0)
+    t.cmd('player1', 'weapon_wong')
+    t.kv('victim', 'health', '1')
+    t.wait(1.0)
+
+
+def strike(t, mark='strike'):
+    t.teleport('player1', PLAYER_AT, yaw=0)
+    t.look('player1', 0, 0)
+    t.wait_frames(3)
+    t.mark(mark)
+    t.move('player1', 0, 0, 3, '+attack')
+
+
+def strike_end(t, *names):
+    for n in names:
+        t.fire('kill_' + n)
+    t.flags('player2', '-FL_NOTARGET')
+    t.flags('player1', '-FL_GODMODE')
+
+
+@S.test('a strike shows him: a Fed 566 units away that has the cloaked, still player in view does not see him, the '
+        'player kills a Fed next to him with one melee hit, and the watching Fed takes him as its enemy and fires',
+        players=2, size=STRIKE_ROOM, doc=DOC)
+def strike_seen(t):
+    fed(t, 'watch', (200, 200, 0), 225)            # facing the player (before: seen within 394 at the strike)
+    strike_setup(t)
+    wake_fed(t, 'watch')
+    t.wait(2.0)
+    t.snap('before', 'watch', 'enemy')
+    strike(t)
+    t.wait(3.0)
+    t.snap('after', 'watch', 'enemy')
+    t.expect.value('before', 'watch', 'enemy', '')
+    t.expect.damaged('victim', attacker='player1', after='strike', within=(0, 0.5))     # 1 health: killed
+    t.expect.value('after', 'watch', 'enemy', 'player')
+    t.expect.sound('weapons/', ent='watch', after='strike', min=1, chan=1)   # it fires at him
+    strike_end(t, 'watch')
+
+
+@S.test('a strike is seen only by a Fed that has him in view: a Fed 200 units away behind a wall and a Fed 316 units '
+        'away facing away do not take him as their enemy', players=2, size=STRIKE_ROOM, doc=DOC)
+def strike_unseen(t):
+    t.brush('func_wall', size=(200, 16, 256), at=(-150, -100, 0))
+    fed(t, 'walled', (-200, 0, 0), 270)             # facing the player, the wall between
+    fed(t, 'away', (100, -100, 0), 0)               # in the open, its back to the player
+    strike_setup(t)
+    wake_fed(t, 'walled')
+    wake_fed(t, 'away')
+    t.wait(2.0)
+    strike(t)
+    t.wait(3.5)
+    t.snap('after_w', 'walled', 'enemy')
+    t.snap('after_a', 'away', 'enemy')
+    t.expect.damaged('victim', attacker='player1', after='strike', within=(0, 0.5))     # 1 health: killed
+    t.expect.value('after_w', 'walled', 'enemy', '')
+    t.expect.value('after_a', 'away', 'enemy', '')
+    t.expect.sound('weapons/', ent='walled', after='strike', count=0, chan=1)
+    t.expect.sound('weapons/', ent='away', after='strike', count=0, chan=1)
+    strike_end(t, 'walled', 'away')
+
+
+@S.test('the strike shows him only for its moment: a Fed that wakes 1.5 s after the strike, facing him 566 units away, '
+        'does not see him', players=2, size=STRIKE_ROOM, doc=DOC)
+def strike_over(t):
+    fed(t, 'late', (200, 200, 0), 225)
+    strike_setup(t)
+    strike(t)
+    t.wait(1.5)
+    t.expect.damaged('victim', attacker='player1', after='strike', within=(0, 0.5))     # 1 health: killed
+    wake_fed(t, 'late')
+    t.mark('woken')
+    t.wait(3.0)
+    t.snap('after', 'late', 'enemy')
+    t.expect.value('after', 'late', 'enemy', '')
+    t.expect.sound('weapons/', ent='late', after='woken', count=0, chan=1)
+    strike_end(t, 'late')
+
+
+@S.test('sneaking: a cloaked player crouch-walks past an awake Fed that faces him, 200 units from it, without a '
+        'strike: it never takes him as its enemy', players=2, size=STRIKE_ROOM, doc=DOC)
+def strike_sneak(t):
+    fed(t, 'guard', (0, -100, 0), 90)                # facing north, across his path
+    cloaked_still(t, (-220, 100, 0), 0)
+    wake_fed(t, 'guard')
+    t.wait(1.0)
+    t.mark('sneak')
+    t.walk('player1', 400, 0, 5.0, '+duck')         # crouched (render amount 15: seen within 96), past the Fed
+    t.snap('pos', 'player1', 'origin')
+    t.wait(1.0)
+    t.snap('after', 'guard', 'enemy')
+    t.expect.value('pos', 'player1', 'origin.x', t._abs((100, 0, 0))[0], op='>')    # he walked past it
+    t.expect.value('after', 'guard', 'enemy', '')
+    t.expect.sound('weapons/', ent='guard', after='sneak', count=0, chan=1)
+    strike_end(t, 'guard')

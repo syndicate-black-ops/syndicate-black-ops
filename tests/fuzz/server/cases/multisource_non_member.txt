@@ -1,5 +1,6 @@
-# a multisource Used by an entity that is not one of its members toggles its last member's slot (HL SDK, 1.38),
-# without a console message (the button targets it: its only member; the Use from the world toggles the button's slot)
+# a multisource Used by an entity that is not one of its members toggles its last member's slot (HL SDK, 1.38) and
+# prints the "MultiSrc:Used by non member" warning once (Featureful) (the button targets it: its only member; the Use
+# from the world toggles the button's slot)
 map co_fuzz
 spawn multisource targetname m target relay_out
 spawn func_button model *1 target m
@@ -9,4 +10,4 @@ frames 3
 use 0 world
 frames 2
 expect Firing: (relay_out)
-expectn 0 MultiSrc:Used by non member
+expectn 1 MultiSrc:Used by non member

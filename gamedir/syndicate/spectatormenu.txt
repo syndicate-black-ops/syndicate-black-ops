@@ -37,6 +37,10 @@ CUSTOM "5" "#SBO_SpecMenu_MapBriefing"	"!MAPBRIEFING"
 
 "4" "#SBO_SpecMenu_Settings"
 {	
+	TOGGLE	"8" "#SBO_SpecMenu_BottomBar"	"spec_drawbottombar"
+	
+	TOGGLE	"7" "#SBO_SpecMenu_TopBar"		"spec_drawtopbar"
+	
 	TOGGLE 	"6" "#SBO_SpecMenu_ChatMessages"	"hud_saytext"
 	
 	TOGGLE	"5" "#SBO_SpecMenu_ShowStatus"	"spec_drawstatus"

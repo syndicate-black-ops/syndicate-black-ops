@@ -81,7 +81,7 @@ with tempfile.TemporaryDirectory() as t:
     rel = os.path.join(t, "rel")
     os.mkdir(rel)
     for n, body in (("manifest.json", '{"version": "4.0.0", "zip": "sbo-v4.0.0.zip"}'), ("manifest.json.sig", "x"),
-                    ("sbo-v4.0.0.zip", "z")):
+                    ("manifest.json.slhdsa", "s" * 29792), ("SHA256SUMS", "x"), ("sbo-v4.0.0.zip", "z")):
         with open(os.path.join(rel, n), "w") as f:
             f.write(body)
     r = notes("publish", "v4.0.0", rel, "--repo", "o/r", path=p)

@@ -1236,7 +1236,9 @@ void CEnvironment::UpdateRain(const RainData& rainData)
 
 			gEngfuncs.pEventAPI->EV_SetTraceHull( large_hull );
 			gEngfuncs.pEventAPI->EV_PlayerTrace( vecOrigin, vecEndPos, traceFlags, -1, &trace );
-			const char* pszTexture = gEngfuncs.pEventAPI->EV_TraceTexture( trace.ent, vecOrigin, trace.endpos );
+			// Featureful 369e8454: the texture is read along the rest of the way up, from where the trace stopped (from the
+			// particle's spot, rain and snow did not show in a custom view such as a trigger_camera's)
+			const char* pszTexture = gEngfuncs.pEventAPI->EV_TraceTexture( trace.ent, trace.endpos, vecEndPos );
 
 			if( allowIndoors || SkyAbove( trace, pszTexture ) )
 			{
@@ -1259,7 +1261,7 @@ void CEnvironment::UpdateRain(const RainData& rainData)
 
 						gEngfuncs.pEventAPI->EV_SetTraceHull( large_hull );
 						gEngfuncs.pEventAPI->EV_PlayerTrace( vecWindOrigin, vecEndPos, PM_WORLD_ONLY, -1, &trace );
-						pszTexture = gEngfuncs.pEventAPI->EV_TraceTexture( trace.ent, vecOrigin, trace.endpos );
+						pszTexture = gEngfuncs.pEventAPI->EV_TraceTexture( trace.ent, trace.endpos, vecEndPos );
 
 						if( allowIndoors || SkyAbove( trace, pszTexture ) )
 						{
@@ -1328,7 +1330,9 @@ void CEnvironment::UpdateSnow(const SnowData& snowData)
 
 			gEngfuncs.pEventAPI->EV_SetTraceHull( large_hull );
 			gEngfuncs.pEventAPI->EV_PlayerTrace( vecOrigin, vecEndPos, traceFlags, -1, &trace );
-			const char* pszTexture = gEngfuncs.pEventAPI->EV_TraceTexture( trace.ent, vecOrigin, trace.endpos );
+			// Featureful 369e8454: the texture is read along the rest of the way up, from where the trace stopped (from the
+			// particle's spot, rain and snow did not show in a custom view such as a trigger_camera's)
+			const char* pszTexture = gEngfuncs.pEventAPI->EV_TraceTexture( trace.ent, trace.endpos, vecEndPos );
 
 			if( allowIndoors || SkyAbove( trace, pszTexture ) )
 			{

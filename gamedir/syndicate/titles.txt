@@ -186,6 +186,16 @@ SBO_SpecMenu_TargetInfo
 Target Info
 }
 
+SBO_SpecMenu_TopBar
+{
+Top Bar
+}
+
+SBO_SpecMenu_BottomBar
+{
+Bottom Bar
+}
+
 SBO_SpecMenu_PlayerNames
 {
 Player Names

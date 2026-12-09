@@ -9,16 +9,22 @@
 //    drawn four times, mirrored, as high as the screen, black to the screen edges (DrawScaled);
 //  * software renderer (it can't stretch sprites): 1.38's pictures at pixel size with 1.38's code (Draw).
 // The renderer doesn't change while the game runs, so a client loads one family.
+// A spectator's first-person inset over a map overview (spec_pip) shows the watched player's zoom: the same picture,
+// in the inset's rectangle (DrawInset; hardware renderer), from a set made for its size (thin lines stay visible).
 //
 
 #include "hud.h"
 #include "cl_util.h"
+#include "vgui2/vgui2_api.h"	// VGui2_GmPip
 
-// scope_quad_*.spr: 512x512 tiles, the picture inside a border of 1 pixel (gen_scope_sprites.py: TILE, BORDER)
+// scope_quad_*.spr: 512x512 tiles (scope_quad_inset: 256x256), the picture inside a border of 1 pixel
+// (gen_scope_sprites.py: TILE, BORDER)
 #define SCOPE_TILE			512
+#define SCOPE_TILE_INSET	256
 #define SCOPE_BORDER		1
-#define SCOPE_INNER			( SCOPE_TILE - 2 * SCOPE_BORDER )
 #define SCOPE_SMALL_MAX		1020	// a picture up to this high uses scope_quad_small.spr (a picture of 1020 pixels)
+#define SCOPE_INSET_MAX		509		// an inset's picture up to this high uses scope_quad_inset.spr (508 pixels): from
+									// 0.35x (640x480) its 2-pixel lines stay visible; the small set's break up there
 
 // SBO 2.0: loads sprites/<name>.spr; 0 if the file is missing or not a sprite (the engine is only handed valid files)
 static HSPRITE ScopeLoadSprite( const char *pszName )
@@ -53,12 +59,12 @@ struct scope_piece_t
 	float ta, tb;
 };
 
-static int ScopePieces( int start, int side, int tiles, scope_piece_t *piece )
+static int ScopePieces( int start, int side, int tiles, int size, scope_piece_t *piece )
 {
 	const int mid = start + side / 2;
 	const int end = start + side;
 	const float flOuter = SCOPE_BORDER;
-	const float flInner = SCOPE_TILE - SCOPE_BORDER;
+	const float flInner = size - SCOPE_BORDER;
 
 	if ( tiles == 1 )
 	{
@@ -73,8 +79,9 @@ static int ScopePieces( int start, int side, int tiles, scope_piece_t *piece )
 	}
 
 	// 2 tiles: 510 pixels of the first, 510.5 of the second (the axis runs through the middle of its last pixel)
-	const float flAxis = SCOPE_TILE - 0.5f;
-	const int split = (int)( ( side / 2 ) * SCOPE_INNER / ( 2 * SCOPE_INNER + 0.5f ) + 0.5f );
+	const float flAxis = size - 0.5f;
+	const int inner = size - 2 * SCOPE_BORDER;
+	const int split = (int)( ( side / 2 ) * inner / ( 2 * inner + 0.5f ) + 0.5f );
 	const scope_piece_t p[4] =
 	{
 		{ start, start + split, 0, flOuter, flInner },
@@ -93,38 +100,53 @@ bool CHudSniper::UseScaled( void )
 	return HUD_IsHardware();
 }
 
+// SBO 2.0: a set of one tile: sprites/<name>.spr
+static void ScopeLoadOne( CHudSniper::quads_t &quads, const char *pszName, int size )
+{
+	memset( &quads, 0, sizeof( quads ) );
+	quads.h[0][0] = ScopeLoadSprite( pszName );
+	if ( quads.h[0][0] )
+	{
+		quads.tiles = 1;
+		quads.size = size;
+	}
+}
+
 // SBO 2.0: loads the quadrant for this screen: 2x2 tiles (a picture of 2041 pixels) or the small one (1020 pixels)
-// by the height of the picture on screen; the other one if a file is missing; none: no overlay.
+// by the height of the picture on screen; the other one if a file is missing; none: no overlay. And the two sets a
+// spectator's inset can use (DrawInset): scope_quad_inset (508 pixels) and scope_quad_small.
 void CHudSniper::LoadQuads( void )
 {
 	const bool bSmall = min( ScreenWidth, ScreenHeight ) <= SCOPE_SMALL_MAX;
 
-	m_iQuadTiles = 0;
+	memset( &m_Quads, 0, sizeof( m_Quads ) );
 
-	for ( int pass = 0; pass < 2 && !m_iQuadTiles; pass++ )
+	for ( int pass = 0; pass < 2 && !m_Quads.tiles; pass++ )
 	{
 		if ( bSmall == ( pass == 0 ) )
 		{
-			m_hQuad[0][0] = ScopeLoadSprite( "scope_quad_small" );
-			if ( m_hQuad[0][0] )
-				m_iQuadTiles = 1;
+			ScopeLoadOne( m_Quads, "scope_quad_small", SCOPE_TILE );
 		}
 		else
 		{
-			m_iQuadTiles = 2;
+			m_Quads.tiles = 2;
+			m_Quads.size = SCOPE_TILE;
 			for ( int row = 0; row < 2; row++ )
 			{
 				for ( int col = 0; col < 2; col++ )
 				{
 					char szName[32];
 					sprintf( szName, "scope_quad_%d%d", row + 1, col + 1 );
-					m_hQuad[row][col] = ScopeLoadSprite( szName );
-					if ( !m_hQuad[row][col] )
-						m_iQuadTiles = 0;
+					m_Quads.h[row][col] = ScopeLoadSprite( szName );
+					if ( !m_Quads.h[row][col] )
+						m_Quads.tiles = 0;
 				}
 			}
 		}
 	}
+
+	ScopeLoadOne( m_InsetQuads[0], "scope_quad_inset", SCOPE_TILE_INSET );
+	ScopeLoadOne( m_InsetQuads[1], "scope_quad_small", SCOPE_TILE );
 }
 
 int CHudSniper::VidInit( void )
@@ -142,7 +164,8 @@ int CHudSniper::VidInit( void )
 	m_hBottomRight = 0;
 	m_iBorderX = 0;
 	m_iBorderY = 0;
-	m_iQuadTiles = 0;
+	memset( &m_Quads, 0, sizeof( m_Quads ) );
+	memset( m_InsetQuads, 0, sizeof( m_InsetQuads ) );
 	m_bClassic = false;
 
 	if ( UseScaled() )
@@ -245,12 +268,14 @@ int CHudSniper::Draw( float flTime )
 	int i, j;
 	wrect_t nullrc;
 
+	DrawInset();
+
 	// 1.38 has no scope overlay from 1600 pixels wide (the 768x768 art can't cover the screen); SBO 2.0 has, on the
 	// hardware renderer (UseScaled), so this is left for the software renderer
 	if ( ScreenWidth >= 1600 && !UseScaled() )
 		return 1;
 
-	if ( !gHUD.IsZoomed() )
+	if ( !gHUD.IsZoomed( gHUD.m_iFOV ) )
 	{
 		if ( m_bDrawn )
 		{
@@ -274,7 +299,16 @@ int CHudSniper::Draw( float flTime )
 	}
 
 	if ( UseScaled() )
-		return DrawScaled();
+	{
+		// a sprite is missing: no overlay (the weapon's crosshair stays)
+		if ( !DrawScaled( m_Quads, 0, 0, ScreenWidth, ScreenHeight ) )
+			return 1;
+
+		memset( &nullrc, 0, sizeof( nullrc ) );
+		SetCrosshair( 0, nullrc, 0, 0, 0 );
+		m_bDrawn = true;
+		return 1;
+	}
 
 	// SBO 2.0: a sprite is missing: no overlay (the weapon's crosshair stays)
 	if ( !m_bClassic )
@@ -394,53 +428,75 @@ int CHudSniper::Draw( float flTime )
 	return 1;
 }
 
-// SBO 2.0: the scope picture as a centered square as high as the screen (min: or as wide, on a screen higher than
-// wide), as 1.38's is at 1024x768 and 640x480: its top left quadrant (m_hQuad) drawn four times, mirrored. Black from
-// it to the screen edges. Screen pixels: the same picture with and without hud_scale.
-int CHudSniper::DrawScaled( void )
+// SBO 2.0: the scope picture as a centered square as high as the rectangle (min: or as wide, on a rectangle higher
+// than wide), as 1.38's is at 1024x768 and 640x480: its top left quadrant (quads) drawn four times, mirrored. Black
+// from it to the rectangle's edges. Screen pixels: the same picture with and without hud_scale. The rectangle is the
+// screen (first person) or a spectator's inset (DrawInset). False: a sprite is missing, nothing drawn.
+bool CHudSniper::DrawScaled( const quads_t &quads, int left, int top, int width, int height )
 {
-	// a sprite is missing: no overlay (the weapon's crosshair stays)
-	if ( !m_iQuadTiles )
-		return 1;
+	if ( !quads.tiles || width <= 0 || height <= 0 )
+		return false;
 
-	const int width = ScreenWidth;
-	const int height = ScreenHeight;
+	const int right = left + width;
+	const int bottom = top + height;
 	const int side = min( width, height );
-	const int x0 = ( width - side ) / 2;
-	const int y0 = ( height - side ) / 2;
+	const int x0 = left + ( width - side ) / 2;
+	const int y0 = top + ( height - side ) / 2;
 
 	// black around the picture: the black texels in the corner of the first tile, stretched
-	SPR_Set( m_hQuad[0][0], 255, 255, 255 );
-	if ( x0 > 0 )
+	SPR_Set( quads.h[0][0], 255, 255, 255 );
+	if ( x0 > left )
 	{
-		SPR_DrawTexels( 0, 0, 0, x0, height, 2, 2, 6, 6, false );
-		SPR_DrawTexels( 0, x0 + side, 0, width, height, 2, 2, 6, 6, false );
+		SPR_DrawTexels( 0, left, top, x0, bottom, 2, 2, 6, 6, false );
+		SPR_DrawTexels( 0, x0 + side, top, right, bottom, 2, 2, 6, 6, false );
 	}
-	if ( y0 > 0 )
+	if ( y0 > top )
 	{
-		SPR_DrawTexels( 0, x0, 0, x0 + side, y0, 2, 2, 6, 6, false );
-		SPR_DrawTexels( 0, x0, y0 + side, x0 + side, height, 2, 2, 6, 6, false );
+		SPR_DrawTexels( 0, x0, top, x0 + side, y0, 2, 2, 6, 6, false );
+		SPR_DrawTexels( 0, x0, y0 + side, x0 + side, bottom, 2, 2, 6, 6, false );
 	}
 
 	scope_piece_t px[4], py[4];
-	const int n = ScopePieces( x0, side, m_iQuadTiles, px );
-	ScopePieces( y0, side, m_iQuadTiles, py );
+	const int n = ScopePieces( x0, side, quads.tiles, quads.size, px );
+	ScopePieces( y0, side, quads.tiles, quads.size, py );
 
 	for ( int row = 0; row < n; row++ )
 	{
 		for ( int col = 0; col < n; col++ )
 		{
-			SPR_Set( m_hQuad[py[row].tile][px[col].tile], 255, 255, 255 );
+			SPR_Set( quads.h[py[row].tile][px[col].tile], 255, 255, 255 );
 			SPR_DrawTexels( 0, px[col].a, py[row].a, px[col].b, py[row].b, px[col].ta, py[row].ta, px[col].tb, py[row].tb, true );
 		}
 	}
 
-	wrect_t nullrc;
-	memset( &nullrc, 0, sizeof( nullrc ) );
-	SetCrosshair( 0, nullrc, 0, 0, 0 );
+	return true;
+}
 
-	m_bDrawn = true;
-	return 1;
+// SBO 2.0: a spectator over a map overview with the first-person inset (spec_pip) sees the watched player through it
+// at that player's FOV (CHud::Think: m_iRenderFOV; the HUD's m_iFOV stays the spectator's own, so Draw draws no scope
+// over the map). A zoom there gets the scope picture inside the inset's rectangle (view.cpp's inset viewport), as
+// first person draws it on the screen. The crosshair is the spectator mode's and stays. Hardware renderer only: the
+// software renderer's 1.38 pictures can't be scaled to the inset. The set is chosen by the picture's height there:
+// the screen's sets shrunk that far skip pixels and the reticle's thin lines break up (1080p: 405 pixels, 0.2x of
+// the 2041 set); scope_quad_inset up to SCOPE_INSET_MAX, else scope_quad_small; the other one if a file is missing.
+void CHudSniper::DrawInset( void )
+{
+	if ( !g_iUser1 || !UseScaled() || gHUD.m_Spectator.InsetMode() != INSET_IN_EYE || !gHUD.IsZoomed( gHUD.m_iRenderFOV ) )
+		return;
+
+	// the GM players window's View takes the inset's render pass (V_CalcSpectatorRefdef)
+	int iPip, px, py, pw, ph;
+	if ( VGui2_GmPip( iPip, px, py, pw, ph ) )
+		return;
+
+	const int x = XRES( gHUD.m_Spectator.m_OverviewData.insetWindowX );
+	const int y = YRES( gHUD.m_Spectator.m_OverviewData.insetWindowY );
+	const int w = XRES( gHUD.m_Spectator.m_OverviewData.insetWindowWidth );
+	const int h = YRES( gHUD.m_Spectator.m_OverviewData.insetWindowHeight );
+	const int first = min( w, h ) <= SCOPE_INSET_MAX ? 0 : 1;
+
+	if ( !DrawScaled( m_InsetQuads[first], x, y, w, h ) )
+		DrawScaled( m_InsetQuads[1 - first], x, y, w, h );
 }
 
 int CHudSniper::Init( void )

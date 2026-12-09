@@ -321,6 +321,7 @@ int CChainsaw::Swing( int fFirst )
 					EMIT_SOUND_DYN(ENT(m_pPlayer->pev), CHAN_ITEM, "weapons/chain_hitbody1.wav", 1, ATTN_NORM, 0, PITCH_NORM); break;
 				}
 				m_pPlayer->m_iWeaponVolume = CHAINSAW_BODYHIT_VOLUME;
+				m_pPlayer->CloakStrike();	// SBO 2.3: the strike shows a cloaked player to the monsters that see it
 				if ( !pEntity->IsAlive() )
 					  return TRUE;
 				else

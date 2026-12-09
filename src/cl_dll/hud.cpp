@@ -459,7 +459,8 @@ void CHud :: Init( void )
 	CVAR_CREATE( "cl_autowepswitch", "1", FCVAR_ARCHIVE | FCVAR_USERINFO );
 	WeaponHand_Init();	// SBO 2.0: cl_righthand (weapon_hand.cpp)
 	// SBO: the player's name color, separate from the name (userinfo, like topcolor / bottomcolor: the engine sends it
-	// to every client, which draw the name in it: chat, scoreboard, kill feed, voice labels, status bar). Values as hud_chat_color:
+	// to every client, which draw the name in it: chat, scoreboard, kill feed, voice labels, status bar, spectator
+	// bar). Values as hud_chat_color:
 	// 0 none, 1..8 the ^1..^8 colors, xRRGGBB (e.g. x40A0FF; xRGB = x4AF too) any color. Set by the chat color picker ("Name").
 	// (hud_chat_color, the color of the player's chat text, is a userinfo cvar too: vgui2/hud_chat.cpp.)
 	CVAR_CREATE( "namecolor", "0", FCVAR_ARCHIVE | FCVAR_USERINFO );
@@ -825,12 +826,12 @@ float HUD_GetFOV( void )
 	return g_lastFOV;
 }
 
-bool CHud::IsZoomed( void )
+bool CHud::IsZoomed( int fov )
 {
-	if ( m_iFOV >= 90 )
+	if ( fov >= 90 )
 		return false;
 
-	return !default_fov || m_iFOV < default_fov->value;
+	return !default_fov || fov < default_fov->value;
 }
 
 int CHud::MsgFunc_SetFOV(const char *pszName,  int iSize, void *pbuf)

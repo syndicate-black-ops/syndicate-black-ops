@@ -283,6 +283,30 @@ void CPathTrack::SetPrevious( CPathTrack *pprev )
 }
 
 
+// The last enabled path_track from here on (backward: through the previous ones): where a train's dead end is.
+// A path that loops back on itself has no end: this one. Two racing pointers, so a loop ends the walk; the trains'
+// DeadEnd walked until no next track, forever on a loop of path_tracks at one origin (where LookAhead now gives up)
+CPathTrack *CPathTrack :: PathEnd( int backward )
+{
+	CPathTrack *pSlow = this, *pFast = this;
+
+	for ( ;; )
+	{
+		for ( int i = 0; i < 2; i++ )
+		{
+			CPathTrack *pNext = ValidPath( backward ? pFast->GetPrevious() : pFast->GetNext(), TRUE );
+			if ( !pNext )
+				return pFast;
+			pFast = pNext;
+		}
+
+		pSlow = ValidPath( backward ? pSlow->GetPrevious() : pSlow->GetNext(), TRUE );
+		if ( pSlow == pFast )
+			return this;
+	}
+}
+
+
 // Assumes this is ALWAYS enabled
 CPathTrack *CPathTrack :: LookAhead( Vector *origin, float dist, int move )
 {
@@ -291,6 +315,12 @@ CPathTrack *CPathTrack :: LookAhead( Vector *origin, float dist, int move )
 	
 	pcurrent = this;
 	Vector currentPos = *origin;
+
+	// Neighbour path_tracks at one origin would loop here forever (Featureful dd351ba1): give up after
+	// MAX_STALLED_STEPS steps in a row that do not move.
+	const float MOVE_EPSILON = 0.03125f;
+	const int MAX_STALLED_STEPS = 32;
+	int stalled = 0;
 
 	if ( dist < 0 )		// Travelling backwards through path
 	{
@@ -323,6 +353,19 @@ CPathTrack *CPathTrack :: LookAhead( Vector *origin, float dist, int move )
 					return NULL;
 
 				pcurrent = pcurrent->GetPrevious();
+			}
+
+			if ( length < MOVE_EPSILON )
+			{
+				if ( ++stalled > MAX_STALLED_STEPS )
+				{
+					ALERT( at_error, "%s '%s': looped sequence with zero-distance!\n", STRING(pev->classname), STRING(pev->targetname) );
+					return NULL;
+				}
+			}
+			else
+			{
+				stalled = 0;
 			}
 		}
 		*origin = currentPos;
@@ -357,6 +400,19 @@ CPathTrack *CPathTrack :: LookAhead( Vector *origin, float dist, int move )
 				currentPos = pcurrent->GetNext()->pev->origin;
 				pcurrent = pcurrent->GetNext();
 				*origin = currentPos;
+			}
+
+			if ( length < MOVE_EPSILON )
+			{
+				if ( ++stalled > MAX_STALLED_STEPS )
+				{
+					ALERT( at_error, "%s '%s': looped sequence with zero-distance!\n", STRING(pev->classname), STRING(pev->targetname) );
+					return NULL;
+				}
+			}
+			else
+			{
+				stalled = 0;
 			}
 		}
 		*origin = currentPos;

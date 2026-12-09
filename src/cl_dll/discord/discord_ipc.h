@@ -29,6 +29,17 @@ std::string JsonEscape(const char *s);
 //! Value of the first "key" at any depth in json (string unescaped, or a number/literal as text), "" if missing.
 //! Enough for Discord's small event payloads.
 std::string JsonField(const std::string &json, const char *key);
+//! The part of json from the first "key" on (e.g. "user" for data.user), "" if missing: JsonField on the result
+//! reads that object's fields first.
+std::string JsonFrom(const std::string &json, const char *key);
+
+//! This process's ID (SET_ACTIVITY's and SEND_ACTIVITY_JOIN_INVITE's "pid").
+unsigned long ProcessId();
+
+//! Steam's 64-bit game ID of a GoldSrc mod, as decimal text: CRC32 of the mod folder name with the top bit set,
+//! game type 1 (mod), the base game's app ID (70 = Half-Life). steam://rungameid/<it> starts the mod through Steam
+//! (discord-rpc's Discord_RegisterSteamGame; OpenAG's STEAM_APP_ID is SteamModGameId(70, "ag")).
+std::string SteamModGameId(unsigned appId, const char *modDir);
 
 class IpcClient
 {

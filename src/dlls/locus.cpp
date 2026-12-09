@@ -129,7 +129,7 @@ void Locus_StringToRandomVector( float *pVector, const char *pString )
 static const char *Locus_Classname( CBaseEntity *pEntity ) { return pEntity ? STRING( pEntity->pev->classname ) : ""; }
 static const char *Locus_Targetname( CBaseEntity *pEntity ) { return pEntity ? STRING( pEntity->pev->targetname ) : ""; }
 
-BOOL TryCalcLocus_Position( CBaseEntity *pEntity, CBaseEntity *pLocus, const char *szText, Vector &result, BOOL showError )
+BOOL TryCalcLocus_Position( CBaseEntity *pEntity, CBaseEntity *pLocus, const char *szText, Vector &result, BOOL showError, CBaseEntity **pFoundEntity )
 {
 	LOCUS_GUARD();
 
@@ -148,7 +148,11 @@ BOOL TryCalcLocus_Position( CBaseEntity *pEntity, CBaseEntity *pLocus, const cha
 	{
 		CBaseEntity *pCalc = Locus_FindEntity( NULL, szText, pLocus );
 		if ( pCalc )
+		{
+			if ( pFoundEntity )
+				*pFoundEntity = pCalc;
 			ok = pCalc->CalcPosition( pLocus, &tmp );
+		}
 		else if ( showError )
 			ALERT( at_console, "%s \"%s\" has bad or missing [LP] value \"%s\"\n", Locus_Classname( pEntity ), Locus_Targetname( pEntity ), szText );
 	}

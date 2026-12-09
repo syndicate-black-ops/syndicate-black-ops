@@ -3,9 +3,12 @@
   "extends": [
     "config:recommended",
     "helpers:pinGitHubActionDigests",
-    ":semanticCommitsDisabled"
+    ":semanticCommitsDisabled",
+    "local>infra/renovate/renovate-config"
   ],
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "labels": [
     "dependencies"
   ],
@@ -18,9 +21,16 @@
   ],
   "packageRules": [
     {
-      "description": "GitHub Actions: one PR for minor and patch updates (SHA pins with the version in a comment)",
-      "matchManagers": [
-        "github-actions"
+      "description": "Major updates open no merge request until approved on the Dependency Dashboard",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Docs site (docs-site/: npm packages, the website workflow's Node) and the docs CI job's node image: one merge request; GitLab runs only docs-check for it",
+      "matchFileNames": [
+        "docs-site/**"
       ],
       "matchUpdateTypes": [
         "minor",
@@ -28,7 +38,74 @@
         "digest",
         "pinDigest"
       ],
-      "groupName": "GitHub Actions"
+      "groupName": "docs site",
+      "groupSlug": "docs-site"
+    },
+    {
+      "description": "The docs CI job's node image (.gitlab-ci.yml) goes with the docs site",
+      "matchFileNames": [
+        ".gitlab-ci.yml"
+      ],
+      "matchDepNames": [
+        "node"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "docs site",
+      "groupSlug": "docs-site"
+    },
+    {
+      "description": "Aurora editor (tools/aurora-editor/: emsdk, Dockerfile syntax): one merge request; no GitLab job uses it",
+      "matchFileNames": [
+        "tools/aurora-editor/**"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "Aurora editor",
+      "groupSlug": "aurora-editor"
+    },
+    {
+      "description": "Build-image Dockerfiles (docker/): one merge request; CI uses the pinned registry images, so no GitLab job runs",
+      "matchFileNames": [
+        "docker/**"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "build images",
+      "groupSlug": "build-images"
+    },
+    {
+      "description": "GitHub workflows (.github/: actions as SHA pins with the version in a comment, SNIPER_IMAGE): one merge request; they run on GitHub only",
+      "matchFileNames": [
+        ".github/**"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "GitHub Actions",
+      "groupSlug": "github-actions"
+    },
+    {
+      "description": "Steam Runtime sniper SDK image in the GitHub workflows: updated by hand together with GitLab's mirror (CI variable SNIPER_IMAGE), so GitHub and GitLab build with the same toolchain",
+      "matchPackageNames": [
+        "registry.gitlab.steamos.cloud/steamrt/sniper/sdk"
+      ],
+      "enabled": false
     }
   ],
   "customManagers": [
@@ -44,5 +121,10 @@
       "datasourceTemplate": "docker",
       "versioningTemplate": "loose"
     }
-  ]
+  ],
+  "timezone": "America/New_York",
+  "schedule": [
+    "* 0-5 * * 1"
+  ],
+  "prConcurrentLimit": 4
 }

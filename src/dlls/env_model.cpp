@@ -45,6 +45,7 @@ public:
 	// SBO 2.1 (Spirit of Half-Life): On while it plays its "on" sequence, Off while it is off ("Initially Off")
 	STATE GetState( CBaseEntity *pActivator ) { return ( pev->spawnflags & SF_ENVMODEL_OFF ) ? STATE_OFF : STATE_ON; }
 	int	ObjectCaps( void ) { return CBaseEntity::ObjectCaps() & ~FCAP_ACROSS_TRANSITION; }
+	void SetObjectCollisionBox( void );	// Featureful 52d937c1
 
 	virtual int		Save( CSave &save );
 	virtual int		Restore( CRestore &restore );
@@ -333,6 +334,31 @@ void CEnvModel::Think( void )
 		}
 	}
 	pev->nextthink = gpGlobals->time + 0.1;
+}
+
+// Featureful 52d937c1: a model that is not solid had a point as its box, so the engine stopped sending it
+// as soon as its origin left a player's view, however large the model. Its box is now the sequence's box (scaled).
+// The solid ones keep their collision box (Featureful: "Solid"; SBO also "Solid (model hitboxes)").
+void CEnvModel::SetObjectCollisionBox( void )
+{
+	if ( pev->spawnflags & ( SF_ENVMODEL_SOLID | SF_ENVMODEL_SOLID_HITBOXES ) )
+	{
+		CBaseAnimating::SetObjectCollisionBox();
+		return;
+	}
+
+	studiohdr_t *phdr = (studiohdr_t *)GET_MODEL_PTR( ENT( pev ) );
+	Vector mins, maxs;
+	if ( phdr && pev->sequence >= 0 && pev->sequence < phdr->numseq && ExtractBbox( pev->sequence, mins, maxs ) )
+	{
+		const float scale = pev->scale > 0.0f ? pev->scale : 1.0f;
+		pev->absmin = pev->origin + mins * scale;
+		pev->absmax = pev->origin + maxs * scale;
+	}
+	else
+	{
+		CBaseAnimating::SetObjectCollisionBox();
+	}
 }
 
 void CEnvModel::SetSequence( void )

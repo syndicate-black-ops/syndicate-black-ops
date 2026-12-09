@@ -284,6 +284,7 @@ int CWong::Swing( int fFirst )
 			if ( pEntity->Classify() != CLASS_NONE && pEntity->Classify() != CLASS_MACHINE )
 			{
 				m_pPlayer->m_iWeaponVolume = WONG_BODYHIT_VOLUME;
+				m_pPlayer->CloakStrike();	// SBO 2.3: the strike shows a cloaked player to the monsters that see it
 				if ( !pEntity->IsAlive() )
 					  return TRUE;
 				// SBO: SDK's `else flVol = 0.1;` removed (flVol is unused; the dead store would leave 0.1f in .rodata)

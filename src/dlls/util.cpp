@@ -115,8 +115,12 @@ float UTIL_SharedRandomFloat( unsigned int seed, float low, float high )
 {
 	//
 	unsigned int range;
+	unsigned int lowBits, highBits;
 
-	U_Srand( (int)seed + *(int *)&low + *(int *)&high );
+	// the float bits summed as unsigned: the same seed as a two's complement int sum, without signed overflow
+	memcpy( &lowBits, &low, sizeof( lowBits ) );
+	memcpy( &highBits, &high, sizeof( highBits ) );
+	U_Srand( seed + lowBits + highBits );
 
 	U_Random();
 	U_Random();
@@ -740,10 +744,10 @@ static short FixedSigned16( float value, float scale )
 
 // Shake the screen of all clients within radius
 // radius == 0, shake all clients
-// UNDONE: Allow caller to shake clients not ONGROUND?
+// air: also players who are not on the ground (Featureful 39f463d7, env_shake "Affect in air")
 // UNDONE: Fix falloff model (disabled)?
 // UNDONE: Affect user controls?
-void UTIL_ScreenShake( const Vector &center, float amplitude, float frequency, float duration, float radius )
+void UTIL_ScreenShake( const Vector &center, float amplitude, float frequency, float duration, float radius, bool air )
 {
 	int			i;
 	float		localAmplitude;
@@ -756,7 +760,10 @@ void UTIL_ScreenShake( const Vector &center, float amplitude, float frequency, f
 	{
 		CBaseEntity *pPlayer = UTIL_PlayerByIndex( i );
 
-		if ( !pPlayer || !(pPlayer->pev->flags & FL_ONGROUND) )	// Don't shake if not onground
+		if ( !pPlayer )
+			continue;
+
+		if ( !air && !(pPlayer->pev->flags & FL_ONGROUND) )	// Don't shake if not onground
 			continue;
 
 		localAmplitude = 0;

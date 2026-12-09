@@ -31,6 +31,7 @@ extern float *GetClientColor(int clientIndex); // death.cpp
 extern float *GetTeamColor(int teamNumber);    // death.cpp
 extern int g_iVisibleMouse; // inputw32.cpp: SBO's viewport wants the cursor
 void IN_ReleaseRelativeMouse( void ); // inputw32.cpp
+void IN_GameUIHidden( void ); // inputw32.cpp
 
 //-----------------------------------------------------------------------------
 // Engine function table: engine/cdll_int.h's cl_enginefunc_t has the full
@@ -94,6 +95,9 @@ void ResetSpecTarget()
 
 int MsgFunc_SpecHealth2(const char *pszName, int iSize, void *pbuf)
 {
+	const int iOldPlayer = s_SpecTarget.player;
+	const int iOldViewModel = s_SpecTarget.viewModel;
+
 	BEGIN_READ(pbuf, iSize);
 	s_SpecTarget.player = READ_BYTE();
 	s_SpecTarget.health = READ_SHORT();
@@ -102,6 +106,14 @@ int MsgFunc_SpecHealth2(const char *pszName, int iSize, void *pbuf)
 	s_SpecTarget.flags = READ_BYTE();
 	s_SpecTarget.brWins = READ_BYTE();
 	s_SpecTarget.viewModel = (iSize >= 10) ? READ_SHORT() : -1;
+
+	// A new view model for the first-person inset (view.cpp V_CalcSpectatorRefdef) starts from its first animation
+	// here, when the message arrives. The server sends the weapon's draw animation right after this message, in the
+	// same packet (weapons.cpp SendWeaponAnimToObservers); a reset when the inset is next drawn replaced it with the
+	// idle. First person as the main view takes its view model and animations from the client data instead.
+	if (g_iUser1 != OBS_IN_EYE && s_SpecTarget.viewModel > 0
+		&& (s_SpecTarget.viewModel != iOldViewModel || s_SpecTarget.player != iOldPlayer))
+		gEngfuncs.pfnWeaponAnim(0, 0);
 	return 1;
 }
 
@@ -123,6 +135,7 @@ public:
 		VGui2_Chat_InitHUDData();
 		VGui2_Tutor_Reset(); // CS:CZ tutor window: a new map / connection (the server forgets its queue too)
 		VGui2_GameTimer_Reset(); // game_timer: the new map's timers follow with the HUD initialisation
+		VGui2_HudHint_Reset(); // env_hudhint: hints of the old map / connection go
 		VGui2_Objectives_Reset(); // trigger_objective: the server sends the list again
 		VGui2_MessageBox_Reset(); // game_messagebox: the server sends the open boxes again after InitHUD
 		VGui2_GmSpawn_Reset();   // GM mode: the server sends the Game Master's state again
@@ -335,6 +348,9 @@ void SboHud_InitChat()
 
 	// game_timer HUD timer (the GameTimer message; docs/GAME_TIMER.md)
 	VGui2_GameTimer_Init();
+
+	// env_hudhint key hints (the HudHint message)
+	VGui2_HudHint_Init();
 
 	// trigger_objective list (the Objective message; docs/OBJECTIVES.md)
 	VGui2_Objectives_Init();
@@ -871,6 +887,11 @@ float GetHudTime()
 void ReleaseMouseForCursor()
 {
 	IN_ReleaseRelativeMouse();
+}
+
+void GameUIHidden()
+{
+	IN_GameUIHidden();
 }
 
 //-----------------------------------------------------------------------------

@@ -366,6 +366,7 @@ public:
 	virtual void ResetEmptySound( void );
 
 	virtual void SendWeaponAnim( int iAnim, int skiplocal = 1, int body = 0 );  // skiplocal is 1 if client is predicting weapon animations
+	void SendWeaponAnimToObservers( int iAnim );	// SBO 2.0: the animation to the clients watching the player (weapons.cpp)
 
 	virtual BOOL CanDeploy( void );
 	virtual BOOL IsUseable( void );

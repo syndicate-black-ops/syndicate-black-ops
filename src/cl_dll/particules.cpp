@@ -96,6 +96,7 @@ bool CParticulesEmetteur::SetEmetteur( int iNumParticules, int iHeight, Vector v
 		m_pParticules[i].active = true;
 	}
 
+	m_flStepTime = 0;
 	m_hSprite = SPR_Load( "sprites/p_beam.spr" );
 	m_pNext = NULL;
 
@@ -194,7 +195,34 @@ void CParticulesEmetteur::ChangeState( void )
 		m_bActive = true;
 }
 
+/*
+=================
+CParticulesEmetteur::EvolueParticules
+
+SBO 2.3: as CSmokeEmit::UpdateMouvementPhysics: 1.38 aged the flames once per drawn frame (StepParticules: the int
+age grew by the truncated frame time * 90 plus a random -40..75 per frame), so they burned out faster the higher
+the frame rate. The update runs in fixed 1/72 s steps of that code (GoldSrc's old fps_max default): the 72 fps look
+at every frame rate.
+=================
+*/
+#define FLAME_STEP_TIME		( 1.0 / 72.0 )
+#define FLAME_MAX_CATCHUP	0.25	// at most this much frame time stepped at once (a hitch, the overview)
+
 void CParticulesEmetteur::EvolueParticules( double flTime )
+{
+	if ( flTime > 0 )
+		m_flStepTime += flTime;
+	if ( m_flStepTime > FLAME_MAX_CATCHUP )
+		m_flStepTime = FLAME_MAX_CATCHUP;
+
+	while ( m_flStepTime >= FLAME_STEP_TIME )
+	{
+		m_flStepTime -= FLAME_STEP_TIME;
+		StepParticules( FLAME_STEP_TIME );
+	}
+}
+
+void CParticulesEmetteur::StepParticules( double flTime )
 {
 	int i;
 
@@ -297,6 +325,8 @@ bool CSmokeEmit::SetEmetteur( int iNumParticules, int iHeight, Vector vecOrigin,
 	}
 
 	m_flLastEmit = gHUD.m_flTime;
+	m_flSimTime = gHUD.m_flTime;
+	m_flStepTime = 0;
 	m_hSprite = SPR_Load( "sprites/ballsmoke.spr" );
 	m_pNext = NULL;
 
@@ -411,7 +441,37 @@ bool CSmokeEmit::ProduceSmokePuffNew( void )
 	return false;
 }
 
+/*
+=================
+CSmokeEmit::UpdateMouvementPhysics
+
+SBO 2.3: 1.38 moved the smoke once per drawn frame with integer steps (StepPhysics): a particle's age (an int) grew
+by the truncated frame time * 90, and the fall (bRalentissement) and the side drift (Mouvement, iFrontWind /
+iSideWind) were fixed amounts per frame. So the look depended on the frame rate: at the 72 fps of GoldSrc's old
+fps_max default the age grew 1 per frame (a puff lived iHauteur / 72 s, grew to iMaxSize and faded); above 90 fps the
+age never grew, so the puffs never faded or ended and kept sinking (under the map) or drifting (across the map) as
+long as the map ran. The update runs in fixed 1/72 s steps of that code, whatever the frame rate: the 72 fps look.
+=================
+*/
+#define SMOKE_STEP_TIME		( 1.0 / 72.0 )
+#define SMOKE_MAX_CATCHUP	0.25	// at most this much frame time stepped at once (a hitch, the overview)
+
 void CSmokeEmit::UpdateMouvementPhysics( double flTime )
+{
+	if ( flTime > 0 )
+		m_flStepTime += flTime;
+	if ( m_flStepTime > SMOKE_MAX_CATCHUP )
+		m_flStepTime = SMOKE_MAX_CATCHUP;
+
+	while ( m_flStepTime >= SMOKE_STEP_TIME )
+	{
+		m_flStepTime -= SMOKE_STEP_TIME;
+		m_flSimTime += SMOKE_STEP_TIME;
+		StepPhysics( SMOKE_STEP_TIME );
+	}
+}
+
+void CSmokeEmit::StepPhysics( double flTime )
 {
 	for ( int i = 0; i < m_iNumParticules; i++ )
 	{
@@ -474,9 +534,9 @@ void CSmokeEmit::UpdateMouvementPhysics( double flTime )
 		}
 	}
 
-	if ( gHUD.m_flTime - m_flLastEmit >= 0.05 && m_bActive )
+	if ( m_flSimTime - m_flLastEmit >= 0.05 && m_bActive )
 	{
-		m_flLastEmit = gHUD.m_flTime;
+		m_flLastEmit = m_flSimTime;
 		ProduceSmokePuffNew();
 	}
 }

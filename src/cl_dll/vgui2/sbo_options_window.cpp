@@ -57,6 +57,7 @@
 #include "sbo_options.h"
 #include "sbo_options_window.h"
 #include "sbo_create_server.h"
+#include "sbo_key_bindings.h"
 #include "sbo_server_browser.h"
 #include "sbo_script_file.h"
 #include "sbo_settings_window.h"
@@ -127,50 +128,6 @@ std::string LocalizedText(const std::string &text)
 		}
 	}
 	return text;
-}
-
-//! "command" "text" pairs of a GameUI list file (kb_act.lst, kb_def.lst): quoted or bare tokens, // comments
-std::vector<std::pair<std::string, std::string>> ParsePairs(const std::string &text, size_t maxPairs)
-{
-	std::vector<std::string> toks;
-	size_t i = 0;
-	while (i < text.size() && toks.size() < maxPairs * 2)
-	{
-		const char c = text[i];
-		if ((unsigned char)c <= ' ')
-		{
-			i++;
-			continue;
-		}
-		if (c == '/' && i + 1 < text.size() && text[i + 1] == '/')
-		{
-			while (i < text.size() && text[i] != '\n')
-				i++;
-			continue;
-		}
-		std::string tok;
-		if (c == '"')
-		{
-			i++;
-			while (i < text.size() && text[i] != '"' && tok.size() < 128)
-				tok += text[i++];
-			while (i < text.size() && text[i] != '"')
-				i++;
-			i++;
-		}
-		else
-		{
-			while (i < text.size() && (unsigned char)text[i] > ' ' && tok.size() < 128)
-				tok += text[i++];
-			while (i < text.size() && (unsigned char)text[i] > ' ')
-				i++;
-		}
-		toks.push_back(tok);
-	}
-	std::vector<std::pair<std::string, std::string>> pairs;
-	for (size_t k = 0; k + 1 < toks.size(); k += 2)
-		pairs.push_back(std::make_pair(toks[k], toks[k + 1]));
-	return pairs;
 }
 
 //-----------------------------------------------------------------------------
@@ -651,7 +608,7 @@ public:
 		{
 			m_Items.clear();
 			ReadFile("gfx/shell/kb_act.lst", text, 64 * 1024);
-			for (const auto &p : ParsePairs(text, 512))
+			for (const auto &p : sboui::ParseKeyListPairs(text, 512))
 			{
 				Item it;
 				it.command = p.first;
@@ -706,7 +663,7 @@ public:
 				}
 			}
 			ReadFile("gfx/shell/kb_def.lst", text, 64 * 1024);
-			for (const auto &p : ParsePairs(text, 512))
+			for (const auto &p : sboui::ParseKeyListPairs(text, 512))
 				Bind(p.second, p.first);
 			if (Item *it = Find("toggleconsole"))
 			{

@@ -30,6 +30,7 @@
 #include "soundent.h"
 #include "decals.h"
 #include "gamerules.h"
+#include "pm_shared.h"	// OBS_* (SendWeaponAnimToObservers)
 #include "game.h"
 #include "pm_defs.h"
 
@@ -896,6 +897,8 @@ void CBasePlayerWeapon::SendWeaponAnim( int iAnim, int skiplocal, int body )
 
 	m_pPlayer->pev->weaponanim = iAnim;
 
+	SendWeaponAnimToObservers( iAnim );
+
 #if defined( CLIENT_WEAPONS )
 	if ( skiplocal && ENGINE_CANSKIP( m_pPlayer->edict() ) )
 		return;
@@ -905,6 +908,38 @@ void CBasePlayerWeapon::SendWeaponAnim( int iAnim, int skiplocal, int body )
 		WRITE_BYTE( iAnim );						// sequence number
 		WRITE_BYTE( pev->body );					// weaponmodel bodygroup.
 	MESSAGE_END();
+}
+
+// SevenKewp (CBasePlayerWeapon::SendWeaponAnimSpec): the animation also goes to the clients watching this player, whose
+// clients draw the player's view model: first person, and the first-person inset (spec_pip) over the other views.
+// SVC_WEAPONANIM reaches only the player, and nothing else carries an animation the game starts on the server
+// (melee swings, the Vindico's shots, reloads, draws) to an observer: in first person the client plays
+// clientdata.weaponanim only for a weapon it predicts (hl_weapons.cpp HUD_WeaponsPostThink), and the inset gets no
+// client data at all; client events (EV_WeaponAnimation) were the only animations an observer saw.
+// Not to first-person observers of a predicted weapon: their client already plays its animations from the client data.
+// Roaming has no first-person view of a player. A new view model is sent first (Observer_SendTargetInfo), so the
+// inset has the new weapon when its draw animation arrives.
+void CBasePlayerWeapon::SendWeaponAnimToObservers( int iAnim )
+{
+	for ( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *pObserver = (CBasePlayer *)UTIL_PlayerByIndex( i );
+
+		if ( !pObserver || pObserver == m_pPlayer || FBitSet( pObserver->pev->flags, FL_FAKECLIENT ) )
+			continue;
+		if ( !pObserver->pev->iuser1 || pObserver->pev->iuser1 == OBS_ROAMING
+			|| (CBaseEntity *)pObserver->m_hObserverTarget != m_pPlayer )
+			continue;
+		if ( pObserver->pev->iuser1 == OBS_IN_EYE && UseDecrement() )
+			continue;
+
+		pObserver->Observer_SendTargetInfo();
+
+		MESSAGE_BEGIN( MSG_ONE, SVC_WEAPONANIM, NULL, pObserver->pev );
+			WRITE_BYTE( iAnim );
+			WRITE_BYTE( pev->body );
+		MESSAGE_END();
+	}
 }
 
 BOOL CBasePlayerWeapon :: AddPrimaryAmmo( int iCount, char *szName, int iMaxClip, int iMaxCarry )

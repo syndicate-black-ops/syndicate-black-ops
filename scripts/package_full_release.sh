@@ -20,8 +20,10 @@
 #   manifest.sha256         sha256 of every file in syndicate/ (sha256sum format, paths relative; the input of
 #                           scripts/verify.sh / verify.ps1, which the script also runs on the package)
 #   build.txt               tag, commit, version lines, layout, install steps, checks, binary hashes (build record)
-#   manifest.json (+ .sig)  the in-game updater's file list of the player zip, signed with SBO_UPDATE_SIGNING_KEY when
-#                           that is set (docs/UPDATER.md); the player zip has syndicate/updater/installed.json
+#   manifest.json           the in-game updater's file list of the player zip (docs/UPDATER.md); the player zip has
+#                           syndicate/updater/installed.json. Signed when the keys are set: manifest.json.slhdsa
+#                           (SBO_UPDATE_SLHDSA_KEY, OpenSSL 3.5 or newer) and, while SBO_UPDATE_LEGACY_ED25519 is ON,
+#                           manifest.json.sig (SBO_UPDATE_SIGNING_KEY, for games before 2.3.0)
 #
 #   scripts/package_full_release.sh <tag> <linux build dir> <windows build dir> <addons dir> <out dir>
 #     linux build dir    client.so + hl.so with debug info (scripts/cmake_build.sh linux, -DSBO_TEST_COMMANDS=OFF)
@@ -33,7 +35,8 @@
 #        UPDATE_REMOVE_LIST  file of game paths the updater deletes (old files no installed.json lists)
 #        UPDATE_PREVIOUS  the previous release's manifest.json (or a manifest.sha256): its versions of the files
 #                         players edit, so an unedited one is replaced on installs without installed.json
-#        SBO_UPDATE_SIGNING_KEY  the Ed25519 private key (PEM text) that signs manifest.json
+#        SBO_UPDATE_SLHDSA_KEY   the SLH-DSA-SHA2-256s private key (PEM text) that signs manifest.json
+#        SBO_UPDATE_SIGNING_KEY  the Ed25519 private key (PEM text) for games before 2.3.0 (SBO_UPDATE_LEGACY_ED25519 ON)
 #        MANUAL_DIR  the offline manual (the docs built with SBO_DOCS_MANUAL=1; the unzipped sbo-manual-v<version>.zip
 #                    of the website repository's release manual-v<version>): shipped as syndicate/manual/, checked
 #                    with scripts/docs_manual.sh check (only page, script, style, picture and font files, size cap)
@@ -234,16 +237,23 @@ ZIPS=("$NAME.zip" "$SDKNAME.zip")
 if [ -n "$AMXX" ]; then make_zip "$S" "$OUT/$NAME-server.zip"; ZIPS+=("$NAME-server.zip"); fi
 
 # the updater's release files (docs/UPDATER.md): manifest.json = every syndicate/ file of the player zip with its place
-# in the zip; signed when the signing key is there (CI secret SBO_UPDATE_SIGNING_KEY)
-rm -f "$OUT/manifest.json" "$OUT/manifest.json.sig"
+# in the zip; signed when the signing keys are there (CI secrets / masked, protected variables)
+rm -f "$OUT/manifest.json" "$OUT/manifest.json.sig" "$OUT/manifest.json.slhdsa"
 python3 "$ROOT/scripts/updater_release.py" manifest "$OUT/$NAME.zip" --version "$TAG_VERSION" \
   --commit "$(git -C "$SRC" -c safe.directory="$SRC" rev-parse --short=8 HEAD)" \
   ${UPDATE_REMOVE_LIST:+--remove "$UPDATE_REMOVE_LIST"} ${UPDATE_PREVIOUS:+--previous "$UPDATE_PREVIOUS"} \
   -o "$OUT/manifest.json"
-if [ -n "${SBO_UPDATE_SIGNING_KEY:-}" ]; then
-  python3 "$ROOT/scripts/updater_release.py" sign "$OUT/manifest.json" --key-env SBO_UPDATE_SIGNING_KEY
+if [ -n "${SBO_UPDATE_SLHDSA_KEY:-}" ]; then
+  python3 "$ROOT/scripts/updater_release.py" sign "$OUT/manifest.json" --slhdsa --key-env SBO_UPDATE_SLHDSA_KEY
 else
-  echo "manifest.json NOT signed (no SBO_UPDATE_SIGNING_KEY): sign it before publishing (docs/UPDATER.md)"
+  echo "manifest.json NOT signed (no SBO_UPDATE_SLHDSA_KEY): sign it before publishing (docs/UPDATER.md)"
+fi
+if grep -q '^set(SBO_UPDATE_LEGACY_ED25519 ON)' "$ROOT/src/cl_dll/updater/updater.cmake"; then
+  if [ -n "${SBO_UPDATE_SIGNING_KEY:-}" ]; then
+    python3 "$ROOT/scripts/updater_release.py" sign "$OUT/manifest.json" --key-env SBO_UPDATE_SIGNING_KEY
+  else
+    echo "manifest.json.sig NOT made (no SBO_UPDATE_SIGNING_KEY): games before 2.3.0 need it while SBO_UPDATE_LEGACY_ED25519 is ON"
+  fi
 fi
 
 # Leftover check on what the zips really hold: any dot file / dot folder (.git*, .vscode, .DS_Store, ...), editor

@@ -476,8 +476,8 @@ int VGui2_Chat_GetColorCodeAction()
 	return (int)(pChat ? pChat->GetColorCodeAction() : ColorCodeAction::Strip);
 }
 
-// vgui2_api.h: the status bar's player name color, from the player's userinfo, resolved like the code the chat writes
-// for it (ApplyNameColorCodes: WriteColorCode, then GetColorCodeColor when it is drawn)
+// vgui2_api.h: the status bar's and spectator bar's player name color, from the player's userinfo, resolved like the
+// code the chat writes for it (ApplyNameColorCodes: WriteColorCode, then GetColorCodeColor when it is drawn)
 bool VGui2_Chat_GetPlayerNameColor(int client, int *rgb)
 {
 	CHudChat *pChat = CHudChat::Get();

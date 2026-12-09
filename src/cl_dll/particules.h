@@ -41,6 +41,7 @@ public:
 	virtual void EvolueParticules( double flTime );
 
 	~CParticulesEmetteur();
+	void StepParticules( double flTime );	// SBO 2.3: one 1/72 s step of 1.38's per-frame update (EvolueParticules)
 	void ChangeState( void );
 
 	Particule	*m_pParticules;		// 0x04
@@ -60,6 +61,7 @@ public:
 	bool		m_bActive;			// 0x4c
 	CParticulesEmetteur *m_pNext;	// 0x50
 	int			m_iId;				// 0x54
+	double		m_flStepTime;		// SBO 2.3: frame time not yet stepped (EvolueParticules)
 };
 
 // size 0x80, vtable 0x1022b860 (smoke)
@@ -72,6 +74,7 @@ public:
 	virtual void Reset( int iParticule );
 
 	~CSmokeEmit();
+	void StepPhysics( double flTime );	// SBO 2.3: one 1/72 s step of 1.38's per-frame update (UpdateMouvementPhysics)
 	bool ProduceSmokePuffNew( void );
 	void ChangeState( void );
 
@@ -100,6 +103,8 @@ public:
 	float		m_flWindX;			// 0x6c
 	float		m_flWindY;			// 0x70
 	double		m_flAlpha;			// 0x78
+	double		m_flStepTime;		// SBO 2.3: frame time not yet stepped (UpdateMouvementPhysics)
+	double		m_flSimTime;		// SBO 2.3: the emitter's clock, 1/72 s per step (puff every 0.05 s)
 };
 
 // Singly linked lists of emitters (first, last), size 8

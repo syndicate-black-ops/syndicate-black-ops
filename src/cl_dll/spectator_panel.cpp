@@ -197,6 +197,8 @@ void SpectatorPanel::SyncVGui2()
 	state.insetWide = gHUD.m_Spectator.m_OverviewData.insetWindowWidth;
 	state.insetTall = gHUD.m_Spectator.m_OverviewData.insetWindowHeight;
 	state.statusVisible = gHUD.m_Spectator.m_drawstatus && gHUD.m_Spectator.m_drawstatus->value != 0;
+	state.topBarVisible = !gHUD.m_Spectator.m_drawtopbar || gHUD.m_Spectator.m_drawtopbar->value != 0;
+	state.bottomBarVisible = !gHUD.m_Spectator.m_drawbottombar || gHUD.m_Spectator.m_drawbottombar->value != 0;
 	state.bannerVisible = m_bBannerVisible;
 	state.bannerImage = m_szVGui2Banner;
 	state.optionsText = m_szVGui2OptionsText;

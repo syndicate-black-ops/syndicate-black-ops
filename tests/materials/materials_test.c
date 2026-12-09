@@ -194,7 +194,7 @@ static void TestStrip( void )
 static void TestTextureList( void )
 {
 	int i;
-	char big[ 64 * 1100 ];
+	char big[ 16 * ( MAT_TEXTURES_MAX + 100 ) ];
 	char matched[ CBTEXTURENAMEMAX ];
 	int layer;
 
@@ -251,15 +251,21 @@ static void TestTextureList( void )
 	{
 		int n = 0;
 
-		for ( i = 0; i < 1100; i++ )
+		for ( i = 0; i < MAT_TEXTURES_MAX + 76; i++ )
 			n += sprintf( big + n, "M TEX%05d\n", i );
 	}
 	g_quiet = 1;
 	ParseList( big, 0 );
 	g_quiet = 0;
 	CHECK( MAT_TextureCount() == MAT_TEXTURES_MAX );
-	CHECK( MAT_FindTextureType( "TEX00000" ) == 'M' && MAT_FindTextureType( "TEX01023" ) == 'M' );
-	CHECK( MAT_FindTextureType( "TEX01024" ) == 'C' );
+	{
+		char last[ 16 ], over[ 16 ];
+
+		sprintf( last, "TEX%05d", MAT_TEXTURES_MAX - 1 );
+		sprintf( over, "TEX%05d", MAT_TEXTURES_MAX );
+		CHECK( MAT_FindTextureType( "TEX00000" ) == 'M' && MAT_FindTextureType( last ) == 'M' );
+		CHECK( MAT_FindTextureType( over ) == 'C' );
+	}
 	ParseList( "W TEX00005\n", 1 );		// an override needs no room
 	CHECK( MAT_FindTextureType( "TEX00005" ) == 'W' );
 }
@@ -682,6 +688,12 @@ static void TestGameFiles( void )
 	CHECK( MAT_GetType( 'L' ) && MAT_GetType( 'Z' ) && MAT_GetType( 'I' ) );
 	CHECK( MAT_GetType( 'X' ) && !MAT_GetType( 'X' )->has_step );
 	CHECK( MAT_TextureCount() >= 300 );							// SBO's WAD tags (materials/textures.txt), every map
+	// the Half-Life WAD textures SBO's maps use, with SBO's letters (materials/textures.txt, over Half-Life's list)
+	CHECK( MAT_FindTextureType( "OUT_GRVL2" ) == 'R' && MAT_FindTextureType( "OUT_MUD1" ) == 'Z' );
+	CHECK( MAT_FindTextureType( "OUT_ROOF1" ) == 'I' && MAT_FindTextureType( "TNNL_FLR3C" ) == 'M' && MAT_FindTextureType( "C1A0_LABW4" ) == 'M' );
+	CHECK( MAT_FindTextureType( "CARDBOX1" ) == 'X' && MAT_FindTextureType( "TRK_CANVAS" ) == 'E' );
+	// room for Half-Life's list (374 names) and 600 names of a map's own file
+	CHECK( MAT_TextureCount() + 374 + 600 <= MAT_TEXTURES_MAX );
 	CHECK( MAT_FindTextureType( "666GRASS2" ) == 'A' );
 	CHECK( MAT_FindTextureType( "666TAPISSERIE5" ) == 'E' );
 	CHECK( MAT_GetStep( 'W' ) != MAT_GetStep( 'C' ) );			// wood steps of their own

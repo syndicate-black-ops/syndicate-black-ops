@@ -157,14 +157,17 @@ def npc_dark_grunt_default(t):
 def npc_cyborg_plasma(t):
     # It sees through walls (CCyborg::Look, 12000 units): it waits as a prisoner (spawnflag 16:
     # it sees nobody) until both players are in place, then takes the nearer one, player2, 300 units ahead (past its
-    # 200-unit kick); player1 stands farther away, off the line of fire
+    # 200-unit kick); player1 stands farther away, off the line of fire. Once player2 is dead the Cyborg turns on
+    # player1 for the rest of the test: player1 has health enough to live through it, so the co-op round is not lost
+    # (a lost round past the round limit fails the mission and the map changes before the next test)
     t.point('monster_cyborg', at=(-200, 0, 0), targetname='npc', angles='0 0 0', spawnflags='16')
     t.console('mp_killfeed_npc 2')
     t.console('wait_for alive player1 20')
     t.console('wait_for alive player2 20')
     t.teleport('player1', (230, -230, 0), yaw=180)
     t.teleport('player2', (100, 0, 0), yaw=180)
-    t.kv('player1', 'health', '1000')
+    t.kv('player1', 'health', '100000')
+    t.kv('player1', 'max_health', '100000')
     t.kv('player2', 'health', '1')
     t.wait(0.5)
     t.mark('fire')

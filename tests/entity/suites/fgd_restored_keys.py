@@ -185,6 +185,9 @@ def snark_prisoner(t):
 def snark_wait_till_seen(t):
     snark_room(t, (('sw', 0, 1),))           # alone: another Pitbull's bites would kick the player's view
     t.snap('away', 'sw', 'enemy')
+    # it hops about at random, so it is put back where it was made, straight ahead of the player at (0, -150), and
+    # the player looks at it there (yaw 90); its next hunt looks from that spot (HuntThink: Look, then a hop)
+    t.teleport('sw', (0, 150, 2))
     t.look('player1', 0, 90)
     t.wait(4.5)
     t.snap('faced', 'sw', 'enemy')

@@ -603,6 +603,9 @@ public:
 	void CloakUpdate( BOOL bSnap );	// PreThink: renderamt toward this frame's target (bSnap: at once)
 #define CLOAK_HURT_TIME	0.5f	// seconds a hit shows a cloaked player
 	float m_flCloakHurtTime;		// until then the cloak shows the player as hurt (TakeDamage)
+	void CloakStrike( void );		// a melee weapon hit a body: the strike shows him (Cloak_HidesFrom)
+#define CLOAK_STRIKE_TIME	1.0f	// seconds a strike shows a cloaked player to the monsters that see it
+	float m_flCloakStrikeTime;		// until then monsters that have him in view see him (CloakStrike)
 	float m_flCloakLastUpdate;		// the time of the last CloakUpdate (the fall rate)
 
 	// SBO 2.0 cybereye: the client keeps one screen fade, so another fade (env_fade, gauss overcharge, ...) replaces

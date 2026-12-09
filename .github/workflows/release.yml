@@ -8,11 +8,17 @@
 #             scripts/package_full_release.sh, on the runner: sbo-<tag>.zip (syndicate/ with the manual in
 #             syndicate/manual/, and syndicate_addon/), sbo-sdk-<tag>.zip (the mappers' FGD, example maps and
 #             prefabs), SHA256SUMS, manifest.json (not signed here: this job has no secrets)
-#   publish   environment "release" (its secret SBO_UPDATE_SIGNING_KEY, the Ed25519 private key as PEM text): signs
-#             manifest.json, checks the signature against the public key the game was built with and that the
-#             game libraries carry that key and this repository, then creates the release (text = the version's
-#             section of CHANGELOG.md, scripts/updater_release.py notes) with sbo-<tag>.zip, sbo-sdk-<tag>.zip,
-#             SHA256SUMS, manifest.json and manifest.json.sig; then, for a release (not a pre-release), starts the
+#   publish   environment "release": signs manifest.json with the runner's own OpenSSL (3.5 or newer): SLH-DSA-SHA2-256s
+#             with the secret SBO_UPDATE_SLHDSA_KEY (PEM text) -> manifest.json.slhdsa, the signature the game
+#             checks; while SBO_UPDATE_LEGACY_ED25519 is ON in src/cl_dll/updater/updater.cmake also Ed25519 with the
+#             secret SBO_UPDATE_SIGNING_KEY -> manifest.json.sig for games before 2.3.0 (then that secret is
+#             required). Checks: OpenSSL verifies both signatures, the game's own check (updater_crypto.cpp +
+#             external/slhdsa-c, built here as tests/updater/slhdsa_verify) accepts the SLH-DSA one, and the game
+#             libraries carry the SLH-DSA public key and this repository. Then creates the release (text = the
+#             version's section of CHANGELOG.md, scripts/updater_release.py notes, which adds the hidden
+#             "[no auto-update]" comment for older games once the switch is OFF) with sbo-<tag>.zip,
+#             sbo-sdk-<tag>.zip, SHA256SUMS, manifest.json, manifest.json.slhdsa and (switch ON) manifest.json.sig;
+#             it fails before publishing when one is missing. Then, for a release (not a pre-release), starts the
 #             website's workflow (secret WEBSITE_DISPATCH_TOKEN of the environment) so the site shows the new
 #             release; a missing or expired token only gives a warning
 name: release
@@ -29,7 +35,7 @@ concurrency:
 
 jobs:
   tag:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     outputs:
@@ -82,7 +88,7 @@ jobs:
 
   package:
     needs: [tag, build]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
@@ -139,7 +145,7 @@ jobs:
 
   publish:
     needs: [tag, package]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment: release
     permissions:
       contents: write
@@ -151,35 +157,68 @@ jobs:
             CHANGELOG.md
             scripts/updater_release.py
             src/cl_dll/updater/updater.cmake
+            src/cl_dll/updater/updater_crypto.h
+            src/cl_dll/updater/updater_crypto.cpp
+            src/cl_dll/vgui2/stb_image.h
+            external/slhdsa-c/
+            tests/updater/slhdsa_verify.cpp
+            tests/updater/build_slhdsa_verify.sh
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-package
           path: out/release
-      - name: Sign manifest.json
+      - name: Signing settings
+        id: s
+        run: |
+          openssl version
+          legacy=$(sed -n 's/^set(SBO_UPDATE_LEGACY_ED25519 \(ON\|OFF\)).*/\1/p' src/cl_dll/updater/updater.cmake)
+          [ -n "$legacy" ] || { echo "::error::no set(SBO_UPDATE_LEGACY_ED25519 ON|OFF) in src/cl_dll/updater/updater.cmake"; exit 1; }
+          echo "legacy_ed25519=$legacy" >> "$GITHUB_OUTPUT"
+          echo "Ed25519 signature for games before 2.3.0: $legacy"
+      - name: Sign manifest.json (SLH-DSA)
+        env:
+          SBO_UPDATE_SLHDSA_KEY: ${{ secrets.SBO_UPDATE_SLHDSA_KEY }}
+        run: |
+          [ -n "$SBO_UPDATE_SLHDSA_KEY" ] || { echo "::error::the release environment has no SBO_UPDATE_SLHDSA_KEY secret"; exit 1; }
+          python3 scripts/updater_release.py sign out/release/manifest.json --slhdsa --key-env SBO_UPDATE_SLHDSA_KEY
+      - name: Sign manifest.json (Ed25519, games before 2.3.0)
+        if: steps.s.outputs.legacy_ed25519 == 'ON'
         env:
           SBO_UPDATE_SIGNING_KEY: ${{ secrets.SBO_UPDATE_SIGNING_KEY }}
         run: |
-          [ -n "$SBO_UPDATE_SIGNING_KEY" ] || { echo "::error::the release environment has no SBO_UPDATE_SIGNING_KEY secret"; exit 1; }
+          [ -n "$SBO_UPDATE_SIGNING_KEY" ] || { echo "::error::SBO_UPDATE_LEGACY_ED25519 is ON and the release environment has no SBO_UPDATE_SIGNING_KEY secret: games before 2.3.0 could not update"; exit 1; }
           python3 scripts/updater_release.py sign out/release/manifest.json --key-env SBO_UPDATE_SIGNING_KEY
-      - name: Check the signature and the game's updater settings
+      - name: Check the signatures and the game's updater settings
         env:
-          VAR_PUBKEY: ${{ vars.SBO_UPDATE_PUBKEY }}
+          VAR_SLHDSA_PUBKEY: ${{ vars.SBO_UPDATE_SLHDSA_PUBKEY }}
+          VAR_ED25519_PUBKEY: ${{ vars.SBO_UPDATE_PUBKEY }}
           VAR_REPO: ${{ vars.SBO_UPDATE_REPO }}
           TAG: ${{ github.ref_name }}
+          LEGACY: ${{ steps.s.outputs.legacy_ed25519 }}
         run: |
           cmake_default() { sed -n "s/^set($1 \"\\([^\"]*\\)\".*/\\1/p" src/cl_dll/updater/updater.cmake; }
-          pubkey=${VAR_PUBKEY:-$(cmake_default SBO_UPDATE_PUBKEY)}
+          pubkey=${VAR_SLHDSA_PUBKEY:-$(cmake_default SBO_UPDATE_SLHDSA_PUBKEY)}
           repo=${VAR_REPO:-$(cmake_default SBO_UPDATE_REPO)}
           [ "$repo" = "$GITHUB_REPOSITORY" ] || { echo "::error::the game reads releases of $repo, not of $GITHUB_REPOSITORY"; exit 1; }
-          python3 scripts/updater_release.py verify out/release/manifest.json out/release/manifest.json.sig --pubkey "$pubkey"
+          [[ $pubkey =~ ^[0-9a-f]{128}$ ]] || { echo "::error::the game's SLH-DSA public key is not 128 lower-case hex digits"; exit 1; }
+          python3 scripts/updater_release.py verify out/release/manifest.json out/release/manifest.json.slhdsa --slhdsa --pubkey "$pubkey"
+          # the exact check players run (updater_crypto.cpp + external/slhdsa-c) accepts OpenSSL's signature
+          bash tests/updater/build_slhdsa_verify.sh "$RUNNER_TEMP/slhdsa_verify"
+          "$RUNNER_TEMP/slhdsa_verify" "$pubkey" out/release/manifest.json out/release/manifest.json.slhdsa
+          if [ "$LEGACY" = ON ]; then
+            # the Ed25519 key games before 2.3.0 carry (ED25519_LEGACY_PUBKEY; a test repository's in SBO_UPDATE_PUBKEY)
+            python3 scripts/updater_release.py verify out/release/manifest.json out/release/manifest.json.sig ${VAR_ED25519_PUBKEY:+--pubkey "$VAR_ED25519_PUBKEY"}
+          else
+            [ ! -e out/release/manifest.json.sig ] || { echo "::error::SBO_UPDATE_LEGACY_ED25519 is OFF but manifest.json.sig exists"; exit 1; }
+          fi
           zip=out/release/sbo-$TAG.zip
           for lib in syndicate/cl_dlls/client.dll syndicate/cl_dlls/client.so; do
             s=$(unzip -p "$zip" "$lib" | strings -a)
-            grep -qx "$pubkey" <<< "$s" || { echo "::error::$lib does not carry the public key $pubkey"; exit 1; }
+            grep -qx "$pubkey" <<< "$s" || { echo "::error::$lib does not carry the SLH-DSA public key $pubkey"; exit 1; }
             # the linker may share the repository string with a longer one ending in it (the Version tab's repo link)
             grep -qE "(^|/)$repo\$" <<< "$s" || { echo "::error::$lib does not read $repo"; exit 1; }
-            echo "$lib: public key $pubkey, repository $repo"
+            echo "$lib: SLH-DSA public key $pubkey, repository $repo"
           done
           (cd out/release && sha256sum -c SHA256SUMS)
       - name: Publish the release

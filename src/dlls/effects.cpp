@@ -2334,12 +2334,12 @@ LINK_ENTITY_TO_CLASS( env_shake, CShake );
 // pev->dmg_take is duration
 // pev->dmg is radius
 // radius of 0 means all players
-// NOTE: UTIL_ScreenShake() will only shake players who are on the ground
+// Only players on the ground shake, unless "Affect in air" is set
 
 #define SF_SHAKE_EVERYONE	0x0001		// Don't check radius
-// UNDONE: These don't work yet
+// UNDONE: This doesn't work yet
 #define SF_SHAKE_DISRUPT	0x0002		// Disrupt controls
-#define SF_SHAKE_INAIR		0x0004		// Shake players in air
+#define SF_SHAKE_INAIR		0x0004		// Shake players in air (Featureful 39f463d7: "Affect in air")
 
 void CShake::Spawn( void )
 {
@@ -2386,7 +2386,7 @@ void CShake::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useTyp
 	Vector vecPos = pev->origin;
 	if ( !FStringNull( pev->message ) && !TryCalcLocus_Position( this, pActivator, STRING( pev->message ), vecPos ) )
 		return;
-	UTIL_ScreenShake( vecPos, Amplitude(), Frequency(), Duration(), Radius() );
+	UTIL_ScreenShake( vecPos, Amplitude(), Frequency(), Duration(), Radius(), FBitSet( pev->spawnflags, SF_SHAKE_INAIR ) != 0 );
 }
 
 

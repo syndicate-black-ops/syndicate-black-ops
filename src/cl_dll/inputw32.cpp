@@ -99,12 +99,15 @@ typedef int ( __cdecl *pfnSDL_SetRelativeMouseMode_t )( int enabled );
 typedef unsigned int ( __cdecl *pfnSDL_GetRelativeMouseState_t )( int *x, int *y );
 typedef void ( __cdecl *pfnSDL_PumpEvents_t )( void );
 typedef int ( __cdecl *pfnSDL_GetRelativeMouseMode_t )( void );
+typedef void *( __cdecl *pfnSDL_GetKeyboardFocus_t )( void );
 
 static pfnSDL_SetRelativeMouseMode_t	pfnSDL_SetRelativeMouseMode = NULL;
 static pfnSDL_GetRelativeMouseState_t	pfnSDL_GetRelativeMouseState = NULL;
 static pfnSDL_PumpEvents_t				pfnSDL_PumpEvents = NULL;
 // SBO: optional (NULL: the cached state is trusted, as before); used to notice relative mode turned off behind our back
 static pfnSDL_GetRelativeMouseMode_t	pfnSDL_GetRelativeMouseMode = NULL;
+// SBO: optional; the game window has the keyboard focus (IN_GameUIHidden)
+static pfnSDL_GetKeyboardFocus_t		pfnSDL_GetKeyboardFocus = NULL;
 
 static void IN_LoadSDL2( void )
 {
@@ -113,6 +116,7 @@ static void IN_LoadSDL2( void )
 	pfnSDL_GetRelativeMouseState = (pfnSDL_GetRelativeMouseState_t)SDL_GetRelativeMouseState;
 	pfnSDL_PumpEvents = SDL_PumpEvents;
 	pfnSDL_GetRelativeMouseMode = (pfnSDL_GetRelativeMouseMode_t)SDL_GetRelativeMouseMode;
+	pfnSDL_GetKeyboardFocus = (pfnSDL_GetKeyboardFocus_t)SDL_GetKeyboardFocus;
 #else
 	HMODULE hSDL2 = GetModuleHandleA( "SDL2.dll" );
 	if ( !hSDL2 )
@@ -122,6 +126,7 @@ static void IN_LoadSDL2( void )
 	pfnSDL_GetRelativeMouseState = (pfnSDL_GetRelativeMouseState_t)GetProcAddress( hSDL2, "SDL_GetRelativeMouseState" );
 	pfnSDL_PumpEvents = (pfnSDL_PumpEvents_t)GetProcAddress( hSDL2, "SDL_PumpEvents" );
 	pfnSDL_GetRelativeMouseMode = (pfnSDL_GetRelativeMouseMode_t)GetProcAddress( hSDL2, "SDL_GetRelativeMouseMode" );
+	pfnSDL_GetKeyboardFocus = (pfnSDL_GetKeyboardFocus_t)GetProcAddress( hSDL2, "SDL_GetKeyboardFocus" );
 
 	if ( !pfnSDL_SetRelativeMouseMode || !pfnSDL_GetRelativeMouseState || !pfnSDL_PumpEvents )
 	{
@@ -129,6 +134,7 @@ static void IN_LoadSDL2( void )
 		pfnSDL_GetRelativeMouseState = NULL;
 		pfnSDL_PumpEvents = NULL;
 		pfnSDL_GetRelativeMouseMode = NULL;
+		pfnSDL_GetKeyboardFocus = NULL;
 	}
 #endif
 }
@@ -320,6 +326,36 @@ void DLLEXPORT IN_DeactivateMouse (void)
 	}
 
 	IN_SetMouseRelative( false );	// HL25
+}
+
+/*
+===========
+IN_GameUIHidden
+
+SBO: GameUI closed (IClientVGUI::ActivateClientUI: the loading screen after a map change or a connect, the menu, the
+console). The engine takes the mouse from the client when the game window loses the focus (IN_DeactivateMouse) and
+gives it back when the window gets the focus again (IN_ActivateMouse), but only while GameUI is closed: a window that
+gets the focus back while GameUI is open (left during the game, back during the map change's loading screen) only
+gets IN_ClearStates, and closing GameUI does not activate the mouse either. Mouse look then stayed off in the game
+until the window lost and got the focus once more (alt-tab). This gives the mouse back when GameUI closes and the
+game window has the focus, as the engine does for a focus change with GameUI closed.
+===========
+*/
+void IN_GameUIHidden( void )
+{
+	if ( !mouseinitialized || mouseactive )
+		return;
+
+	// the engine's window is SDL's (HL25); without SDL2 (old engines): this thread's active window is the foreground
+	// window (the active window alone stays set while another program is in front)
+#ifdef _WIN32
+	const bool focused = pfnSDL_GetKeyboardFocus ? pfnSDL_GetKeyboardFocus() != NULL
+		: GetActiveWindow() != NULL && GetActiveWindow() == GetForegroundWindow();
+#else
+	const bool focused = pfnSDL_GetKeyboardFocus && pfnSDL_GetKeyboardFocus() != NULL;
+#endif
+	if ( focused )
+		IN_ActivateMouse();
 }
 
 /*

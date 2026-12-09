@@ -259,8 +259,15 @@ void CMultiSource::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE 
 
 	// A caller that is not a member toggles the last member's slot (Half-Life, 1.38).
 	// A multisource without members has no slot to toggle; it still checks IsTriggered below.
+	// The warning is from Featureful (e203550e): Half-Life meant to print it, but its check never matched. A
+	// DelayedUse is a delayed member's fire whose member is gone (a trigger_relay that removes itself on fire, as on
+	// co_spells): no warning for it.
 	if ( i == m_iTotal )
+	{
+		if ( !pCaller || !FClassnameIs( pCaller->pev, "DelayedUse" ) )
+			ALERT( at_warning, "MultiSrc:Used by non member %s.\n", pCaller ? STRING( pCaller->pev->classname ) : "(null)" );
 		i = m_iTotal - 1;
+	}
 
 	// CONSIDER: a Use input to the multisource always toggles.  Could check useType for ON/OFF/TOGGLE
 

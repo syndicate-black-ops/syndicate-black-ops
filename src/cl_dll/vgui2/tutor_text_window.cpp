@@ -9,7 +9,6 @@
 #include <wchar.h>
 
 #include <tier2/tier2.h>
-#include <IGameUIFuncs.h>
 #include <tier1/strtools.h>
 #include <FileSystem.h>
 #include <KeyValues.h>
@@ -22,6 +21,7 @@
 #include "client_vgui.h"
 #include "client_viewport.h"
 #include "sbo_bridge.h"
+#include "sbo_key_bindings.h"
 #include "sbo_menus.h"
 #include "tga_image.h"
 #include "tutor_text_window.h"
@@ -590,153 +590,6 @@ void AppendPending(const char *piece)
 	s_PendingText[sizeof(s_PendingText) - 1] = '\0';
 }
 
-void AppendWide(wchar_t *out, size_t &o, const wchar_t *value)
-{
-	for (; *value && o < (size_t)TUTOR_TEXT_CHARS - 1; value++)
-		out[o++] = *value;
-}
-
-bool IsCommandChar(wchar_t c)
-{
-	return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9') || c == L'_';
-}
-
-// Does the binding run the command? 'command' has no '+'/'-'. A binding's leading '+' is skipped (the engine binds
-// "+reload", the key's release runs "-reload"). wholeBinding: only "+reload" itself; otherwise any command of a
-// multi-command binding ("+reload; say reloading") with any arguments ("impulse 201").
-bool BindingRunsCommand(const char *binding, const char *command, bool wholeBinding)
-{
-	const size_t len = strlen(command);
-	while (binding && *binding)
-	{
-		while (*binding == ' ' || *binding == '\t')
-			binding++;
-		if (*binding == '+')
-			binding++;
-
-		if (!Q_strnicmp(binding, command, (int)len))
-		{
-			const char next = binding[len];
-			if (!next || (!wholeBinding && (next == ' ' || next == '\t' || next == ';')))
-				return true;
-		}
-
-		if (wholeBinding)
-			return false;
-		binding = strchr(binding, ';');
-		if (binding)
-			binding++;
-	}
-	return false;
-}
-
-// The engine's name of the primary key bound to the command ("r", "MOUSE1", "SPACE"), nullptr if none: the key
-// Options > Keyboard shows in its "Key" column, not the "Alternate" one. GameUI (COptionsSubKeyboard::
-// FillInCurrentBindings) walks the keys 0..255 and AddBinding moves the item's key to the alternate slot for each
-// further key, so the highest key number is the primary one (MOUSE1 241 over ENTER 13).
-// Scans the engine's bindings with IGameUIFuncs::Key_BindingForKey/Key_NameForKey (the engine's GameUI interface,
-// as BHL's MOTD uses GetVGUI2KeyCodeForBind): cl_enginefunc_t::Key_LookupBinding (the engine's Key_NameForBinding)
-// skips the binding's '+' and compares only strlen(argument) characters, so "+reload" never matches and
-// "attack" also matches a "+attack2" key. It's only the fallback if the interface is missing.
-const char *FindKeyForCommand(const char *command)
-{
-	if (command[0] == '+' || command[0] == '-')
-		command++;
-	if (!command[0])
-		return nullptr;
-
-	if (!g_pGameUIFuncs)
-		return sbo::LookupKeyBinding(command);
-
-	const int NUM_ENGINE_KEYS = 256; // keys.c keybindings[256]
-	for (int pass = 0; pass < 2; pass++)
-	{
-		for (int keyNum = NUM_ENGINE_KEYS - 1; keyNum >= 0; keyNum--)
-		{
-			const char *binding = g_pGameUIFuncs->Key_BindingForKey(keyNum);
-			if (!binding || !binding[0] || !BindingRunsCommand(binding, command, pass == 0))
-				continue;
-
-			const char *key = g_pGameUIFuncs->Key_NameForKey(keyNum);
-			if (key && key[0])
-				return key;
-		}
-	}
-	return nullptr;
-}
-
-// "%+command%" (or "%command%"): the key bound to the command, Source's convention (UTIL_ReplaceKeyBindings,
-// the instructor's hint bindings), e.g. "%+reload%" -> "R". Unbound: "<unbound: +reload>".
-void KeyForCommand(const char *command, wchar_t *out, int outChars)
-{
-	const char *key = FindKeyForCommand(command);
-
-	char name[96];
-	if (key)
-	{
-		// the engine's key names: "r", "MOUSE1", "SHIFT", ... -> upper case
-		size_t i = 0;
-		for (; key[i] && i < sizeof(name) - 1; i++)
-			name[i] = (key[i] >= 'a' && key[i] <= 'z') ? (char)(key[i] - 'a' + 'A') : key[i];
-		name[i] = '\0';
-	}
-	else
-		snprintf(name, sizeof(name), "<unbound: %s>", command);
-
-	sboui::TextToWide(name, out, outChars * (int)sizeof(wchar_t));
-}
-
-// "%+command%" / "%command%" -> the key, "%n" -> the local player's name (env_tutor's texts and tokens)
-void ReplacePlaceholders(wchar_t *text)
-{
-	static wchar_t out[TUTOR_TEXT_CHARS];
-	size_t o = 0;
-
-	for (const wchar_t *p = text; *p && o < (size_t)TUTOR_TEXT_CHARS - 1;)
-	{
-		if (*p == L'%')
-		{
-			const wchar_t *q = p + 1;
-			if (*q == L'+' || *q == L'-')
-				q++;
-			const wchar_t *nameStart = q;
-			while (IsCommandChar(*q) && q - p < 64)
-				q++;
-
-			if (q > nameStart && *q == L'%')
-			{
-				char command[72];
-				int n = 0;
-				for (const wchar_t *c = p + 1; c < q; c++)
-					command[n++] = (char)*c;
-				command[n] = '\0';
-
-				wchar_t key[128];
-				KeyForCommand(command, key, sizeof(key) / sizeof(key[0]));
-				AppendWide(out, o, key);
-				p = q + 1;
-				continue;
-			}
-
-			if (p[1] == L'n')
-			{
-				// colour codes (^0..^9, ^xRGB, ^#RRGGBB) follow hud_colortext as far as plain text can: removed, or as typed (0)
-				const char *name = sbo::GetPlayerName(sbo::GetLocalPlayerIndex());
-				wchar_t value[128];
-				sboui::TextToWide(VGui2_Chat_RemoveColorCodes(name ? name : ""), value, sizeof(value));
-				AppendWide(out, o, value);
-				p += 2;
-				continue;
-			}
-		}
-
-		out[o++] = *p++;
-	}
-
-	out[o] = 0;
-	memcpy(text, out, (o + 1) * sizeof(wchar_t));
-}
-
 // The localizer may leave a literal backslash-n (see sboui::Localize); map texts may contain one too
 void ConvertNewLines(wchar_t *text)
 {
@@ -858,7 +711,8 @@ int TutorWindow_MsgFunc_TutorText(const char *pszName, int iSize, void *pbuf)
 		sboui::TextToWide(raw, text, sizeof(text));
 
 	ConvertNewLines(text);
-	ReplacePlaceholders(text);
+	// "%+command%" / "%command%" -> the key, "%n" -> the local player's name (sbo_key_bindings.cpp)
+	sboui::ReplaceKeyPlaceholders(text, TUTOR_TEXT_CHARS);
 
 	TutorWindow_Show(text, params);
 

@@ -58,6 +58,7 @@
 #include "sbo_map_picture.h"
 #include "sbo_image_decode.h" // ITEMPICTURE files
 #include "sbo_server_browser.h" // CSboBrowserEntry
+#include "sbo_spectator_panel.h" // the bar stays over the spectator bars
 #include "sbo_ui_style.h"
 #include "sbo_widgets.h"
 #include "avatar_image.h" // the scoreboard's Steam avatars (any SteamID: Steam fetches players who left too)
@@ -4255,7 +4256,8 @@ bool CSboServerMenu::SlotInput(int iSlot)
 // progress bar with "played / length" (counted here: nothing is sent while it runs), and the up-next line attached
 // under it in the same panel (one background and border that grow by that line, and shrink back as it fades over
 // its last second when the server gave it a time). Not drawn under the HUD's rules
-// (ServerMenu_HudBarShouldDraw: hud_draw, the scoreboard, menus).
+// (ServerMenu_HudBarShouldDraw: hud_draw, the scoreboard, menus). Drawn over the spectator bars and the
+// picture-in-picture frame.
 //-----------------------------------------------------------------------------
 namespace
 {
@@ -4293,6 +4295,7 @@ public:
 		int sw, sh;
 		vgui2::surface()->GetScreenSize(sw, sh);
 		SetBounds(0, 0, sw, sh);
+		KeepOverSpectatorBars();
 	}
 	void PaintBackground() override {}
 	void Paint() override;
@@ -4300,10 +4303,36 @@ public:
 private:
 	CSboHudBar(vgui2::Panel *pParent) : BaseClass(pParent, "SboHudBar")
 	{
+		// a popup, so it paints over the spectator bars and the picture-in-picture frame (CSboSpectatorPanel, the
+		// popup created just before it in VGui2_Menus_Init); popups created after it, and menus, the scoreboard and
+		// chat (moved to the front when they open), paint over it. It never moves to the front itself and takes no
+		// mouse or keyboard input.
+		MakePopup(false, false);
 		SetKeyBoardInputEnabled(false);
 		SetMouseInputEnabled(false);
 		SetPaintBackgroundEnabled(false);
 		SetVisible(true); // always: VGUI2 does not think invisible panels; nothing is painted without a strip
+	}
+	//! A click on the spectator bars (while their menu is up) moves that popup to the front, over the bar. It is
+	//! moved back behind every popup then, which also keeps the bars under menus, the scoreboard and chat, as with
+	//! VGUI1. The bar itself never moves, so whatever was over it stays over it.
+	void KeepOverSpectatorBars()
+	{
+		CSboSpectatorPanel *pSpec = CSboSpectatorPanel::Get();
+		if (!pSpec || !pSpec->IsShown())
+			return;
+		int iBar = -1, iSpec = -1;
+		const int count = vgui2::surface()->GetPopupCount();
+		for (int i = 0; i < count; i++)
+		{
+			const vgui2::VPANEL p = vgui2::surface()->GetPopup(i);
+			if (p == GetVPanel())
+				iBar = i;
+			else if (p == pSpec->GetVPanel())
+				iSpec = i;
+		}
+		if (iBar >= 0 && iSpec > iBar)
+			vgui2::surface()->MovePopupToBack(pSpec->GetVPanel());
 	}
 	static CSboHudBar *s_pInstance;
 };

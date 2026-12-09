@@ -39,6 +39,7 @@
 void Game_AddObjects( void );
 
 extern vec3_t v_origin;
+extern vec3_t v_angles;	// view.cpp: the angles of the view being drawn
 
 int g_iAlive = 1;
 
@@ -756,13 +757,10 @@ void DLLEXPORT HUD_TempEntUpdate (
 	TEMPENTITY	*pTemp, *pnext, *pprev;
 	float		freq, gravity, gravitySlow, life, fastFreq;
 
-	// cs16-client: gravity and view angles for the particle manager (weather)
+	// cs16-client: gravity and view angles for the particle manager (weather). Featureful c5ffdd7e: the angles of the
+	// view (a trigger_camera's), not the player's
 	if ( g_pParticleMan )
-	{
-		Vector vAngles;
-		gEngfuncs.GetViewAngles( (float*)vAngles );
-		g_pParticleMan->SetVariables( cl_gravity, vAngles );
-	}
+		g_pParticleMan->SetVariables( cl_gravity, v_angles );
 
 	// Nothing to simulate
 	if ( !*ppTempEntActive )		

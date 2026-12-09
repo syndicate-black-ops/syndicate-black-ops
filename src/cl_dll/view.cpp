@@ -1526,12 +1526,9 @@ void V_CalcSpectatorRefdef ( struct ref_params_s * pparams )
 
 			if ( iViewModel >= 0 )
 			{
-				if ( lastViewModelIndex != iViewModel )
-				{
-					lastViewModelIndex = iViewModel;
-					if ( lastViewModelIndex )
-						gEngfuncs.pfnWeaponAnim(0,0);	// reset weapon animation
-				}
+				// the animation of a new model was reset when the message brought it (sbo_bridge.cpp MsgFunc_SpecHealth2),
+				// before the draw animation that follows it: a reset here would replace that one
+				lastViewModelIndex = iViewModel;
 				lastWeaponModelIndex = -1;	// the guess runs again if the server's model goes away
 			}
 			else if ( lastWeaponModelIndex != ent->curstate.weaponmodel )

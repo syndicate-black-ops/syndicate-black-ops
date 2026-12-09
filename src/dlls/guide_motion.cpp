@@ -267,14 +267,29 @@ void CMotionThread::MotionThink( void )
 
 	Vector vecTemp = g_vecZero;
 	Vector vecOld;
+	CBaseEntity *pFoundEntity = NULL;
 
 	if ( !FStringNull( m_iszPosition ) )
 	{
 		switch ( m_iPosMode )
 		{
 		case POSMODE_SET:
-			if ( TryCalcLocus_Position( this, m_hLocus, STRING( m_iszPosition ), vecTemp, !m_reportedPosError ) )
+			if ( TryCalcLocus_Position( this, m_hLocus, STRING( m_iszPosition ), vecTemp, !m_reportedPosError, &pFoundEntity ) )
 			{
+				// Featureful 1300585c: a reference that is a mover (func_train, func_door, ...) at its origin and moves
+				// after this thread in the frame (a later entity) would leave the target a frame behind it: add the
+				// move the reference makes this frame
+				if ( pFoundEntity && pFoundEntity->pev->movetype == MOVETYPE_PUSH && vecTemp == pFoundEntity->pev->origin &&
+					 ENTINDEX( pFoundEntity->edict() ) >= ENTINDEX( edict() ) )
+				{
+					float movetime = gpGlobals->frametime;
+					const float thinktime = pFoundEntity->pev->nextthink;
+					if ( thinktime < pFoundEntity->pev->ltime + movetime )
+						movetime = ( thinktime - pFoundEntity->pev->ltime > 0.0f ) ? thinktime - pFoundEntity->pev->ltime : 0.0f;
+
+					vecTemp = vecTemp + pFoundEntity->pev->velocity * movetime;
+				}
+
 				if ( debug && vecTemp != pTarget->pev->origin )
 					Motion_PrintVectors( "DEBUG: Set origin", pTarget->pev->origin, vecTemp );
 				MoveWith_AssignOrigin( pTarget, vecTemp );

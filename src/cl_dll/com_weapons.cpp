@@ -240,8 +240,12 @@ float UTIL_SharedRandomFloat( unsigned int seed, float low, float high )
 {
 	//
 	unsigned int range;
+	unsigned int lowBits, highBits;
 
-	U_Srand( (int)seed + *(int *)&low + *(int *)&high );
+	// the float bits summed as unsigned: the same seed as a two's complement int sum, without signed overflow
+	memcpy( &lowBits, &low, sizeof( lowBits ) );
+	memcpy( &highBits, &high, sizeof( highBits ) );
+	U_Srand( seed + lowBits + highBits );
 
 	U_Random();
 	U_Random();

@@ -1,10 +1,12 @@
 // Offline tests of the updater (src/cl_dll/updater, docs/UPDATER.md), built by run_test.sh with ASan/UBSan and
-// SBO_UPDATER_TESTING: JSON (also random / truncated input), versions, the release list and the emergency marker,
-// paths, manifests (hostile input), the install plan, markdown, SHA-256, Ed25519, inflate, the installer (rollback,
-// crash recovery both ways, files in use, backups) and a whole update through a fake HTTP server.
-// argv[1]: scratch folder, argv[2]: raw deflate file, argv[3]: its plain text,
-// argv[4] (optional): release notes from CHANGELOG.md (scripts/updater_release.py notes <version>), rendered as the
-// update dialog renders a GitHub release body
+// SBO_UPDATER_TESTING: JSON (also random / truncated input), versions, the release list and the install-by-hand
+// marker, paths, manifests (hostile input), the install plan, markdown, SHA-256, SLH-DSA (NIST ACVP vectors, an
+// OpenSSL 3.5 signature, every region of it changed, time and stack), inflate, the installer (rollback, crash recovery
+// both ways, files in use, backups) and whole updates through a fake HTTP server (release_fixture.h).
+// argv[1]: scratch folder, argv[2]: raw deflate file, argv[3]: its plain text, argv[4]: tests/updater/data,
+// argv[5]: release notes from CHANGELOG.md (scripts/updater_release.py notes <version>), rendered as the update dialog
+// renders a GitHub release body, argv[6]: the same notes as a release without the Ed25519 signature carries them
+// (SBO_UPDATE_LEGACY_ED25519 OFF: with the hidden "[no auto-update]" comment)
 
 #include "updater_client.h"
 #include "updater_core.h"
@@ -12,14 +14,15 @@
 #include "updater_install.h"
 #include "updater_json.h"
 #include "updater_sha256.h"
+#include "release_fixture.h"
+#include "slh_dsa.h"
 
-extern "C" {
-#include "monocypher-ed25519.h"
-}
-
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -30,6 +33,9 @@ extern "C" {
 
 namespace fs = std::filesystem;
 using namespace sbo_update;
+using fixture::ReadFile;
+using fixture::WriteFile;
+using fixture::MakeGame;
 
 static int g_iFailures = 0;
 #define CHECK(x)                                                                     \
@@ -42,20 +48,6 @@ static int g_iFailures = 0;
 		}                                                                            \
 	} while (0)
 
-static std::string ReadFile(const fs::path &p)
-{
-	std::ifstream f(p, std::ios::binary);
-	std::ostringstream ss;
-	ss << f.rdbuf();
-	return ss.str();
-}
-
-static void WriteFile(const fs::path &p, const std::string &s)
-{
-	fs::create_directories(p.parent_path());
-	std::ofstream f(p, std::ios::binary | std::ios::trunc);
-	f << s;
-}
 
 static void TestJson()
 {
@@ -116,7 +108,8 @@ static std::string ReleaseJson(const char *tag, const char *name, bool pre, cons
 	return std::string("{\"tag_name\":\"") + tag + "\",\"name\":\"" + name + "\",\"prerelease\":" + (pre ? "true" : "false") +
 	       ",\"draft\":" + (draft ? "true" : "false") + ",\"body\":\"" + body +
 	       "\",\"html_url\":\"https://github.com/o/r/releases/tag/" + tag +
-	       "\",\"assets\":[{\"name\":\"manifest.json\",\"browser_download_url\":\"https://x/" + tag + "/manifest.json\"}]}";
+	       "\",\"assets\":[{\"name\":\"manifest.json\",\"browser_download_url\":\"https://x/" + tag + "/manifest.json\"},"
+	       "{\"name\":\"manifest.json.slhdsa\",\"browser_download_url\":\"https://x/" + tag + "/manifest.json.slhdsa\"}]}";
 }
 
 static void TestReleases()
@@ -124,12 +117,12 @@ static void TestReleases()
 	const std::string list = "[" + ReleaseJson("v2.0.3", "SBO 2.0.3", true, "beta") + "," +
 	                         ReleaseJson("v2.0.2", "SBO 2.0.2", false, "two") + "," +
 	                         ReleaseJson("v2.0.9", "draft", false, "", true) + "," +
-	                         ReleaseJson("v2.0.1", "SBO 2.0.1 [No Auto-Update]", false, "one") + "," +
+	                         ReleaseJson("v2.0.1", "SBO 2.0.1 [Install By Hand]", false, "one") + "," +
 	                         ReleaseJson("nightly", "x", false, "") + "]";
 	CheckResult r = EvaluateReleases(list, "2.0.0", false);
 	CHECK(r.ok && r.updateAvailable && r.hasLatest);
-	CHECK(r.latest.tag == "v2.0.2" && !r.latest.noAutoUpdate);
-	CHECK(r.newer.size() == 2 && r.newer[1].noAutoUpdate);
+	CHECK(r.latest.tag == "v2.0.2" && !r.latest.installByHand);
+	CHECK(r.newer.size() == 2 && r.newer[1].installByHand);
 	CHECK(r.latest.AssetUrl("manifest.json") == "https://x/v2.0.2/manifest.json");
 	r = EvaluateReleases(list, "2.0.0", true);
 	CHECK(r.latest.tag == "v2.0.3" && r.newer.size() == 3);
@@ -157,9 +150,19 @@ static void TestReleases()
 		c = EvaluateReleases("[" + ReleaseJson("v3.0.0", "3", false, lines.c_str()) + "]", "2.0.0", false);
 		CHECK(c.ok && c.newer[0].bodyCut && c.newer[0].body.size() <= MAX_NOTES_BYTES && c.newer[0].body.back() != '\n' && c.newer[0].body.substr(c.newer[0].body.size() - 4) == "otes");
 	}
-	// marker in the notes
-	r = EvaluateReleases("[" + ReleaseJson("v3.0.0", "SBO 3", false, "bad build [no auto-update]") + "]", "2.0.0", false);
-	CHECK(r.latest.noAutoUpdate);
+	// the marker in the notes; "[no auto-update]" (for games before 2.3.0) is not this game's marker
+	r = EvaluateReleases("[" + ReleaseJson("v3.0.0", "SBO 3", false, "bad build [install by hand]") + "]", "2.0.0", false);
+	CHECK(r.latest.installByHand);
+	r = EvaluateReleases("[" + ReleaseJson("v3.0.0", "SBO 3 [no auto-update]", false, "<!-- [no auto-update] -->") + "]",
+	                     "2.0.0", false);
+	CHECK(!r.latest.installByHand);
+	// a release without its signature: to install by hand
+	{
+		std::string one = ReleaseJson("v3.0.0", "SBO 3", false, "x");
+		one.replace(one.find("manifest.json.slhdsa\""), 21, "manifest.json.sig\"");
+		r = EvaluateReleases("[" + one + "]", "2.0.0", false);
+		CHECK(r.latest.installByHand);
+	}
 }
 
 static void TestPaths()
@@ -509,29 +512,29 @@ static void TestChangelogNotes(const char *path)
 	       headings, bullets, MAX_NOTES_BYTES - std::min(md.size(), MAX_NOTES_BYTES), MAX_NOTES_BYTES);
 }
 
-static void TestCrypto(const char *deflatePath, const char *plainPath)
+static std::vector<uint8_t> FromHex(const std::string &hex)
+{
+	std::vector<uint8_t> out;
+	if (hex == "-")
+		return out;
+	for (size_t i = 0; i + 1 < hex.size(); i += 2)
+		out.push_back((uint8_t)strtoul(hex.substr(i, 2).c_str(), nullptr, 16));
+	return out;
+}
+
+static std::string Trim(std::string s)
+{
+	while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' '))
+		s.pop_back();
+	return s;
+}
+
+static void TestHashesAndInflate(const char *deflatePath, const char *plainPath)
 {
 	CHECK(Sha256Hex("", 0) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
 	CHECK(Sha256Hex("abc", 3) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 	std::string million(1000000, 'a');
 	CHECK(Sha256Hex(million.data(), million.size()) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
-	// RFC 8032 test 1
-	uint8_t key[32];
-	CHECK(ParsePublicKey("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", key));
-	uint8_t sig[64];
-	const char *sigHex = "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b";
-	for (int i = 0; i < 64; i++)
-	{
-		unsigned b;
-		sscanf(sigHex + i * 2, "%2x", &b);
-		sig[i] = (uint8_t)b;
-	}
-	CHECK(VerifySignature(key, "", 0, sig, 64));
-	CHECK(!VerifySignature(key, "x", 1, sig, 64));
-	CHECK(!VerifySignature(key, "", 0, sig, 63));
-	sig[0] ^= 1;
-	CHECK(!VerifySignature(key, "", 0, sig, 64));
-	CHECK(!ParsePublicKey("zz", key));
 	// inflate (data from python's zlib, raw deflate)
 	const std::string comp = ReadFile(deflatePath), plain = ReadFile(plainPath);
 	std::string out;
@@ -544,16 +547,173 @@ static void TestCrypto(const char *deflatePath, const char *plainPath)
 	InflateRaw(junk.data(), junk.size(), plain.size(), out); // no crash
 }
 
-// a game folder with a few files
-static fs::path MakeGame(const fs::path &root, const char *name)
+// NIST ACVP SigVer (pass and must-fail) and SigGen (expected signatures) vectors, SLH-DSA-SHA2-256s pure
+static void TestSlhDsaAcvp(const fs::path &file)
 {
-	const fs::path g = root / name;
-	fs::remove_all(g);
-	WriteFile(g / "keep.txt", "keep");
-	WriteFile(g / "cl_dlls/client.so", "old client");
-	WriteFile(g / "maps/old.bsp", "old map");
-	WriteFile(g / "server.cfg", "player's own");
-	return g;
+	std::ifstream f(file);
+	std::string line;
+	int pass = 0, fail = 0, gen = 0, emptyCtx = 0;
+	while (std::getline(f, line))
+	{
+		if (line.empty() || line[0] == '#')
+			continue;
+		std::istringstream ss(line);
+		std::string kind, pkHex, ctxHex, msgHex, sigHex;
+		int tc = 0, expected = 0;
+		ss >> kind >> tc >> expected >> pkHex >> ctxHex >> msgHex >> sigHex;
+		const std::vector<uint8_t> pk = FromHex(pkHex), ctx = FromHex(ctxHex), msg = FromHex(msgHex),
+		                           sig = FromHex(sigHex);
+		CHECK(pk.size() == SLHDSA_PUBLIC_KEY_BYTES);
+		if (pk.size() != SLHDSA_PUBLIC_KEY_BYTES)
+			continue;
+		const uint8_t none = 0;
+		const int got = slh_verify(msg.empty() ? &none : msg.data(), msg.size(), sig.empty() ? &none : sig.data(),
+		    sig.size(), ctx.empty() ? &none : ctx.data(), ctx.size(), pk.data(), &slh_dsa_sha2_256s);
+		if (got != expected)
+			fprintf(stderr, "ACVP %s tcId %d: verify gave %d, expected %d\n", kind.c_str(), tc, got, expected);
+		CHECK(got == expected);
+		if (ctx.empty())
+		{
+			// the client's own check (empty context): the same answer
+			emptyCtx++;
+			CHECK(VerifySlhDsa(pk.data(), msg.data(), msg.size(), sig.data(), sig.size()) == (expected == 1));
+		}
+		else if (expected)
+			CHECK(!VerifySlhDsa(pk.data(), msg.data(), msg.size(), sig.data(), sig.size())); // another context
+		(kind == "sigGen" ? gen : expected ? pass : fail)++;
+	}
+	CHECK(pass == 2 && fail == 12 && gen == 14);
+	CHECK(emptyCtx > 0);
+	printf("SLH-DSA ACVP: %d sigVer pass, %d sigVer must-fail, %d sigGen signatures, %d with the empty context\n", pass,
+	       fail, gen, emptyCtx);
+}
+
+// Stack and time of one verification: on a thread whose stack is painted first; the bytes changed are its use
+struct VerifyRun
+{
+	const uint8_t *key;
+	const std::string *msg, *sig;
+	int rounds;
+	bool ok;
+	double ms;
+};
+
+static void *VerifyThread(void *p)
+{
+	VerifyRun &r = *(VerifyRun *)p;
+	const auto t0 = std::chrono::steady_clock::now();
+	r.ok = true;
+	for (int i = 0; i < r.rounds; i++)
+		r.ok = r.ok && VerifySlhDsa(r.key, r.msg->data(), r.msg->size(), r.sig->data(), r.sig->size());
+	r.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / r.rounds;
+	return nullptr;
+}
+
+static void MeasureVerify(const uint8_t *key, const std::string &msg, const std::string &sig)
+{
+	const size_t size = 4 * 1024 * 1024;
+	void *stack = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(stack != MAP_FAILED);
+	if (stack == MAP_FAILED)
+		return;
+	memset(stack, 0xA5, size);
+	VerifyRun r = {key, &msg, &sig, 5, false, 0};
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	pthread_attr_setstack(&attr, stack, size);
+	pthread_t t;
+	CHECK(pthread_create(&t, &attr, VerifyThread, &r) == 0);
+	pthread_join(t, nullptr);
+	pthread_attr_destroy(&attr);
+	size_t untouched = 0; // the stack grows down: count from its low end
+	while (untouched < size && ((const uint8_t *)stack)[untouched] == 0xA5)
+		untouched++;
+	munmap(stack, size);
+	const size_t used = size - untouched; // includes the thread's own start-up frames
+	CHECK(r.ok);
+	printf("SLH-DSA verify (this build): %.2f ms, stack %zu KB\n", r.ms, (used + 1023) / 1024);
+	CHECK(used < 256 * 1024);
+}
+
+// A manifest signed by OpenSSL 3.5 with the test-only key (data/, make_fixtures.sh): accepted; any change rejected
+static void TestSlhDsaFixture(const fs::path &data)
+{
+	const std::string msg = ReadFile(data / "test-manifest.json"), sig = ReadFile(data / "test-manifest.json.slhdsa");
+	uint8_t key[SLHDSA_PUBLIC_KEY_BYTES], other[SLHDSA_PUBLIC_KEY_BYTES];
+	CHECK(ParsePublicKey(Trim(ReadFile(data / "test-slhdsa.pub.hex")).c_str(), key));
+	CHECK(ParsePublicKey(Trim(ReadFile(data / "test-slhdsa-other.pub.hex")).c_str(), other));
+	CHECK(sig.size() == SLHDSA_SIGNATURE_BYTES);
+	CHECK(msg == fixture::MakeTestRelease().manifest); // the release the flow tests serve
+	CHECK(VerifySlhDsa(key, msg.data(), msg.size(), sig.data(), sig.size()));
+	// public key: 128 hex digits only
+	uint8_t k2[SLHDSA_PUBLIC_KEY_BYTES];
+	const std::string hex = Trim(ReadFile(data / "test-slhdsa.pub.hex"));
+	CHECK(!ParsePublicKey(hex.substr(0, 127).c_str(), k2));
+	CHECK(!ParsePublicKey((hex + "0").c_str(), k2));
+	CHECK(!ParsePublicKey(("x" + hex.substr(1)).c_str(), k2));
+	CHECK(!ParsePublicKey("", k2) && !ParsePublicKey(nullptr, k2));
+	CHECK(!ParsePublicKey("a69945cca320a9dc327585284d9a423d93950dbbf049627311e6c999aaf964d8", k2)); // an Ed25519 key
+	// wrong key, empty, truncated, over-long, none
+	CHECK(!VerifySlhDsa(other, msg.data(), msg.size(), sig.data(), sig.size()));
+	CHECK(!VerifySlhDsa(key, msg.data(), msg.size(), sig.data(), 0));
+	CHECK(!VerifySlhDsa(key, msg.data(), msg.size(), nullptr, 0));
+	CHECK(!VerifySlhDsa(key, msg.data(), msg.size(), sig.data(), sig.size() - 1));
+	CHECK(!VerifySlhDsa(key, msg.data(), msg.size(), sig.data(), 64)); // an Ed25519 signature's size
+	{
+		std::string longer = sig + '\0';
+		CHECK(!VerifySlhDsa(key, msg.data(), msg.size(), longer.data(), longer.size()));
+	}
+	CHECK(!VerifySlhDsa(key, nullptr, 0, sig.data(), sig.size()));
+	CHECK(!VerifySlhDsa(key, "", 0, sig.data(), sig.size()));
+	CHECK(!VerifySlhDsa(key, msg.data(), msg.size() - 1, sig.data(), sig.size()));
+	{
+		std::string longer = msg + "\n";
+		CHECK(!VerifySlhDsa(key, longer.data(), longer.size(), sig.data(), sig.size()));
+	}
+	// one bit changed in every n-byte element of the signature: R, each FORS secret and authentication path node, each
+	// WOTS+ chain value and XMSS authentication node of all 8 layers (931 elements of 32 bytes)
+	const size_t n = 32;
+	int rejected = 0, elements = 0;
+	for (size_t at = 0; at < sig.size(); at += n)
+	{
+		std::string bad = sig;
+		const size_t byte = at + (elements * 7) % n;
+		bad[byte] = (char)(bad[byte] ^ (1 << (elements % 8)));
+		elements++;
+		rejected += !VerifySlhDsa(key, msg.data(), msg.size(), bad.data(), bad.size());
+	}
+	CHECK(elements == 931 && rejected == elements);
+	// the first and last bit of the signature
+	for (size_t byte : {(size_t)0, sig.size() - 1})
+		for (int bit : {0, 7})
+		{
+			std::string bad = sig;
+			bad[byte] = (char)(bad[byte] ^ (1 << bit));
+			CHECK(!VerifySlhDsa(key, msg.data(), msg.size(), bad.data(), bad.size()));
+		}
+	// one bit of the message (every 13th byte, and the last), of the public key (every byte: PK.seed and PK.root)
+	std::vector<size_t> msgAt;
+	for (size_t at = 0; at < msg.size(); at += 13)
+		msgAt.push_back(at);
+	msgAt.push_back(msg.size() - 1);
+	for (size_t at : msgAt)
+	{
+		std::string bad = msg;
+		bad[at] = (char)(bad[at] ^ (1 << (at % 8)));
+		CHECK(!VerifySlhDsa(key, bad.data(), bad.size(), sig.data(), sig.size()));
+	}
+	const size_t msgFlips = msgAt.size();
+	for (size_t i = 0; i < SLHDSA_PUBLIC_KEY_BYTES; i++)
+	{
+		uint8_t bad[SLHDSA_PUBLIC_KEY_BYTES];
+		memcpy(bad, key, sizeof(bad));
+		bad[i] ^= (uint8_t)(1 << (i % 8));
+		CHECK(!VerifySlhDsa(bad, msg.data(), msg.size(), sig.data(), sig.size()));
+	}
+	printf("SLH-DSA OpenSSL 3.5 signature: accepted; rejected with %d signature elements, %zu message bytes, %zu key "
+	       "bytes changed, wrong key, cut, longer, empty\n",
+	       rejected, msgFlips, SLHDSA_PUBLIC_KEY_BYTES);
+	MeasureVerify(key, msg, sig);
 }
 
 static std::vector<InstallStep> StageUpdate(Installer &inst)
@@ -691,225 +851,184 @@ static void TestInstaller(const fs::path &root)
 	}
 }
 
-// A fake GitHub: the release list, assets, a redirect to an "asset host", byte ranges
-class FakeHttp : public IHttp
+// Whole updates of release 3.0.0 (release_fixture.h) through the fake GitHub
+static void TestUpdaterFlow(const fs::path &root, const fs::path &data, const std::string &notesOff)
 {
-public:
-	std::map<std::string, std::string> files;
-	std::map<std::string, std::string> redirects;
-	bool online = true;
-	bool ignoreRange = false;
-	uint64_t failRangeOver = 0; //!< ranges longer than this fail (500); 0: none
-	int requests = 0;
-	int ranges = 0;
-	bool Available() override { return true; }
-	bool Start(const HttpRequest &req, std::string &err) override
-	{
-		requests++;
-		m_Res = HttpResult();
-		m_bBusy = true;
-		if (!online)
-		{
-			m_Res.error = "timed out";
-			return true;
-		}
-		m_Res.ok = true;
-		auto r = redirects.find(req.url);
-		if (r != redirects.end())
-		{
-			m_Res.status = 302;
-			m_Res.location = r->second;
-			return true;
-		}
-		auto f = files.find(req.url);
-		if (f == files.end())
-		{
-			m_Res.status = 404;
-			return true;
-		}
-		if (req.range)
-			ranges++;
-		if (req.range && failRangeOver && req.rangeLast - req.rangeFirst + 1 > failRangeOver)
-		{
-			m_Res.status = 500;
-			return true;
-		}
-		if (req.range && !ignoreRange)
-		{
-			m_Res.status = 206;
-			m_Res.body = f->second.substr((size_t)req.rangeFirst, (size_t)(req.rangeLast - req.rangeFirst + 1));
-		}
-		else
-		{
-			m_Res.status = 200;
-			m_Res.body = f->second;
-		}
-		(void)err;
-		return true;
-	}
-	bool Poll(HttpResult &out) override
-	{
-		if (!m_bBusy)
-			return false;
-		m_bBusy = false;
-		out = m_Res;
-		return true;
-	}
-	void Cancel() override { m_bBusy = false; }
-
-private:
-	HttpResult m_Res;
-	bool m_bBusy = false;
-};
-
-static std::string Hex(const uint8_t *b, size_t n)
-{
-	std::string s;
-	char buf[3];
-	for (size_t i = 0; i < n; i++)
-	{
-		snprintf(buf, sizeof(buf), "%02x", b[i]);
-		s += buf;
-	}
-	return s;
-}
-
-static void Pump(Updater &u, int frames = 2000)
-{
-	for (int i = 0; i < frames; i++)
-	{
-		u.Frame();
-		const State s = u.GetState();
-		if (s != State::Checking && s != State::Preparing && s != State::Downloading && s != State::Installing)
-			return;
-		std::this_thread::sleep_for(std::chrono::milliseconds(1));
-	}
-}
-
-static void TestUpdaterFlow(const fs::path &root)
-{
-	// signing key
-	uint8_t seed[32], secret[64], pub[32];
-	for (int i = 0; i < 32; i++)
-		seed[i] = (uint8_t)(i * 7 + 1);
-	crypto_ed25519_key_pair(secret, pub, seed);
-
-	const fs::path g = MakeGame(root, "flow");
-	WriteFile(g / "server.cfg", "player's own");
-	// the "zip": stored files back to back
-	struct F
-	{
-		const char *path;
-		std::string data;
-		bool keep;
-	};
-	const std::vector<F> files = {{"keep.txt", "keep", false}, {"cl_dlls/client.so", "client 2.0.1", false},
-	                              {"maps/new.bsp", "a new map", false}, {"server.cfg", "cfg 2.0.1", true}};
-	std::string zip = "PKZIPHEADER";
-	std::string manifest = "{\"format\":1,\"version\":\"2.0.1\",\"commit\":\"abc\",\"zip\":\"sbo-v2.0.1.zip\",\"zip_size\":ZIPSIZE,\"files\":[";
-	for (size_t i = 0; i < files.size(); i++)
-	{
-		char buf[512];
-		snprintf(buf, sizeof(buf), "%s{\"path\":\"%s\",\"size\":%zu,\"sha256\":\"%s\",\"zip_offset\":%zu,\"zip_size\":%zu,\"method\":\"store\"%s}",
-		    i ? "," : "", files[i].path, files[i].data.size(), Sha256Hex(files[i].data.data(), files[i].data.size()).c_str(),
-		    zip.size(), files[i].data.size(), files[i].keep ? ",\"keep_user_changes\":true" : "");
-		manifest += buf;
-		zip += files[i].data + "xx";
-	}
-	manifest += "],\"remove\":[{\"path\":\"maps/old.bsp\"}]}";
-	manifest.replace(manifest.find("ZIPSIZE"), 7, std::to_string(zip.size()));
-	uint8_t sig[64];
-	crypto_ed25519_sign(sig, secret, (const uint8_t *)manifest.data(), manifest.size());
-
-	FakeHttp http;
-	const std::string base = "https://api.github.com/repos/o/r";
-	const std::string dl = "https://github.com/o/r/releases/download/v2.0.1/";
-	http.files[base + "/releases?per_page=30"] =
-	    "[{\"tag_name\":\"v2.0.1\",\"name\":\"SBO 2.0.1\",\"prerelease\":false,\"draft\":false,\"body\":\"## New\\n- thing\","
-	    "\"html_url\":\"https://github.com/o/r/releases/tag/v2.0.1\",\"published_at\":\"2026-11-02T22:25:43Z\",\"assets\":["
-	    "{\"name\":\"manifest.json\",\"browser_download_url\":\"" + dl + "manifest.json\"},"
-	    "{\"name\":\"manifest.json.sig\",\"browser_download_url\":\"" + dl + "manifest.json.sig\"},"
-	    "{\"name\":\"sbo-v2.0.1.zip\",\"browser_download_url\":\"" + dl + "sbo-v2.0.1.zip\"}]}]";
-	http.files[dl + "manifest.json"] = manifest;
-	http.files[dl + "manifest.json.sig"] = std::string((const char *)sig, 64);
-	http.redirects[dl + "sbo-v2.0.1.zip"] = "https://assets.example/zip?sig=1";
-	http.files["https://assets.example/zip?sig=1"] = zip;
-
+	using namespace fixture;
+	const TestRelease rel = MakeTestRelease();
+	const std::string slh = ReadFile(data / "test-manifest.json.slhdsa");
+	const std::string key = Trim(ReadFile(data / "test-slhdsa.pub.hex"));
+	const std::string other = Trim(ReadFile(data / "test-slhdsa-other.pub.hex"));
+	const std::string ed25519(64, '\x5A'); // the bridge's Ed25519 signature: never fetched by this client
+	const std::string dl = DOWNLOAD;
+	const std::string notes = "## New\n- thing";
+	// the bridge release: manifest.json.sig (Ed25519, for games before 2.3.0) and manifest.json.slhdsa
+	FakeHttp bridge = MakeServer(rel, "3.0.0", notes, {{"manifest.json.sig", ed25519}, {"manifest.json.slhdsa", slh}});
 	std::vector<std::string> log;
-	Config cfg;
-	cfg.gameDir = g.u8string();
-	cfg.repo = "o/r";
-	cfg.publicKeyHex = Hex(pub, 32);
-	cfg.installedVersion = "2.0.0";
+	auto logger = [&](const std::string &l) { log.push_back(l); };
+	auto installedOk = [&](Updater &u, FakeHttp &http) {
+		u.Check(false);
+		Pump(u);
+		CHECK(u.GetState() == State::UpdateAvailable && u.CanInstall());
+		u.StartUpdate();
+		Pump(u);
+		CHECK(u.GetState() == State::ReadyToInstall);
+		u.Install();
+		Pump(u);
+		CHECK(u.GetState() == State::Installed);
+		CHECK(std::find(http.urls.begin(), http.urls.end(), dl + "manifest.json.sig") == http.urls.end());
+		CHECK(std::find(http.urls.begin(), http.urls.end(), dl + "manifest.json.slhdsa") != http.urls.end());
+	};
+	auto refused = [&](const char *name, FakeHttp http, const std::string &k, const char *error, bool canInstall) {
+		const fs::path g = MakeGame(root, name);
+		Updater u(MakeConfig(g, k, "2.3.0"), &http, logger);
+		u.Check(false);
+		Pump(u);
+		CHECK(u.GetState() == State::UpdateAvailable);
+		CHECK(u.CanInstall() == canInstall);
+		u.StartUpdate();
+		Pump(u);
+		CHECK(u.GetState() == State::InstallFailed);
+		if (u.GetError().find(error) == std::string::npos)
+			fprintf(stderr, "%s: error \"%s\", expected \"%s\"\n", name, u.GetError().c_str(), error);
+		CHECK(u.GetError().find(error) != std::string::npos);
+		CHECK(IsUntouched(g));
+		return http;
+	};
 
 	// offline: one failure, nothing else
 	{
+		const fs::path g = MakeGame(root, "offline");
+		FakeHttp http = bridge;
 		http.online = false;
-		Updater u(cfg, &http, [&](const std::string &l) { log.push_back(l); });
+		Updater u(MakeConfig(g, key, "2.3.0"), &http, logger);
 		u.Check(false);
 		Pump(u);
 		CHECK(u.GetState() == State::Failed);
 		CHECK(!u.TakeShowRequest());
 		CHECK(!log.empty() && log.back().find("Update check failed") == 0);
-		http.online = true;
 	}
-	// wrong key: refused
+	// the bridge release: the whole update, step by step
 	{
-		Config bad = cfg;
-		bad.publicKeyHex = std::string(64, '1');
-		Updater u(bad, &http, nullptr);
+		const fs::path g = MakeGame(root, "flow");
+		FakeHttp http = bridge;
+		Updater u(MakeConfig(g, key, "2.3.0"), &http, logger);
 		u.Check(false);
 		Pump(u);
+		CHECK(u.GetState() == State::UpdateAvailable);
+		CHECK(u.TakeShowRequest());
+		CHECK(u.CanInstall() && !u.GetResult().latest.installByHand);
+		CHECK(RunsToPlain(u.ChangelogRuns()).find("3.0.0 - December 20, 2026\nNew\n\xE2\x80\xA2 thing") == 0);
+		CHECK(RunsToPlain(u.ChangelogRuns()).find("Older changes") == std::string::npos);
+		const int before = http.requests;
 		u.StartUpdate();
+		// the window's progress: no count while the manifest and its signature are on their way, then "Checking files
+		// N / 4" from the worker (Frame is not called while waiting, so the state stays Preparing)
+		CHECK(u.GetState() == State::Preparing && u.GetProgress().checkTotal == 0);
+		for (int i = 0; i < 100 && u.GetState() == State::Preparing && u.GetProgress().checkTotal == 0; i++)
+			u.Frame();
+		CHECK(u.GetState() == State::Preparing && u.GetProgress().checkTotal == 4);
+		for (int i = 0; i < 2000 && u.GetProgress().checkDone < 4; i++)
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		CHECK(u.GetProgress().checkDone == 4);
 		Pump(u);
-		CHECK(u.GetState() == State::InstallFailed);
-		CHECK(u.GetError().find("signature") != std::string::npos);
-		CHECK(ReadFile(g / "cl_dlls/client.so") == "old client");
+		CHECK(u.GetState() == State::ReadyToInstall);
+		// keep.txt is unchanged: 3 files fetched (client, map, cfg beside) in one request, the zip link resolved once;
+		// manifest.json + manifest.json.slhdsa before
+		CHECK(u.GetProgress().filesTotal == 3 && u.GetProgress().filesDone == 3);
+		CHECK(u.GetProgress().bytesDone == u.GetProgress().bytesTotal);
+		CHECK(http.requests - before == 2 + 1 + 1);
+		CHECK(std::find(http.urls.begin(), http.urls.end(), dl + "manifest.json.sig") == http.urls.end());
+		u.Install();
+		Pump(u);
+		CHECK(u.GetState() == State::Installed);
+		CHECK(IsUpdated(g));
+		Manifest inst;
+		Installer in(g.u8string());
+		CHECK(in.ReadInstalled(inst) && inst.version == "3.0.0" && inst.files.size() == 4);
 	}
-	// the whole update
-	Updater u(cfg, &http, [&](const std::string &l) { log.push_back(l); });
-	u.Check(false);
-	Pump(u);
-	CHECK(u.GetState() == State::UpdateAvailable);
-	CHECK(u.TakeShowRequest());
-	CHECK(u.CanInstall());
-	CHECK(RunsToPlain(u.ChangelogRuns()).find("2.0.1 - November 2, 2026\nNew\n\xE2\x80\xA2 thing") == 0);
-	CHECK(RunsToPlain(u.ChangelogRuns()).find("Older changes") == std::string::npos);
-	const int before = http.requests;
-	u.StartUpdate();
-	// the window's progress: no count while the manifest is on its way, then "Checking files N / 4" from the
-	// worker (Frame is not called while waiting, so the state stays Preparing)
-	CHECK(u.GetState() == State::Preparing && u.GetProgress().checkTotal == 0);
-	for (int i = 0; i < 100 && u.GetState() == State::Preparing && u.GetProgress().checkTotal == 0; i++)
-		u.Frame();
-	CHECK(u.GetState() == State::Preparing && u.GetProgress().checkTotal == 4);
-	CHECK(u.GetProgress().checkDone >= 0 && u.GetProgress().checkDone <= 4);
-	for (int i = 0; i < 2000 && u.GetProgress().checkDone < 4; i++)
-		std::this_thread::sleep_for(std::chrono::milliseconds(1));
-	CHECK(u.GetProgress().checkDone == 4);
-	Pump(u);
-	CHECK(u.GetState() == State::ReadyToInstall);
-	CHECK(u.GetProgress().checkTotal == 0);
-	// keep.txt is unchanged: 3 files fetched (client, map, cfg beside) in one request (2 bytes between them), the zip
-	// link resolved once
-	CHECK(u.GetProgress().filesTotal == 3 && u.GetProgress().filesDone == 3);
-	CHECK(u.GetProgress().bytesDone == u.GetProgress().bytesTotal);
-	CHECK(http.requests - before == 2 + 1 + 1);
-	u.Install();
-	Pump(u);
-	CHECK(u.GetState() == State::Installed);
-	CHECK(ReadFile(g / "cl_dlls/client.so") == "client 2.0.1");
-	CHECK(ReadFile(g / "maps/new.bsp") == "a new map");
-	CHECK(!fs::exists(g / "maps/old.bsp"));
-	CHECK(ReadFile(g / "server.cfg") == "player's own");
-	CHECK(ReadFile(g / "server.cfg.new") == "cfg 2.0.1");
-	Manifest inst;
-	Installer in(g.u8string());
-	CHECK(in.ReadInstalled(inst) && inst.version == "2.0.1" && inst.files.size() == 4);
-	// skip
-	Config now = cfg;
-	now.installedVersion = "2.0.0";
+	// a release after the bridge: no manifest.json.sig, the hidden "[no auto-update]" comment in the notes (for games
+	// before 2.3.0): this game ignores that marker and installs; the comment is not shown
 	{
+		CHECK(notesOff.find("<!-- [no auto-update] -->") != std::string::npos);
+		const fs::path g = MakeGame(root, "flow-slh");
+		FakeHttp http = MakeServer(rel, "3.0.0", notesOff, {{"manifest.json.slhdsa", slh}});
+		Updater u(MakeConfig(g, key, "2.3.0"), &http, logger);
+		CHECK(!u.GetResult().latest.installByHand);
+		installedOk(u, http);
+		CHECK(IsUpdated(g));
+		CHECK(RunsToPlain(u.ChangelogRuns()).find("no auto-update") == std::string::npos);
+		CHECK(RunsToPlain(u.ChangelogRuns()).find("<!--") == std::string::npos);
+	}
+	// no manifest.json.slhdsa (a release signed only for older games): to install by hand, nothing downloaded
+	{
+		FakeHttp http = refused("no-slhdsa", MakeServer(rel, "3.0.0", notes, {{"manifest.json.sig", ed25519}}), key,
+		    "installed by hand", false);
+		CHECK(std::find(http.urls.begin(), http.urls.end(), dl + "manifest.json") == http.urls.end());
+		const fs::path g = root / "no-slhdsa";
+		FakeHttp h2 = MakeServer(rel, "3.0.0", notes, {{"manifest.json.sig", ed25519}});
+		Updater u(MakeConfig(g, key, "2.3.0"), &h2, logger);
+		u.Check(false);
+		Pump(u);
+		CHECK(u.GetResult().latest.installByHand);
+		CHECK(!log.empty() && log.back().find("[install by hand: download it from the release page]") != std::string::npos);
+	}
+	// no manifest.json at all
+	{
+		FakeHttp http = MakeServer(rel, "3.0.0", notes, {{"manifest.json.slhdsa", slh}});
+		http.files[std::string(API_BASE) + "/releases?per_page=30"] = [&] {
+			std::string list = http.files[std::string(API_BASE) + "/releases?per_page=30"];
+			const std::string asset = "{\"name\":\"manifest.json\",\"browser_download_url\":\"" + dl + "manifest.json\"},";
+			list.erase(list.find(asset), asset.size());
+			return list;
+		}();
+		refused("no-manifest", http, key, "installed by hand", false);
+	}
+	// "[install by hand]" in the title or the notes: honored even with every file signed
+	refused("by-hand-title", MakeServer(rel, "3.0.0 [Install By Hand]", notes,
+	    {{"manifest.json.sig", ed25519}, {"manifest.json.slhdsa", slh}}), key, "installed by hand", false);
+	refused("by-hand-notes", MakeServer(rel, "3.0.0", notes + "\n<!-- [install by hand] -->",
+	    {{"manifest.json.slhdsa", slh}}), key, "installed by hand", false);
+	// the signature: another key, one bit changed, cut, longer than SLH-DSA's, larger than the 64 KB fetch limit
+	refused("other-key", bridge, other, "signature does not match", true);
+	{
+		std::string bad = slh;
+		bad[slh.size() / 2] ^= 0x10;
+		refused("bit", MakeServer(rel, "3.0.0", notes, {{"manifest.json.slhdsa", bad}}), key, "signature does not match", true);
+		refused("cut", MakeServer(rel, "3.0.0", notes, {{"manifest.json.slhdsa", slh.substr(0, slh.size() - 1)}}), key,
+		    "signature does not match", true);
+		refused("longer", MakeServer(rel, "3.0.0", notes, {{"manifest.json.slhdsa", slh + "x"}}), key,
+		    "signature does not match", true);
+		refused("ed25519-only", MakeServer(rel, "3.0.0", notes, {{"manifest.json.slhdsa", ed25519}}), key,
+		    "signature does not match", true);
+		refused("huge", MakeServer(rel, "3.0.0", notes, {{"manifest.json.slhdsa", slh + std::string(64 * 1024, 'x')}}),
+		    key, "manifest.json.slhdsa: response too large", true);
+		// the manifest changed after signing
+		FakeHttp http = bridge;
+		http.files[dl + "manifest.json"] = rel.manifest + " ";
+		refused("manifest-changed", http, key, "signature does not match", true);
+	}
+	// a build without a key: notice only
+	{
+		const fs::path g = MakeGame(root, "nokey");
+		FakeHttp http = bridge;
+		Updater u(MakeConfig(g, "", "2.3.0"), &http, logger);
+		u.Check(false);
+		Pump(u);
+		CHECK(u.GetState() == State::UpdateAvailable && !u.CanInstall());
+		u.StartUpdate();
+		CHECK(u.GetState() == State::InstallFailed && u.GetError() == "this build cannot install updates");
+		CHECK(IsUntouched(g));
+		Updater e(MakeConfig(g, std::string(64, 'a'), "2.3.0"), &http, logger); // an Ed25519-sized key
+		e.Check(false);
+		Pump(e);
+		CHECK(!e.CanInstall());
+	}
+	// skip
+	{
+		const fs::path g = MakeGame(root, "skip");
+		FakeHttp http = bridge;
+		const Config now = MakeConfig(g, key, "2.3.0");
 		Updater s(now, &http, nullptr);
 		s.Check(false);
 		Pump(s);
@@ -931,25 +1050,13 @@ static void TestUpdaterFlow(const fs::path &root)
 		Pump(w);
 		CHECK(w.GetState() == State::UpdateAvailable && w.TakeShowRequest());
 	}
-	// the marker: no install
-	{
-		FakeHttp h2 = http;
-		std::string &list = h2.files[base + "/releases?per_page=30"];
-		list.replace(list.find("SBO 2.0.1"), 9, "SBO 2.0.1 [no auto-update]");
-		Updater m(now, &h2, nullptr);
-		m.Check(false);
-		Pump(m);
-		CHECK(m.GetState() == State::UpdateAvailable && !m.CanInstall());
-	}
 	// the group's request fails: its files one request each, the update goes on
 	{
-		const fs::path g4 = MakeGame(root, "flow4");
-		Config c4 = cfg;
-		c4.gameDir = g4.u8string();
-		FakeHttp h4 = http;
+		const fs::path g = MakeGame(root, "flow4");
+		FakeHttp h4 = bridge;
 		h4.failRangeOver = 16;
 		h4.ranges = 0;
-		Updater r(c4, &h4, nullptr);
+		Updater r(MakeConfig(g, key, "2.3.0"), &h4, nullptr);
 		r.Check(false);
 		Pump(r);
 		r.StartUpdate();
@@ -960,29 +1067,26 @@ static void TestUpdaterFlow(const fs::path &root)
 		r.Install();
 		Pump(r);
 		CHECK(r.GetState() == State::Installed);
-		CHECK(ReadFile(g4 / "cl_dlls/client.so") == "client 2.0.1");
-		CHECK(ReadFile(g4 / "maps/new.bsp") == "a new map");
+		CHECK(IsUpdated(g));
 	}
 	// a server that ignores ranges: refused
 	{
-		const fs::path g2 = MakeGame(root, "flow2");
-		Config c2 = cfg;
-		c2.gameDir = g2.u8string();
-		FakeHttp h3 = http;
+		const fs::path g = MakeGame(root, "flow2");
+		FakeHttp h3 = bridge;
 		h3.ignoreRange = true;
-		Updater r(c2, &h3, nullptr);
+		Updater r(MakeConfig(g, key, "2.3.0"), &h3, nullptr);
 		r.Check(false);
 		Pump(r);
 		r.StartUpdate();
 		Pump(r);
 		CHECK(r.GetState() == State::InstallFailed);
-		CHECK(ReadFile(g2 / "cl_dlls/client.so") == "old client");
-		CHECK(!fs::exists(g2 / "updater/staging"));
+		CHECK(IsUntouched(g));
 	}
 	// disabled build
 	{
-		Config off = cfg;
+		Config off = MakeConfig(root / "off", key, "2.3.0");
 		off.repo.clear();
+		FakeHttp http = bridge;
 		Updater d(off, &http, nullptr);
 		d.Check(true);
 		CHECK(d.GetState() == State::Disabled);
@@ -991,12 +1095,12 @@ static void TestUpdaterFlow(const fs::path &root)
 
 int main(int argc, char **argv)
 {
-	if (argc < 4)
+	if (argc < 7)
 	{
-		fprintf(stderr, "usage: updater_test <scratch> <deflate file> <plain file>\n");
+		fprintf(stderr, "usage: updater_test <scratch> <deflate file> <plain file> <data dir> <notes.md> <notes-off.md>\n");
 		return 2;
 	}
-	const fs::path root = argv[1];
+	const fs::path root = argv[1], data = argv[4];
 	TestJson();
 	TestVersions();
 	TestReleases();
@@ -1006,11 +1110,12 @@ int main(int argc, char **argv)
 	TestGroupRanges();
 	TestCaseRename(root);
 	TestMarkdown();
-	if (argc > 4)
-		TestChangelogNotes(argv[4]);
-	TestCrypto(argv[2], argv[3]);
+	TestChangelogNotes(argv[5]);
+	TestHashesAndInflate(argv[2], argv[3]);
+	TestSlhDsaAcvp(data / "acvp-slh-dsa-sha2-256s.txt");
+	TestSlhDsaFixture(data);
 	TestInstaller(root);
-	TestUpdaterFlow(root);
+	TestUpdaterFlow(root, data, ReadFile(argv[6]));
 	if (g_iFailures)
 	{
 		fprintf(stderr, "%d check(s) failed\n", g_iFailures);

@@ -22,7 +22,8 @@ CBaseEntity *Locus_FindEntity( CBaseEntity *pStart, const char *szName, CBaseEnt
 
 // pEntity: the entity whose key it is (for console notes). FALSE: no value (bad key, a calc entity failed); the
 // result is left alone. Results are finite (a NaN or infinite result is a failure).
-BOOL		TryCalcLocus_Position( CBaseEntity *pEntity, CBaseEntity *pLocus, const char *szText, Vector &result, BOOL showError = TRUE );
+// pFoundEntity (Featureful 1300585c): when given, set to the entity the position was taken from (a name, not a vector)
+BOOL		TryCalcLocus_Position( CBaseEntity *pEntity, CBaseEntity *pLocus, const char *szText, Vector &result, BOOL showError = TRUE, CBaseEntity **pFoundEntity = NULL );
 BOOL		TryCalcLocus_Velocity( CBaseEntity *pEntity, CBaseEntity *pLocus, const char *szText, Vector &result, BOOL showError = TRUE );
 BOOL		TryCalcLocus_Ratio( CBaseEntity *pLocus, const char *szText, float &result, BOOL showError = TRUE );
 BOOL		TryCalcLocus_Color( CBaseEntity *pEntity, CBaseEntity *pLocus, const char *szText, Vector &result, BOOL showError = TRUE );

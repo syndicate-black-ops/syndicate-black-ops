@@ -8,16 +8,17 @@
 //            * the automatic check once at start (cl_check_for_updates 1), a few frames after the config ran (BHL);
 //            * the dialog over the main menu (never while connected): "A new update is available!", the versions,
 //              the release notes (markdown as styled text, links open in the Steam overlay), and Update / Skip this
-//              version / Later; with "[no auto-update]" on the release, Open download page instead of Update; then
-//              the download's progress (Cancel), Install and quit, and errors (nothing changed, Open download page,
-//              Try again);
+//              version / Later; for a release to install by hand ("[install by hand]" on it, or no signed manifest),
+//              Open download page instead of Update; then the download's progress (Cancel), Install and quit, and
+//              errors (nothing changed, Open download page, Try again);
 //            * the Version tab's view (update_checker.h).
 // Two looks, as the other main-menu windows (cl_experimental_menus): 1 SBO's CSboWindow (sbo_settings_window.h, the
 // server browser's look), 0 a vgui2::Frame in the classic ClientSourceScheme (as the old-style Advanced dialog).
 // Both show the same content (MakeView), the same notes (CSboUpdateNotes) and the same progress bar (DrawProgress).
 //
-// Build settings (cmake/sbo_client.cmake): SBO_UPDATE_REPO (owner/name on GitHub), SBO_UPDATE_PUBKEY (the Ed25519
-// key that signs manifest.json; empty: notice only), SBO_UPDATE_PRERELEASES (test builds also see pre-releases).
+// Build settings (src/cl_dll/updater/updater.cmake): SBO_UPDATE_REPO (owner/name on GitHub), SBO_UPDATE_SLHDSA_PUBKEY
+// (the SLH-DSA key that signs manifest.json; empty: notice only), SBO_UPDATE_PRERELEASES (test builds also see
+// pre-releases).
 // Launch option -update_api_url <url> replaces https://api.github.com/repos/<repo> (tests).
 //
 // SDK world (hl1_source_sdk headers); engine calls through sbo_bridge.h.
@@ -58,8 +59,8 @@
 #ifndef SBO_UPDATE_REPO
 #define SBO_UPDATE_REPO ""
 #endif
-#ifndef SBO_UPDATE_PUBKEY
-#define SBO_UPDATE_PUBKEY ""
+#ifndef SBO_UPDATE_SLHDSA_PUBKEY
+#define SBO_UPDATE_SLHDSA_PUBKEY ""
 #endif
 #ifndef SBO_UPDATE_PRERELEASES
 #define SBO_UPDATE_PRERELEASES 0
@@ -151,8 +152,8 @@ UpdateView MakeView(const sbo_update::Updater &u)
 			v.buttons = {BTN_LATER, BTN_SKIP, BTN_UPDATE};
 		else
 		{
-			v.lines.push_back(r.latest.noAutoUpdate ? "This update has to be installed by hand: open the download page."
-			                                        : "Get it from the download page.");
+			v.lines.push_back(r.latest.installByHand ? "This update has to be installed by hand: open the download page."
+			                                         : "Get it from the download page.");
 			v.buttons = {BTN_LATER, BTN_SKIP, BTN_PAGE};
 		}
 		break;
@@ -947,7 +948,7 @@ void VGui2_Updater_Startup()
 	sbo_update::Config cfg;
 	cfg.gameDir = sbo_update::GameDirOfModule((const void *)&VGui2_Updater_Startup);
 	cfg.repo = SBO_UPDATE_REPO;
-	cfg.publicKeyHex = SBO_UPDATE_PUBKEY;
+	cfg.publicKeyHex = SBO_UPDATE_SLHDSA_PUBKEY;
 	cfg.includePrereleases = SBO_UPDATE_PRERELEASES != 0;
 	cfg.installedVersion = SboVersion_Number();
 	if (const char *api = sbo::GetLaunchParm("-update_api_url"))

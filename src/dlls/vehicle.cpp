@@ -810,7 +810,7 @@ void CFuncVehicle::Next( void )
 void CFuncVehicle::DeadEnd( void )
 {
 	// Fire the dead-end target if there is one
-	CPathTrack *pTrack, *pNext;
+	CPathTrack *pTrack;
 
 	pTrack = m_ppath;
 
@@ -819,26 +819,7 @@ void CFuncVehicle::DeadEnd( void )
 	// HACKHACK -- This is bugly, but the train can actually stop moving at a different node depending on it's speed
 	// so we have to traverse the list to it's end.
 	if ( pTrack )
-	{
-		if ( m_oldSpeed < 0 )
-		{
-			do
-			{
-				pNext = pTrack->ValidPath( pTrack->GetPrevious(), TRUE );
-				if ( pNext )
-					pTrack = pNext;
-			} while ( pNext );
-		}
-		else
-		{
-			do
-			{
-				pNext = pTrack->ValidPath( pTrack->GetNext(), TRUE );
-				if ( pNext )
-					pTrack = pNext;
-			} while ( pNext );
-		}
-	}
+		pTrack = pTrack->PathEnd( m_oldSpeed < 0 );	// SBO: ends on a loop of path_tracks
 
 	pev->velocity = g_vecZero;
 	pev->avelocity = g_vecZero;

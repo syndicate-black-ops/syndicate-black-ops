@@ -199,6 +199,9 @@ float GetHudTime();
 //! applied to the real cursor. Positions for SetCursorPos are in the game window (0,0 = its top left corner), NOT
 //! the desktop coordinates of gEngfuncs.GetWindowCenterX/Y.
 void ReleaseMouseForCursor();
+//! GameUI closed (IClientVGUI::ActivateClientUI): mouse look back if the game window got the focus back while GameUI
+//! was open (inputw32.cpp IN_GameUIHidden)
+void GameUIHidden();
 
 //-----------------------------------------------------------------------------
 // Kill feed (hud_deathnotice.cpp). Implemented in sbo_killfeed_bridge.cpp (SBO world).

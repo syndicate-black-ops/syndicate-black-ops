@@ -21,6 +21,7 @@
 #include "sbo_html_panel.h"
 #include "sbo_hud_menu.h"
 #include "sbo_menus.h"
+#include "sbo_server_menu.h"
 #include "sbo_spectator_panel.h"
 #include "sbo_team_menu.h"
 #include "sbo_text_window.h"
@@ -264,6 +265,7 @@ bool VGui2_Menus_Init()
 	CSboTeamMenu::Create(g_pViewport);
 	CSboBriefMenu::Create(g_pViewport);
 	CSboSpectatorPanel::Create(g_pViewport);
+	VGui2_HudBar_Changed(); // the radio's HUD strip: over the spectator bars, under every popup created after it
 	CSboHudMenu::Create(g_pViewport);
 	return true;
 }

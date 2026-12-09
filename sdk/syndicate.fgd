@@ -2327,6 +2327,7 @@
 	spawnflags(flags) =
 	[
 		1 : "GlobalShake" : 0
+		4 : "Affect in air" : 0
 	]
 	amplitude(string) : "Amplitude 0-16" : "4" : "How strong the shake is, from 0 for none up to 16. If left empty, nothing shakes."
 	radius(string) : "Effect radius" : "500" : "How far from its position players shake. If left empty, every player shakes, as with GlobalShake."
@@ -2696,7 +2697,7 @@
 		4 : "Show on player spawn" : 0
 		8 : "Repeatable (see Max shows)" : 0
 	]
-	message(string) : "Text (\n = new line)" : : "The text, at most 1023 bytes. %n becomes the player's name, %+command% the key bound to that command, and a #Token gives localized text."
+	message(string) : "Text (\n = new line)" : : "The text, at most 1023 bytes. %n becomes the player's name, %+command% the key bound to that command (UNBOUND if none), and a #Token gives localized text."
 	type(choices) : "Type (color, default icon/sound)" : 1 =
 	[
 		1 : "Default (green)"
@@ -2757,6 +2758,21 @@
 	lifetime(string) : "Queue lifetime (0 = no limit, -1 = don't wait)" : "0"
 	maxshows(integer) : "Max shows per player (Repeatable; 0 = no limit)" : 0
 	closetarget(target_destination) : "Target when closed"
+]
+
+// A key hint at the right of the screen: the key bound to a command and what it does ("E  Use item"), in the colors
+// of the game timer. Trigger on to show, off to hide. Only players in play see it.
+@PointClass base(Targetname, Master) iconsprite("sprites/editor/env_hudhint.spr") = env_hudhint : "HUD Key Hint"
+[
+	spawnflags(flags) =
+	[
+		1 : "All Players" : 0
+		2 : "Once per player" : 0
+		4 : "Show on player spawn" : 0
+	]
+	command(string) : "Command (+use, +reload, ...)" : : "The command whose key is shown, e.g. +use; UNBOUND if the player has no key for it. Without a message, the text is the command's description from the Keyboard options."
+	message(string) : "Message" : : "The text next to the key, at most 127 bytes. %n becomes the player's name, %+command% the key bound to that command (UNBOUND if none), and a #Token gives localized text. Set a command, a message or both."
+	holdtime(string) : "Hold Time (0 = until triggered off)" : "5"
 ]
 
 // A text box in the middle of the screen for the activator, or every alive player. The player closes it with

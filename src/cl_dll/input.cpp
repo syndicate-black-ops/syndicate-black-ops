@@ -538,6 +538,12 @@ void IN_MoverightUp(void)
 	KeyUp(&in_moveright);
 	gHUD.m_Spectator.HandleButtonsUp( IN_MOVERIGHT );
 }
+// a move component limited to -limit .. limit (the walk key, CL_CreateMove)
+static float IN_ClampMove( float flMove, float flLimit )
+{
+	return flMove > flLimit ? flLimit : ( flMove < -flLimit ? -flLimit : flMove );
+}
+
 void IN_SpeedDown(void) {KeyDown(&in_speed);}
 void IN_SpeedUp(void) {KeyUp(&in_speed);}
 void IN_StrafeDown(void) {KeyDown(&in_strafe);}
@@ -827,6 +833,13 @@ void DLLEXPORT CL_CreateMove ( float frametime, struct usercmd_s *cmd, int activ
 		// adjust for speed key
 		if ( in_speed.state & 1 )
 		{
+			// SBO: cl_forwardspeed / cl_backspeed / cl_sidespeed / cl_upspeed are 2000 (1.38 too) so a leveled player
+			// can run past Half-Life's 400; times cl_movespeedkey that was still above every maxspeed, so the walk key
+			// changed nothing. It walks from Half-Life's own speeds (400, up 320): Half-Life's walk, 120 at 0.3.
+			cmd->forwardmove = IN_ClampMove( cmd->forwardmove, 400.0f );
+			cmd->sidemove = IN_ClampMove( cmd->sidemove, 400.0f );
+			cmd->upmove = IN_ClampMove( cmd->upmove, 320.0f );
+
 			cmd->forwardmove *= cl_movespeedkey->value;
 			cmd->sidemove *= cl_movespeedkey->value;
 			cmd->upmove *= cl_movespeedkey->value;

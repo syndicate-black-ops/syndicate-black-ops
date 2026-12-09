@@ -98,6 +98,37 @@ std::string JsonField(const std::string &json, const char *key)
 	return json.substr(p, e == std::string::npos ? std::string::npos : e - p);
 }
 
+std::string JsonFrom(const std::string &json, const char *key)
+{
+	size_t p = json.find(std::string("\"") + key + "\"");
+	return p == std::string::npos ? std::string() : json.substr(p);
+}
+
+unsigned long ProcessId()
+{
+#ifdef _WIN32
+	return GetCurrentProcessId();
+#else
+	return (unsigned long)getpid();
+#endif
+}
+
+std::string SteamModGameId(unsigned appId, const char *modDir)
+{
+	uint32_t crc = 0xffffffffu;
+	for (const unsigned char *s = (const unsigned char *)(modDir ? modDir : ""); *s; s++)
+	{
+		crc ^= *s;
+		for (int i = 0; i < 8; i++)
+			crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1)));
+	}
+	crc = ~crc;
+	unsigned long long id = ((unsigned long long)(crc | 0x80000000u) << 32) | (1ull << 24) | (appId & 0xffffffu);
+	char buf[24];
+	snprintf(buf, sizeof(buf), "%llu", id);
+	return buf;
+}
+
 IpcClient::IpcClient()
 {
 #ifdef _WIN32
@@ -183,13 +214,8 @@ void IpcClient::Update(double now)
 
 void IpcClient::SendActivity()
 {
-#ifdef _WIN32
-	unsigned long pid = GetCurrentProcessId();
-#else
-	unsigned long pid = (unsigned long)getpid();
-#endif
 	char head[96];
-	snprintf(head, sizeof(head), "{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"%u\",\"args\":{\"pid\":%lu,\"activity\":", ++m_nonce, pid);
+	snprintf(head, sizeof(head), "{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"%u\",\"args\":{\"pid\":%lu,\"activity\":", ++m_nonce, ProcessId());
 	std::string json = head;
 	json += m_wanted.empty() ? "null" : m_wanted;
 	json += "}}";

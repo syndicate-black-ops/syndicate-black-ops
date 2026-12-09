@@ -51,6 +51,7 @@ public:
 	static CPathTrack *Instance( edict_t *pent );
 
 	CPathTrack	*LookAhead( Vector *origin, float dist, int move );
+	CPathTrack	*PathEnd( int backward );	// the last enabled track this way, or this one on a loop
 	CPathTrack	*Nearest( Vector origin );
 
 	CPathTrack	*GetNext( void );

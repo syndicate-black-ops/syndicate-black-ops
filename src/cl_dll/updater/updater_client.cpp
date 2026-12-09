@@ -2,8 +2,8 @@
 //
 // Purpose: see updater_client.h.
 //
-// Order of an update: release list -> (dialog, Update) -> manifest.json -> manifest.json.sig (Ed25519 over the
-// manifest's bytes) -> compare with the files on disk (worker) -> the files to add or replace by zip offset, neighbors
+// Order of an update: release list -> (dialog, Update) -> manifest.json -> manifest.json.slhdsa (SLH-DSA-SHA2-256s
+// over the manifest's bytes) -> compare with the files on disk (worker) -> the files to add or replace by zip offset, neighbors
 // grouped (GroupRanges: gaps up to 64 KB, 32 MB at most): one HTTP Range request on the release zip per group (a
 // failed group: its files one request each) -> for each file, its compressed data cut out -> inflate, size + sha256
 // check, write to staging (worker) -> Install: Installer::Apply (worker) -> quit.
@@ -82,8 +82,8 @@ void Updater::CleanupAfterStart()
 
 bool Updater::CanInstall() const
 {
-	uint8_t key[32];
-	return m_Result.hasLatest && !m_Result.latest.noAutoUpdate && ParsePublicKey(m_Cfg.publicKeyHex.c_str(), key) &&
+	uint8_t key[SLHDSA_PUBLIC_KEY_BYTES];
+	return m_Result.hasLatest && !m_Result.latest.installByHand && ParsePublicKey(m_Cfg.publicKeyHex.c_str(), key) &&
 	       !m_Cfg.gameDir.empty();
 }
 
@@ -318,7 +318,7 @@ void Updater::OnReleases(HttpResult &res)
 	m_State = State::UpdateAvailable;
 	const std::string newest = VersionText(m_Result.latest.version);
 	Log("Update available: " + m_Cfg.installedVersion + " -> " + newest + " (" + m_Result.latest.pageUrl + ")" +
-	    (m_Result.latest.noAutoUpdate ? " [no auto-update: download it from the release page]" : "") +
+	    (m_Result.latest.installByHand ? " [install by hand: download it from the release page]" : "") +
 	    "; type update_changelog for what is new");
 	std::string skipped;
 	if (!m_Cfg.gameDir.empty())
@@ -347,17 +347,12 @@ void Updater::StartUpdate()
 		return;
 	if (!CanInstall())
 	{
-		Fail(State::InstallFailed, m_Result.latest.noAutoUpdate ? "this release must be installed by hand"
-		                                                        : "this build cannot install updates");
+		Fail(State::InstallFailed, m_Result.latest.installByHand ? "this release must be installed by hand"
+		                                                         : "this build cannot install updates");
 		return;
 	}
 	const Release &rel = m_Result.latest;
-	const std::string url = rel.AssetUrl("manifest.json");
-	if (url.empty() || rel.AssetUrl("manifest.json.sig").empty())
-	{
-		Fail(State::InstallFailed, "the release has no manifest.json / manifest.json.sig");
-		return;
-	}
+	const std::string url = rel.AssetUrl(MANIFEST_ASSET);
 	m_State = State::Preparing;
 	m_Error.clear();
 	m_Kept.clear();
@@ -382,19 +377,19 @@ void Updater::OnManifest(HttpResult &res)
 	}
 	m_ManifestText = std::move(res.body);
 	m_Pending = Pending::Signature;
-	Request(Get(m_Result.latest.AssetUrl("manifest.json.sig"), 1024, 30));
+	Request(Get(m_Result.latest.AssetUrl(SIGNATURE_ASSET), 64 * 1024, 30));
 }
 
 void Updater::OnSignature(HttpResult &res)
 {
 	if (!res.ok || res.status != 200)
 	{
-		Fail(State::InstallFailed, "manifest.json.sig: " + HttpError(res));
+		Fail(State::InstallFailed, std::string(SIGNATURE_ASSET) + ": " + HttpError(res));
 		return;
 	}
-	uint8_t key[32];
+	uint8_t key[SLHDSA_PUBLIC_KEY_BYTES];
 	if (!ParsePublicKey(m_Cfg.publicKeyHex.c_str(), key) ||
-	    !VerifySignature(key, m_ManifestText.data(), m_ManifestText.size(), res.body.data(), res.body.size()))
+	    !VerifySlhDsa(key, m_ManifestText.data(), m_ManifestText.size(), res.body.data(), res.body.size()))
 	{
 		Fail(State::InstallFailed, "the release's signature does not match (not installed)");
 		return;

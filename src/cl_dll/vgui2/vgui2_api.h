@@ -275,6 +275,8 @@ struct SboSpectatorState
 	bool insetVisible = false;  //!< m_insetVisible: picture-in-picture frame (a button), top bar starts right of it
 	int insetX = 0, insetY = 0, insetWide = 0, insetTall = 0; //!< overview inset window, 640x480 units
 	bool statusVisible = false; //!< spec_drawstatus: map name / spectator count, timer, separator
+	bool topBarVisible = true;    //!< spec_drawtopbar: the top bar (and its status texts)
+	bool bottomBarVisible = true; //!< spec_drawbottombar: the bottom bar; it is up anyway while the menu is
 	bool bannerVisible = false; //!< m_TopBanner (HLTV only)
 	const char *bannerImage = ""; //!< its image ("banner" or the DRC_CMD_BANNER file)
 	const char *optionsText = ""; //!< Options button (#SPECT_OPTIONS, titles.txt)
@@ -307,6 +309,15 @@ void VGui2_Tutor_Reset();
 bool VGui2_GameTimer_Init();
 //! InitHUD (new map / connect): forgets the timers and hides the panel.
 void VGui2_GameTimer_Reset();
+
+//-----------------------------------------------------------------------------
+// env_hudhint key hints (hud_hint.cpp; server: src/dlls/env_hudhint.cpp)
+//-----------------------------------------------------------------------------
+//! HUD_Init (SboHud_InitChat, after VGui2_Menus_Init: SBO's scheme): creates the hint panel (the game_timer's colors,
+//! fonts and box) and hooks HudHint. False without VGUI2.
+bool VGui2_HudHint_Init();
+//! InitHUD (new map / connect): no hints.
+void VGui2_HudHint_Reset();
 
 //-----------------------------------------------------------------------------
 // trigger_objective list (hud_objectives.cpp; server: src/dlls/trigger_objective.cpp; docs/OBJECTIVES.md)

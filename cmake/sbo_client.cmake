@@ -149,7 +149,7 @@ set(SBO_CLIENT_SOURCES
 )
 
 # Discord Rich Presence (src/cl_dll/discord): the application ID from the Discord developer portal; empty = off.
-# The updater's settings (SBO_UPDATE_REPO, SBO_UPDATE_PUBKEY, SBO_UPDATE_PRERELEASES): src/cl_dll/updater/updater.cmake
+# The updater's settings (SBO_UPDATE_REPO, SBO_UPDATE_SLHDSA_PUBKEY, SBO_UPDATE_PRERELEASES): src/cl_dll/updater/updater.cmake
 set(SBO_DISCORD_APP_ID "1558528241294123178" CACHE STRING "Discord application ID for Rich Presence (empty: disabled)")
 
 # The VGUI2 client UI (src/cl_dll/vgui2, docs/dev/CHAT_PORT_INTEGRATION.md) is part of every build.

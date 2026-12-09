@@ -1411,37 +1411,48 @@ public:
 	static	TYPEDESCRIPTION m_SaveData[];
 
 private:
-	CLaser	*m_pLaser;
+	// SBO 2.0 (Featureful 26a0a7c2): a handle, not a pointer: a killtargeted env_laser left the tank a dangling
+	// pointer and the next shot crashed the server
+	EHANDLE	m_hLaser;
 	float	m_laserTime;
+	BOOL	m_checkedLaser;
 };
 LINK_ENTITY_TO_CLASS( func_tanklaser, CFuncTankLaser );
 
 TYPEDESCRIPTION	CFuncTankLaser::m_SaveData[] = 
 {
-	DEFINE_FIELD( CFuncTankLaser, m_pLaser, FIELD_CLASSPTR ),
+	DEFINE_FIELD( CFuncTankLaser, m_hLaser, FIELD_EHANDLE ),
 	DEFINE_FIELD( CFuncTankLaser, m_laserTime, FIELD_TIME ),
+	DEFINE_FIELD( CFuncTankLaser, m_checkedLaser, FIELD_BOOLEAN ),
 };
 
 IMPLEMENT_SAVERESTORE( CFuncTankLaser, CFuncTank );
 
 void CFuncTankLaser::Activate( void )
 {
-	if ( !GetLaser() )
+	BOOL checkedLaserBefore = m_checkedLaser;
+	CLaser *pLaser = GetLaser();
+	if ( !pLaser )
 	{
-		UTIL_Remove(this);
-		ALERT( at_error, "Laser tank with no env_laser!\n" );
+		// only a tank that never had its env_laser goes; one whose laser was removed later stays
+		if ( !checkedLaserBefore )
+		{
+			UTIL_Remove(this);
+			ALERT( at_error, "Laser tank with no env_laser!\n" );
+		}
 	}
 	else
 	{
-		m_pLaser->TurnOff();
+		pLaser->TurnOff();
 	}
 }
 
 // SBO 2.0 (Featureful c8ebe744, BugfixedHL): the beam goes off when the player leaves the controls
 void CFuncTankLaser::StopFire( void )
 {
-	if ( m_pLaser )
-		m_pLaser->TurnOff();
+	CLaser *pLaser = (CLaser *)(CBaseEntity *)m_hLaser;
+	if ( pLaser )
+		pLaser->TurnOff();
 }
 
 // SBO 2.0 (Featureful f6b7bde2 / CFuncTank::UpdateOnRemove's StopFire): a tank removed (killtarget) in the frame
@@ -1449,7 +1460,7 @@ void CFuncTankLaser::StopFire( void )
 void CFuncTankLaser::UpdateOnRemove( void )
 {
 	StopFire();
-	m_pLaser = NULL;
+	m_hLaser = NULL;
 	CFuncTank::UpdateOnRemove();
 }
 
@@ -1468,8 +1479,14 @@ void CFuncTankLaser::KeyValue( KeyValueData *pkvd )
 
 CLaser *CFuncTankLaser::GetLaser( void )
 {
-	if ( m_pLaser )
-		return m_pLaser;
+	if ( m_checkedLaser )
+	{
+		CLaser *pLaser = (CLaser *)(CBaseEntity *)m_hLaser;
+		if ( pLaser )
+			return pLaser;
+	}
+
+	m_checkedLaser = TRUE;
 
 	edict_t	*pentLaser;
 
@@ -1479,14 +1496,14 @@ CLaser *CFuncTankLaser::GetLaser( void )
 		// Found the landmark
 		if ( FClassnameIs( pentLaser, "env_laser" ) )
 		{
-			m_pLaser = (CLaser *)CBaseEntity::Instance(pentLaser);
-			break;
+			m_hLaser = CBaseEntity::Instance(pentLaser);
+			return (CLaser *)(CBaseEntity *)m_hLaser;
 		}
 		else
 			pentLaser = FIND_ENTITY_BY_TARGETNAME( pentLaser, STRING(pev->message) );
 	}
 
-	return m_pLaser;
+	return NULL;
 }
 
 
@@ -1500,8 +1517,9 @@ void CFuncTankLaser::Think( void )
 // SBO 2.0 (Featureful): the beam off after the shot; also from the tank this one is an "extra_barrels" of
 void CFuncTankLaser::TankSpecialThink( void )
 {
-	if ( m_pLaser && (gpGlobals->time > m_laserTime) )
-		m_pLaser->TurnOff();
+	CLaser *pLaser = (CLaser *)(CBaseEntity *)m_hLaser;
+	if ( pLaser && (gpGlobals->time > m_laserTime) )
+		pLaser->TurnOff();
 }
 
 // SBO 2.0 (Featureful 59228c10, same aim): a tank blocked by a player or monster stops its local time
@@ -1510,8 +1528,9 @@ void CFuncTankLaser::TankSpecialThink( void )
 // 0.1 s without, TrackTarget). Unblocked, the beam keeps 1.38's timing (Featureful's FL_ALWAYSTHINK cut it to one frame).
 void CFuncTankLaser::Blocked( CBaseEntity *pOther )
 {
-	if ( m_pLaser && m_pLaser->IsOn() && gpGlobals->time > m_laserTime + ( m_pController ? 0.05 : 0.1 ) )
-		m_pLaser->TurnOff();
+	CLaser *pLaser = (CLaser *)(CBaseEntity *)m_hLaser;
+	if ( pLaser && pLaser->IsOn() && gpGlobals->time > m_laserTime + ( m_pController ? 0.05 : 0.1 ) )
+		pLaser->TurnOff();
 
 	CFuncTank::Blocked( pOther );
 }
@@ -1522,7 +1541,8 @@ void CFuncTankLaser::Fire( const Vector &barrelEnd, const Vector &forward, entva
 	int i;
 	TraceResult tr;
 
-	if ( m_fireLast != 0 && GetLaser() )
+	CLaser *pLaser = GetLaser();
+	if ( m_fireLast != 0 && pLaser )
 	{
 		// TankTrace needs gpGlobals->v_up, etc.
 		UTIL_MakeAimVectors(pev->angles);
@@ -1532,17 +1552,17 @@ void CFuncTankLaser::Fire( const Vector &barrelEnd, const Vector &forward, entva
 		{
 			for ( i = 0; i < bulletCount && HaveBullets(); i++ )	// SBO 2.0 (Featureful "bulletCount")
 			{
-				m_pLaser->pev->origin = barrelEnd;
+				pLaser->pev->origin = barrelEnd;
 				TankTrace( barrelEnd, forward, gTankSpread[m_spread], tr );
 				
 				m_laserTime = gpGlobals->time;
-				m_pLaser->TurnOn();
-				m_pLaser->pev->dmgtime = gpGlobals->time - 1.0;
+				pLaser->TurnOn();
+				pLaser->pev->dmgtime = gpGlobals->time - 1.0;
 				// SBO 2.0 (Valve halflife#561, Featureful's CLaser::FireAtPoint attacker): the player at the controls
 				// is the attacker; unmanned: the laser, as in HL. This tank is the inflictor either way, so the kill
 				// feed sends "tanklaser", the turret icon (SboKillfeed_InflictorCode)
-				m_pLaser->FireAtPoint( tr, pevAttacker != pev ? pevAttacker : m_pLaser->pev, pev );
-				m_pLaser->pev->nextthink = 0;
+				pLaser->FireAtPoint( tr, pevAttacker != pev ? pevAttacker : pLaser->pev, pev );
+				pLaser->pev->nextthink = 0;
 				RemoveBullet();
 			}
 			CFuncTank::Fire( barrelEnd, forward, pev );

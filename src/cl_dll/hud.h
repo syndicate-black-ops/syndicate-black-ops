@@ -577,8 +577,16 @@ public:
 	int VidInit( void );
 	int Draw( float flTime );
 	bool UseScaled( void );		// SBO 2.0: hardware renderer: the scope quadrant, stretched (DrawScaled)
+	// SBO 2.0: one set of scope_quad_*.spr: the quadrant's tiles (gen_scope_sprites.py)
+	struct quads_t
+	{
+		HSPRITE	h[2][2];
+		int		tiles;		// tiles per side: 2 (scope_quad_<row><col>), 1 (scope_quad_small / _inset), 0 = not loaded
+		int		size;		// pixels per tile side: 512, 256 (scope_quad_inset)
+	};
 	void LoadQuads( void );
-	int DrawScaled( void );
+	bool DrawScaled( const quads_t &quads, int left, int top, int width, int height );	// SBO 2.0: the scope picture in a screen rectangle
+	void DrawInset( void );		// SBO 2.0: in a spectator's first-person inset, when the watched player is zoomed
 
 	HSPRITE	m_hCenter;			// 1.38's sprites (software renderer)
 	HSPRITE	m_hTopLeft;
@@ -609,8 +617,8 @@ public:
 	wrect_t	m_rcClassic[11];
 	bool	m_bClassic;			// SBO 2.0: every 1.38 sprite this screen needs is loaded
 
-	HSPRITE	m_hQuad[2][2];		// SBO 2.0: the quadrant's tiles (hardware renderer)
-	int		m_iQuadTiles;		// tiles per side: 2 (scope_quad_<row><col>), 1 (scope_quad_small), 0 = not loaded
+	quads_t	m_Quads;			// SBO 2.0: the set for the screen (hardware renderer)
+	quads_t	m_InsetQuads[2];	// SBO 2.0: the sets for a spectator's inset: scope_quad_inset, scope_quad_small
 };
 
 #include "particules.h"
@@ -741,9 +749,10 @@ public:
 	int		m_iRenderFOV;
 	int		OwnFOV( void );	// the FOV m_iFOV has without a zoom: default_fov, 90 when it is 0
 	int		m_iSuppressedCaps;	// SBO 2.0 (Featureful "Capability"): PLAYER_SUPPRESS_* bits for the movement and weapon prediction
-	// SBO 2.0: a weapon zoom is active (scope overlay, zoomed crosshair). m_iFOV is the player's default_fov when not
-	// zoomed, so a default_fov below 90 is not a zoom; a zoom is a FOV below both 90 and default_fov
-	bool	IsZoomed( void );
+	// SBO 2.0: a FOV is a weapon zoom (scope overlay, zoomed crosshair). m_iFOV is the player's default_fov when not
+	// zoomed, so a default_fov below 90 is not a zoom; a zoom is a FOV below both 90 and default_fov. fov: m_iFOV (the
+	// HUD's view) or m_iRenderFOV (a spectator's first-person inset over a map overview)
+	bool	IsZoomed( int fov );
 	int		m_Teamplay;
 	int		m_iRes;
 	cvar_t  *m_pCvarStealMouse;

@@ -172,6 +172,8 @@ int CHudSpectator::Init()
 	m_drawcone		= gEngfuncs.pfnRegisterVariable("spec_drawcone","1",FCVAR_ARCHIVE);
 	m_drawstatus	= gEngfuncs.pfnRegisterVariable("spec_drawstatus","1",FCVAR_ARCHIVE);
 	m_drawinfo		= gEngfuncs.pfnRegisterVariable("spec_drawinfo","1",FCVAR_ARCHIVE);	// the watched player's info box
+	m_drawtopbar	= gEngfuncs.pfnRegisterVariable("spec_drawtopbar","1",FCVAR_ARCHIVE);	// the top bar
+	m_drawbottombar	= gEngfuncs.pfnRegisterVariable("spec_drawbottombar","1",FCVAR_ARCHIVE);	// the bottom bar
 	m_autoDirector	= gEngfuncs.pfnRegisterVariable("spec_autodirector","1",0);
 	m_pip			= gEngfuncs.pfnRegisterVariable("spec_pip","1",0);
 	

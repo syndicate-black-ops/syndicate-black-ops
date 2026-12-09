@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.29
 # SBO Aurora particle editor (tools/aurora-editor/README.md). Build from the repository root:
 #   docker buildx build -f tools/aurora-editor/Dockerfile -t sbo-aurora-editor:local --load .
 # Optional named contexts (each defaults to the repository's own files, or to nothing):
@@ -20,7 +20,7 @@ FROM scratch AS valve_sprites
 COPY tools/aurora-editor/assets-empty/ /
 
 # ---- SBO's particlesys + the engine shim -> WebAssembly; native parity test ----
-FROM emscripten/emsdk:3.1.64 AS core
+FROM emscripten/emsdk:3.1.74 AS core
 WORKDIR /build
 COPY tools/aurora-editor/core/ core/
 COPY --from=aurora_src / stage/

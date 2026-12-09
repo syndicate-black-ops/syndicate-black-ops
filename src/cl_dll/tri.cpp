@@ -671,20 +671,15 @@ void RenderSkyFog( void )
 =================
 HUD_GetEffectAngles
 
-SBO 2.0: the angles the camera-facing effects turn to (flames, smoke, weather particles). The main view: the client's
-view angles, as before. The spectator's camera inset has its own (in first person: the watched player's).
+SBO 2.0: the angles the camera-facing effects turn to (flames, smoke, weather particles): those of the view being
+drawn (view.cpp v_angles). The main view: the view entity's (a trigger_camera's) or the player's (Featureful c5ffdd7e;
+before, the player's view angles even under a trigger_camera). The spectator's camera inset has its own (in first
+person: the watched player's).
 =================
 */
 void HUD_GetEffectAngles( float *angles )
 {
-	if ( gHUD.m_Spectator.m_bInsetDrawPass )
-	{
-		VectorCopy( v_angles, angles );
-	}
-	else
-	{
-		gEngfuncs.GetViewAngles( angles );
-	}
+	VectorCopy( v_angles, angles );
 }
 
 //#define TEST_IT
@@ -877,9 +872,9 @@ void DLLEXPORT HUD_DrawTransparentTriangles( void )
 	bSkipped = false;
 	flLastDrawn = flTime;
 
-	// SBO 2.0: the camera inset (the main view is the overview then): the particle manager got the client's angles
-	// (HUD_TempEntUpdate)
-	if ( gHUD.m_Spectator.m_bInsetDrawPass && g_pParticleMan )
+	// SBO 2.0: the particle manager faces the view being drawn: the camera inset's own angles, or the main view's
+	// (HUD_TempEntUpdate set them before this frame's views were computed)
+	if ( g_pParticleMan )
 		g_pParticleMan->SetVariables( g_flGravity, v_angles );
 
 	// SBO: particle emitters

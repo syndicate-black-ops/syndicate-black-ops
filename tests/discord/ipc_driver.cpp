@@ -7,6 +7,7 @@
 #include "discord_ipc.h"
 #include <stdio.h>
 #include <string.h>
+#include <string>
 #ifdef _WIN32
 #include <windows.h>
 static void usleep(unsigned us) { Sleep(us / 1000); }
@@ -25,12 +26,20 @@ static void OnEvent(const char *evt, const std::string &json)
 	else if (!strcmp(evt, "ACTIVITY_JOIN_REQUEST"))
 	{
 		s_requests++;
-		c.SendCommand("SEND_ACTIVITY_JOIN_INVITE", "{\"user_id\":\"" + discord::JsonField(json, "id") + "\"}");
+		// as discord_rpc.cpp: the user's id, not the activity party's id that comes first in this payload
+		c.SendCommand("SEND_ACTIVITY_JOIN_INVITE", "{\"user_id\":\"" + discord::JsonField(discord::JsonFrom(json, "user"), "id")
+		    + "\",\"pid\":" + std::to_string(discord::ProcessId()) + "}");
 	}
 }
 
 int main()
 {
+	// Steam game IDs of mods: OpenAG's constant for "ag" (cl_dll/discord_integration.cpp), SBO's for "syndicate"
+	if (discord::SteamModGameId(70, "ag") != "17215498729465839686" || discord::SteamModGameId(70, "syndicate") != "15491219512178507846")
+	{
+		fprintf(stderr, "SteamModGameId: %s %s\n", discord::SteamModGameId(70, "ag").c_str(), discord::SteamModGameId(70, "syndicate").c_str());
+		return 1;
+	}
 	static const char *const events[] = {"ACTIVITY_JOIN", "ACTIVITY_JOIN_REQUEST", nullptr};
 	c.Init("123456789012345678", Log, events, OnEvent);
 	double t = 0;

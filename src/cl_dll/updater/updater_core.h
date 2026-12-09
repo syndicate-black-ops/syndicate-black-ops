@@ -5,8 +5,8 @@
 //            * versions: semver "2.0.1", "v2.0.1-rc1", "2.0.1+1a2b3c4d" (precedence of semver 2.0.0: a pre-release
 //              comes before its release; build metadata is ignored);
 //            * the release list (GitHub GET /repos/<repo>/releases): the newest release, the notes of every release
-//              newer than the installed one, the emergency marker "[no auto-update]" (BugfixedHL-Rebased's marker,
-//              in the newest release's title or notes: notice only, no install);
+//              newer than the installed one, whether the newest one has to be installed by hand (the marker
+//              "[install by hand]" in its title or notes, or no signed manifest: notice only, no install);
 //            * manifest.json / installed.json: every game file with its size and sha256 (and, in a release, where its
 //              data is in the release zip), files to remove; paths checked (relative, inside the game folder);
 //            * the install plan: what to add, replace, remove or leave (files the player changed);
@@ -44,7 +44,9 @@ std::string VersionText(const Version &v);
 //-----------------------------------------------------------------------------
 // Releases
 //-----------------------------------------------------------------------------
-constexpr const char NO_AUTO_UPDATE_MARKER[] = "[no auto-update]";
+constexpr const char INSTALL_BY_HAND_MARKER[] = "[install by hand]";
+constexpr const char MANIFEST_ASSET[] = "manifest.json";
+constexpr const char SIGNATURE_ASSET[] = "manifest.json.slhdsa"; //!< SLH-DSA signature of MANIFEST_ASSET's bytes
 
 struct Release
 {
@@ -53,7 +55,7 @@ struct Release
 	bool bodyCut = false;      //!< the notes were longer than MAX_NOTES_BYTES
 	Version version;
 	bool prerelease = false;
-	bool noAutoUpdate = false; //!< the marker is in its title or notes
+	bool installByHand = false; //!< the marker is in its title or notes, or it lacks MANIFEST_ASSET / SIGNATURE_ASSET
 	std::vector<std::pair<std::string, std::string>> assets; //!< name, browser_download_url
 	//! The asset's download URL, "" if the release has none of that name
 	std::string AssetUrl(const std::string &name) const;

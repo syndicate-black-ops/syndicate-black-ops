@@ -101,6 +101,8 @@ private:
 	bool m_bInsetVisible = false;
 	int m_iInset[4] = {};
 	bool m_bStatusVisible = false;
+	bool m_bTopBarVisible = true;
+	bool m_bBottomBarVisible = true;
 	bool m_bBannerVisible = false;
 	char m_szBanner[128] = "";
 	char m_szOptions[64] = "";

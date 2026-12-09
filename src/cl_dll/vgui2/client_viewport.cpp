@@ -56,6 +56,9 @@ void CClientViewport::ActivateClientUI()
 {
 	// BHL enables mouse input on the viewport here; SBO's viewport has no
 	// interactive VGUI2 children besides the chat popup, which manages its own input.
+
+	// GameUI closed: mouse look back if the window got the focus back while GameUI was open (the engine does not)
+	sbo::GameUIHidden();
 }
 
 void CClientViewport::HideClientUI()

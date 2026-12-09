@@ -652,7 +652,7 @@ void CHudAmmo::SetWeaponCrosshair( void )
 		return;
 	}
 
-	if ( !gHUD.IsZoomed() )
+	if ( !gHUD.IsZoomed( gHUD.m_iFOV ) )
 	{ // normal crosshairs
 		if (m_fOnTarget && m_pWeapon->hAutoaim)
 			SetCrosshair(m_pWeapon->hAutoaim, m_pWeapon->rcAutoaim, 255, 255, 255);

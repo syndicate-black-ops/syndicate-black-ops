@@ -7,9 +7,7 @@
 
 #include <string.h>
 
-extern "C" {
-#include "monocypher-ed25519.h"
-}
+#include "slh_dsa.h"
 
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
@@ -23,11 +21,11 @@ extern "C" {
 
 namespace sbo_update
 {
-bool ParsePublicKey(const char *hex, uint8_t key[32])
+bool ParsePublicKey(const char *hex, uint8_t key[SLHDSA_PUBLIC_KEY_BYTES])
 {
-	if (!hex || strlen(hex) != 64)
+	if (!hex || strlen(hex) != SLHDSA_PUBLIC_KEY_BYTES * 2)
 		return false;
-	for (int i = 0; i < 32; i++)
+	for (size_t i = 0; i < SLHDSA_PUBLIC_KEY_BYTES; i++)
 	{
 		int v = 0;
 		for (int j = 0; j < 2; j++)
@@ -43,11 +41,14 @@ bool ParsePublicKey(const char *hex, uint8_t key[32])
 	return true;
 }
 
-bool VerifySignature(const uint8_t key[32], const void *msg, size_t len, const void *sig, size_t sigLen)
+bool VerifySlhDsa(const uint8_t key[SLHDSA_PUBLIC_KEY_BYTES], const void *msg, size_t len, const void *sig,
+    size_t sigLen)
 {
-	if (sigLen != 64)
+	if (!key || !sig || sigLen != SLHDSA_SIGNATURE_BYTES || (!msg && len))
 		return false;
-	return crypto_ed25519_check((const uint8_t *)sig, key, (const uint8_t *)msg, len) == 0;
+	static const uint8_t none = 0; // empty message / context: a valid pointer for the hash updates
+	return slh_verify(msg ? (const uint8_t *)msg : &none, len, (const uint8_t *)sig, sigLen, &none, 0, key,
+	           &slh_dsa_sha2_256s) == 1;
 }
 
 bool InflateRaw(const void *in, size_t inLen, size_t outLen, std::string &out)

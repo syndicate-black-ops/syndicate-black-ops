@@ -9,9 +9,10 @@
 #
 # Repository variables (Settings > Secrets and variables > Actions > Variables), all optional; unset = the defaults
 # in src/cl_dll/updater/updater.cmake. Only test repositories set them:
-#   SBO_UPDATE_REPO         owner/name whose releases the game's updater reads
-#   SBO_UPDATE_PUBKEY       Ed25519 public key (64 hex digits) that the game accepts for manifest.json
-#   SBO_UPDATE_PRERELEASES  ON: the updater also offers pre-releases
+#   SBO_UPDATE_REPO           owner/name whose releases the game's updater reads
+#   SBO_UPDATE_SLHDSA_PUBKEY  SLH-DSA-SHA2-256s public key (128 hex digits) that the game accepts for manifest.json
+#   SBO_UPDATE_PRERELEASES    ON: the updater also offers pre-releases
+# (release.yml also reads SBO_UPDATE_PUBKEY: the Ed25519 public key a test repository's games before 2.3.0 carry)
 name: build
 
 on:
@@ -37,7 +38,7 @@ env:
 
 jobs:
   toolchain:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # a first build takes about 15 min
     timeout-minutes: 60
     permissions:
@@ -81,7 +82,7 @@ jobs:
 
   windows:
     needs: toolchain
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       packages: read
@@ -103,7 +104,7 @@ jobs:
           RELEASE: ${{ inputs.release }}
           VERSION_OVERRIDE: ${{ inputs.version-override }}
           UPDATE_REPO: ${{ vars.SBO_UPDATE_REPO }}
-          UPDATE_PUBKEY: ${{ vars.SBO_UPDATE_PUBKEY }}
+          UPDATE_SLHDSA_PUBKEY: ${{ vars.SBO_UPDATE_SLHDSA_PUBKEY }}
           UPDATE_PRERELEASES: ${{ vars.SBO_UPDATE_PRERELEASES }}
         run: bash .github/scripts/ci_build.sh windows
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -119,7 +120,7 @@ jobs:
             build/windows/logs/
 
   linux:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
@@ -134,7 +135,7 @@ jobs:
           RELEASE: ${{ inputs.release }}
           VERSION_OVERRIDE: ${{ inputs.version-override }}
           UPDATE_REPO: ${{ vars.SBO_UPDATE_REPO }}
-          UPDATE_PUBKEY: ${{ vars.SBO_UPDATE_PUBKEY }}
+          UPDATE_SLHDSA_PUBKEY: ${{ vars.SBO_UPDATE_SLHDSA_PUBKEY }}
           UPDATE_PRERELEASES: ${{ vars.SBO_UPDATE_PRERELEASES }}
         run: bash .github/scripts/ci_build.sh linux
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

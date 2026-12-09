@@ -53,7 +53,7 @@
 #define CHAR_TEX_MUD		'Z'
 #define CHAR_TEX_TIN		'I'
 
-#define MAT_TEXTURES_MAX	1024		// texture entries of sound/materials.txt and a map's file together
+#define MAT_TEXTURES_MAX	4096		// texture entries of sound/materials.txt, materials/textures.txt and a map's file together
 #define MAT_LEGACY_CHARS	12			// HL compared this many characters of a texture name
 #define MAT_SOUNDS_MAX		6			// sounds per list (right foot, left foot, hit)
 #define MAT_SOUND_LEN		64			// sound path relative to sound/, with the terminator

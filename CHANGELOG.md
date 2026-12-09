@@ -4,6 +4,42 @@ All notable changes to Syndicate Black Ops for players, mappers and server opera
 newest release is first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.3.0]
+
+### New
+
+- Following recent advisories on quantum-safe cryptography ([background](https://words.filippo.io/nsa-advisory/)), updates are now signed with a post-quantum key (SLH-DSA). The previous signing key was not compromised or cracked, this change is a precaution. All previous releases (2.0.0 to 2.2.1) update to 2.3.0 through the in-game updater as usual. 2.3.0 is the last update signed with the previous key: the update after it accepts only the post-quantum key, so a game that has not updated to 2.3.0 by then can no longer use the in-game updater and has to be updated by hand from the download page. That update is planned within a few weeks to a month, which leaves time to update
+- Spectators can turn off the bars at the top and bottom of the screen with the new Top Bar and Bottom Bar entries in Options > Settings, or with `spec_drawtopbar` and `spec_drawbottombar` in the console. The top bar holds the map name and the timer and can cover the kill feed. The bottom bar holds the spectator menu's buttons, so it still shows while the menu is open
+- Show scope overlay in PIP
+
+### Changed
+
+- While spectating, the bar at the bottom of the screen shows the watched player's name in their name color, defaulting to green if none is set
+- Discord shows the game's version while you are in the main menu
+- Increased NPC view distance for spotting a cloaked Assassin when they attack an ally (394 > 2048 units, 197 > 1024 in the dark)
+- Updated all default Half-Life textures to use the new materials system
+
+### Fixed
+
+- Fixed the spectator bar at the top of the screen and the picture-in-picture border being drawn over the radio's Now playing bar. The Now playing bar is now drawn on top
+- Fixed friends not being able to join your game from your Discord profile or an invite. If SBO is not running, Discord now starts it and connects them to your server
+- Fixed mouse look staying off after a map change if you switched to another window and came back while the map was loading. Only another alt-tab brought it back. This was a bug in SBO 1.38
+- Fixed `Fumee_particules` and `Flamme_particules` changing with the frame rate. Above 90 fps the smoke from `Fumee_particules` sank under the map or drifted across it, and the flames from `Flamme_particules` burned out short. Both entities are still deprecated and left out of the FGD, and this fix only keeps 1.38 maps that use them looking as they did
+- Fixed melee weapon animations not playing in spectator PIP
+- Fixed the walk key (Default: Shift) doing nothing. Holding it now walks at Half-Life's walk speed, with no footstep sounds. SBO 1.38 set the movement keys to ask for more speed than any player can reach, so holding the walk key still moved you at full speed
+- Fixed rain and snow not showing while a map switches your view to a camera
+- Fixed rain, snow, flames and smoke turning toward your player instead of the camera while a map switches your view to a camera
+
+### For mappers
+
+- New entity `env_hudhint`: shows a key hint at the right of the screen, the key a player has bound to a command and what it does, such as "E  Use item"
+- Fixed the server freezing when neighboring `path_track` entities stand at the same spot and point back at each other, while the map loads or when a `func_tracktrain` or `func_vehicle` runs on them. This was a bug in SBO 1.38
+- Fixed a server crash when a `func_tanklaser` fires after its `env_laser` was removed. The gun now fires without a beam. This was a bug in SBO 1.38
+- Fixed large non-solid `env_model` models and `env_modeltrain` models disappearing as soon as their origin left the view, while part of the model was still in view
+- Fixed `motion_manager` placing its target one frame behind when it follows a moving entity, such as a `func_train`
+- `env_shake` has a new Affect in air flag, which also shakes players who are jumping or falling
+- `multisource` prints a warning in the developer console when an entity that is not one of its members triggers it
+
 ## [2.2.1]
 
 ### Changed

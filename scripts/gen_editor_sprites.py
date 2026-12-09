@@ -796,6 +796,18 @@ def _env_tutor():
     return c
 
 
+@icon("env_hudhint", "rules", "HUD key hint (key + what it does)", where="feat/env-hudhint")
+def _env_hudhint():
+    c = Canvas((70, 170, 170))
+    # the hint's dark green box: a key cap "E" and the green text line of its description
+    c.draw(rrect(8, 20, 56, 44, 4), (16, 48, 20), shade=True, hi=(40, 80, 46))
+    c.draw(rrect(12, 23, 29, 41, 3), (230, 232, 236), shade=True, hi=(250, 250, 252))
+    c.text_c(20, 28, "E", (30, 34, 40), scale=1)
+    for y, x1 in ((28, 52), (34, 46)):
+        c.draw(rect(33, y, x1, y + 2), (47, 145, 60), outline=None)
+    return c
+
+
 @icon("env_overlay", "rules", "Screen overlay (picture or color on the screen, under the HUD)")
 def _env_overlay():
     c = Canvas((60, 150, 200))

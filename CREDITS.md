@@ -32,7 +32,7 @@ Each line names the project's license and links the texts the licenses require. 
 
 - [libogg](https://github.com/xiph/ogg) and [libtheora](https://github.com/xiph/theora) (Xiph.Org Foundation): video decoding; BSD-3-Clause ([ogg](external/libogg/COPYING), [theora](external/libtheora/COPYING))
 - [stb_vorbis and stb_image](https://github.com/nothings/stb) (Sean Barrett): video sound and server browser pictures; public domain or MIT (text at the end of each file)
-- [Monocypher](https://github.com/LoupVaillant/Monocypher) (Loup Vaillant and others): updater signatures; BSD-2-Clause or CC0 ([text](external/monocypher/LICENCE.md))
+- [slhdsa-c](https://github.com/pq-code-package/slhdsa-c) (the slhdsa-c project authors): updater signatures (SLH-DSA); Apache-2.0, ISC or MIT ([text](external/slhdsa-c/LICENSE))
 
 ## Assets
 

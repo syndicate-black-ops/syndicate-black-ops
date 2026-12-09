@@ -46,6 +46,7 @@
 #include "colorcorrection.h"	// SBO 2.0: color_correction
 #include "colorcorrection_shared.h"
 #include "game_timer.h"
+#include "env_hudhint.h"	// SBO 2.3: env_hudhint "Show on player spawn"
 #include "triggers.h"	// ReGameDLL_CS: CClientFog (env_fog)
 #include "effects.h"	// SoHL: EnvSky_SendState (env_sky)
 #include "objecthint.h"	// SBO 2.0: object hints
@@ -183,6 +184,7 @@ TYPEDESCRIPTION	CBasePlayer::m_playerSaveData[] =
 	//DEFINE_ARRAY( CBasePlayer, m_rgAmmoLast, FIELD_INTEGER, MAX_AMMO_SLOTS ), // Don't need to restore
 	//DEFINE_FIELD( CBasePlayer, m_flCloakHurtTime, FIELD_TIME ), // SBO 2.1: Don't need to restore (the cloak, m_iCloak, isn't either)
 	//DEFINE_FIELD( CBasePlayer, m_flCloakLastUpdate, FIELD_TIME ), // SBO 2.1: Don't need to restore
+	//DEFINE_FIELD( CBasePlayer, m_flCloakStrikeTime, FIELD_TIME ), // SBO 2.3: Don't need to restore
 	//DEFINE_FIELD( CBasePlayer, m_fOnTarget, FIELD_BOOLEAN ), // Don't need to restore
 	//DEFINE_FIELD( CBasePlayer, m_nCustomSprayFrames, FIELD_INTEGER ), // Don't need to restore
 	
@@ -264,6 +266,7 @@ int gmsgReceiveW = 0;	// ReGameDLL_CS: CS 1.6 weather (SendWeatherInfo)
 int gmsgFog = 0;		// ReGameDLL_CS: env_fog
 int gmsgFogZone = 0;	// PROTOTYPE: the env_fogzone list for the client (triggers.cpp FogZone_Send)
 int gmsgGameTimer = 0;	// SBO 2.0: game_timer (game_timer.cpp)
+int gmsgHudHint = 0;	// SBO 2.3: env_hudhint (env_hudhint.cpp)
 int gmsgMirror = 0;		// SBO 2.0: env_mirror (env_mirror.cpp)
 int gmsgEntGlow = 0;	// SBO 2.1: env_entity_glow (env_entity_glow.cpp)
 int gmsgWaypoint = 0;	// SBO 2.1: info_waypoint (info_waypoint.cpp)
@@ -376,6 +379,7 @@ void LinkUserMessages( void )
 	gmsgFogZone = REG_USER_MSG( "FogZone", 21 );	// PROTOTYPE: byte index, byte flags, 6 coords, 3 bytes color, float density
 	gmsgFog = REG_USER_MSG( "Fog", 7 );		// ReGameDLL_CS (client.cpp): env_fog colour (3 bytes) and density (float)
 	gmsgGameTimer = REG_USER_MSG( "GameTimer", -1 );	// SBO 2.0: game_timer state (game_timer.cpp SendState)
+	gmsgHudHint = REG_USER_MSG( "HudHint", -1 );	// SBO 2.3: env_hudhint (env_hudhint.cpp; featureful's name)
 	gmsgMirror = REG_USER_MSG( "Mirror", -1 );	// SBO 2.0: env_mirror state (env_mirror.cpp SendState)
 	gmsgEntGlow = REG_USER_MSG( "EntGlow", -1 );	// SBO 2.1: env_entity_glow state (env_entity_glow.cpp SendState)
 	gmsgWaypoint = REG_USER_MSG( WAYPOINT_MSG_NAME, -1 );	// SBO 2.1: info_waypoint markers (game_shared/waypoint_shared.h)
@@ -4111,6 +4115,7 @@ void CBasePlayer::Spawn( void )
 	SboScoreboard_Update( this );	// chat-vgui2: scoreboard category (in play / observer) after the mode's spawn
 
 	Tutor_PlayerSpawned( this );	// env_tutor "Show on player spawn" (queued: sent once the client ran InitHUD)
+	HudHint_PlayerSpawned( this );	// env_hudhint "Show on player spawn" (sent once the client ran InitHUD)
 
 	// SBO: the map's particle emitters, again with every spawn (the client starts its list over)
 	SendParticleEmitters();
@@ -6550,6 +6555,7 @@ void CBasePlayer::Cloak( void )
 			pev->rendermode = kRenderTransAlpha;
 			m_iCloak = 1;
 			m_flCloakHurtTime = 0;
+			m_flCloakStrikeTime = 0;
 			CloakUpdate( TRUE );	// SBO 2.1: the render amount of what the player is doing (1.38: always 90)
 		}
 	}
@@ -6576,6 +6582,10 @@ void CBasePlayer::Cloak( void )
 // CLOAK_LIGHT_BRIGHT or more counts in full, at CLOAK_LIGHT_DARK or less half, in between linearly. A flashlight that
 // is on gives him away (no darkness bonus): the lightmap value doesn't include it. Typical values: an unlit corner
 // 0-10, a dim corridor 15-40, a lit room 60-120, daylight 150-255.
+// A strike (a melee weapon hitting a body, CloakStrike) shows him for CLOAK_STRIKE_TIME to every monster, turret and
+// func_tank that has him in view, as an uncloaked player: in its view cone (monsters) and line of sight, within the
+// range of a fully visible cloaked player (CLOAK_SIGHT_RANGE, down to half in the dark) (Cloak_SeesStrike). The
+// others go by the range above; tracking then keeps him for the monsters that saw the strike.
 //=========================================================
 #define CLOAK_AMT_CROUCH	15
 #define CLOAK_AMT_STILL		30
@@ -6647,10 +6657,11 @@ void CBasePlayer::CloakUpdate( BOOL bSnap )
 	pev->renderamt = flAmount;
 }
 
-// The range at which pLooker sees the cloaked player pPlayer (the table, darkness, x 2 for a monster after him)
-static float Cloak_SightRange( CBaseEntity *pLooker, CBasePlayer *pPlayer )
+// The range at which pLooker sees the cloaked player pPlayer (the table, darkness, x 2 for a monster after him);
+// bFull: as if fully visible (a strike)
+static float Cloak_SightRange( CBaseEntity *pLooker, CBasePlayer *pPlayer, BOOL bFull = FALSE )
 {
-	const float flAmount = pPlayer->pev->renderamt / 255.0f;
+	const float flAmount = bFull ? 1.0f : pPlayer->pev->renderamt / 255.0f;
 	float flRange = CLOAK_SIGHT_RANGE * flAmount * sqrtf( flAmount );
 
 	// in the dark, down to half (not with the flashlight on)
@@ -6679,6 +6690,29 @@ static BOOL Cloak_InRange( CBaseEntity *pLooker, CBasePlayer *pPlayer )
 	return ( pPlayer->pev->origin - pLooker->pev->origin ).Length() <= Cloak_SightRange( pLooker, pPlayer );
 }
 
+// A melee weapon hit a body (the BODYHIT sound of crowbar, sword, warhammer, chainsaw, Wong fists): for
+// CLOAK_STRIKE_TIME the monsters that have the cloaked player in view see him (Cloak_SeesStrike)
+void CBasePlayer::CloakStrike( void )
+{
+	if ( m_iCloak == 1 )
+		m_flCloakStrikeTime = gpGlobals->time + CLOAK_STRIKE_TIME;
+}
+
+// During a strike, pLooker sees the cloaked player as it sees an uncloaked one: within the range of a fully visible
+// cloaked player (less in the dark), in its view cone (a monster) and with a clear line of sight. The SBO Looks that
+// see through walls and all around them still need both here.
+static BOOL Cloak_SeesStrike( CBaseEntity *pLooker, CBasePlayer *pPlayer )
+{
+	if ( gpGlobals->time >= pPlayer->m_flCloakStrikeTime )
+		return FALSE;
+	if ( ( pPlayer->pev->origin - pLooker->pev->origin ).Length() > Cloak_SightRange( pLooker, pPlayer, TRUE ) )
+		return FALSE;
+	CBaseMonster *pMonster = pLooker->MyMonsterPointer();
+	if ( pMonster && !pMonster->FInViewCone( pPlayer ) )
+		return FALSE;
+	return pLooker->FVisible( pPlayer );
+}
+
 // Tracking: a monster that spotted its cloaked enemy keeps seeing him, whatever the range, while it keeps him in view
 // (it saw him at its last Look; Look still needs the view cone and a clear line of sight) and he stays within
 // CLOAK_TRACK_MOVE of where it last saw him within range. Breaking the line of sight, or moving that far away while
@@ -6699,7 +6733,7 @@ BOOL Cloak_HidesFrom( CBaseEntity *pLooker, CBaseEntity *pTarget )
 		&& pLooker->FVisible( pTarget ) )	// also for the SBO Looks that see through walls: a wall breaks it
 		return FALSE;
 
-	return !Cloak_InRange( pLooker, pPlayer );
+	return !Cloak_InRange( pLooker, pPlayer ) && !Cloak_SeesStrike( pLooker, pPlayer );
 }
 
 // CheckEnemy: its enemy is a cloaked player that Look did not see this think: out of sight (ENEMY_OCCLUDED) and not
@@ -6747,7 +6781,8 @@ void Cloak_AfterLook( CBaseMonster *pMonster )
 	{
 		pMonster->m_flCloakEnemySeen = gpGlobals->time;
 		// where it saw him within range: the place tracking measures his moves from (Cloak_HidesFrom)
-		if ( pEnemy && Cloak_IsCloaked( pEnemy ) && Cloak_InRange( pMonster, (CBasePlayer *)pEnemy ) )
+		if ( pEnemy && Cloak_IsCloaked( pEnemy )
+			&& ( Cloak_InRange( pMonster, (CBasePlayer *)pEnemy ) || Cloak_SeesStrike( pMonster, (CBasePlayer *)pEnemy ) ) )
 			pMonster->m_vecCloakSeenPos = pEnemy->pev->origin;
 	}
 	else

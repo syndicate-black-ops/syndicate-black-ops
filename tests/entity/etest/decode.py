@@ -102,6 +102,15 @@ def fog_zone(r):
     return out
 
 
+def hud_hint(r):
+    # env_hudhint.cpp Send / SendHide: byte show, short id; show 1: short hold time in tenths of a second,
+    # string command, string message
+    out = {'show': r.byte(), 'id': r.short()}
+    if out['show'] and r.left():
+        out.update(hold=r.short(), command=r.string(), text=r.string())
+    return out
+
+
 def message_box(r):
     # game_messagebox.cpp: byte open, short id, [string title, string text]
     out = {'open': r.byte(), 'id': r.short()}
@@ -565,7 +574,7 @@ def say_text(r):
 
 DECODERS = {'Aurora': aurora, 'Mirror': mirror, 'EntGlow': ent_glow, 'Waypoint': waypoint, 'SetSky': set_sky, 'WorldText': world_text,
             'WorldTextP': lambda r: {'id': r.short(), 'text': r.string()},
-            'BreakModel': break_model, 'KeyedDLight': keyed_dlight, 'LightOrigin': light_origin, 'StaticProp': static_prop, 'ObjectHint': object_hint, 'PlayVideo': play_video, 'WScreen': wscreen, 'svc:23': temp_entity, 'MapMusic': map_music, 'DeathMsg': death_msg, 'SboDeathMsg': sbo_death_msg, 'GameTimer': game_timer, 'Fog': fog, 'FogZone': fog_zone, 'WeatherVol': weather_vol, 'MessageBox': message_box, 'Overlay': overlay, 'ColorCorr': color_corr, 'TutorText': tutor_text,
+            'BreakModel': break_model, 'KeyedDLight': keyed_dlight, 'LightOrigin': light_origin, 'StaticProp': static_prop, 'ObjectHint': object_hint, 'PlayVideo': play_video, 'WScreen': wscreen, 'svc:23': temp_entity, 'MapMusic': map_music, 'DeathMsg': death_msg, 'SboDeathMsg': sbo_death_msg, 'GameTimer': game_timer, 'Fog': fog, 'FogZone': fog_zone, 'WeatherVol': weather_vol, 'MessageBox': message_box, 'HudHint': hud_hint, 'Overlay': overlay, 'ColorCorr': color_corr, 'TutorText': tutor_text,
             'Objective': objective,
             # sound.cpp TEXTURETYPE_SendGrassInfo (CS:CZ DS GrassInfo): string sprite, coord fade, min, max, long density
             'GrassInfo': lambda r: {'sprite': r.string(), 'fade': r.short() / 8.0, 'min': r.short() / 8.0,

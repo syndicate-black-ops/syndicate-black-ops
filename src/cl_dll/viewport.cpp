@@ -321,10 +321,15 @@ void TeamFortressViewport::UpdateSpectatorPanel()
 			bottomText[sizeof( bottomText ) - 1] = '\0';
 		}
 
-		// SBO 2.0: the bottom label always has the bars' colour. (The SDK showed the name in the player's team colour
-		// in first person; in SBO a watched player is always alive, so that was always the "alive" green of the
-		// scoreboard and the name changed colour with the camera mode for nothing.)
-		m_pSpectatorPanel->SetBottomColor( 143, 143, 54, 0 );
+		// SBO 2.0: the bottom label has the bars' colour; the watched player's name is drawn in his name color (the
+		// "namecolor" key of his userinfo, hud_colortext 1, as the chat, kill feed and status bar draw it). (The SDK
+		// showed the name in the player's team colour in first person; in SBO a watched player is always alive, so
+		// that was always the "alive" green of the scoreboard and the name changed colour with the camera mode.)
+		int rgbName[3];
+		if ( player && name && VGui2_Chat_GetColorCodeAction() == 1 && VGui2_Chat_GetPlayerNameColor( player, rgbName ) )
+			m_pSpectatorPanel->SetBottomColor( rgbName[0], rgbName[1], rgbName[2], 0 );
+		else
+			m_pSpectatorPanel->SetBottomColor( 143, 143, 54, 0 );
 
 		// add sting auto if we are in auto directed mode
 		if ( gHUD.m_Spectator.m_autoDirector->value )

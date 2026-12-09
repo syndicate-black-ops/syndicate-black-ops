@@ -61,7 +61,7 @@ struct Config
 	std::string gameDir;       //!< absolute path of the game folder
 	std::string repo;          //!< "owner/name"; empty: updater off
 	std::string apiBase;       //!< "https://api.github.com/repos/<repo>" (launch option -update_api_url replaces it)
-	std::string publicKeyHex;  //!< empty: check only, no install
+	std::string publicKeyHex;  //!< SLH-DSA-SHA2-256s public key, 128 hex digits; empty: check only, no install
 	bool includePrereleases = false;
 	std::string installedVersion;
 };
@@ -116,7 +116,7 @@ public:
 	const CheckResult &GetResult() const { return m_Result; }
 	//! Main thread; while Preparing, the worker's count of checked files is read here (atomic)
 	Progress GetProgress() const;
-	bool CanInstall() const; //!< not disabled by the marker, and this build can check signatures
+	bool CanInstall() const; //!< not to be installed by hand (Release::installByHand), and this build has a key
 	bool CheckWasManual() const { return m_bManual; }
 	//! The dialog should open (an update found, not skipped or the player asked); cleared when read
 	bool TakeShowRequest();

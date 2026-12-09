@@ -1,10 +1,11 @@
 //========= SBO: Discord Rich Presence =========//
 //
 // Purpose: Shows what the player is doing in their Discord profile (server, game mode, map, player count, time on
-//          the map), with "Join" / "Ask to Join" for friends on public servers (join secret = server address; join
-//          requests are accepted automatically). Uses the Discord app's local RPC (discord_ipc.h); nothing is sent
-//          anywhere else. Registers discord-<app id> (Windows: in HKCU; Linux: a desktop entry and xdg-mime)
-//          so Discord can start the game for a join.
+//          the map, the game version), with "Join" for friends on dedicated servers (public party, join secret =
+//          server address; "Ask to Join" requests are accepted automatically). Uses the Discord app's local RPC
+//          (discord_ipc.h); nothing is sent anywhere else. Registers discord-<app id> (Windows: in HKCU, the game's
+//          hl.exe; Linux: a desktop entry and xdg-mime, the mod through Steam) so Discord can start the game for a
+//          join.
 //
 // cvar cl_discord_rpc (archived, default 1): 0 turns it off and clears the presence. Also in the "Advanced"
 // dialog (VGUI2 builds).

@@ -109,6 +109,7 @@ add_library(sbo_vgui2_sdk OBJECT
   ${SBO_VGUI2_DIR}/sbo_spectator_panel.cpp
   ${SBO_VGUI2_DIR}/sbo_spectator_info.cpp
   ${SBO_VGUI2_DIR}/tutor_text_window.cpp
+  ${SBO_VGUI2_DIR}/sbo_key_bindings.cpp
   ${SBO_VGUI2_DIR}/sbo_hud_menu.cpp
   ${SBO_VGUI2_DIR}/sbo_command_menu_panel.cpp
   ${SBO_VGUI2_DIR}/sbo_message_box.cpp
@@ -173,6 +174,12 @@ set_source_files_properties(${SBO_VGUI2_DIR}/sbo_bridge.cpp ${SBO_VGUI2_DIR}/sbo
 target_sources(sbo_vgui2_sdk PRIVATE ${SBO_VGUI2_DIR}/hud_game_timer.cpp)
 target_sources(client PRIVATE ${SBO_VGUI2_DIR}/sbo_game_timer_bridge.cpp)
 set_source_files_properties(${SBO_VGUI2_DIR}/sbo_game_timer_bridge.cpp
+  PROPERTIES COMPILE_OPTIONS "${SBO_CLIENT_COMPAT_FI}")
+
+# env_hudhint key hints: hud_hint.cpp is SDK world (the game_timer's look), sbo_hud_hint_bridge.cpp SBO world
+target_sources(sbo_vgui2_sdk PRIVATE ${SBO_VGUI2_DIR}/hud_hint.cpp)
+target_sources(client PRIVATE ${SBO_VGUI2_DIR}/sbo_hud_hint_bridge.cpp)
+set_source_files_properties(${SBO_VGUI2_DIR}/sbo_hud_hint_bridge.cpp
   PROPERTIES COMPILE_OPTIONS "${SBO_CLIENT_COMPAT_FI}")
 
 # trigger_objective list (docs/OBJECTIVES.md): hud_objectives.cpp is SDK world, sbo_objectives_bridge.cpp SBO world;

@@ -12,15 +12,19 @@ four times, mirrored, as high as the screen. The 1.38 files are not touched (the
 
 Python 3 standard library only. The output is deterministic.
 
-Two sets (the client loads one, by the height of the picture on screen):
+Three sets (the client loads one for the screen, by the height of the picture on screen, and one for a spectator's
+picture-in-picture view, by the height of the picture there):
   * scope_quad_11/12/21/22.spr: the quadrant as 2x2 tiles, a picture of 2041 pixels, lines 3 pixels. Screens higher
     than 1020 pixels (1080: 0.53x, 1440: 0.71x, 2160: 1.06x).
   * scope_quad_small.spr: the quadrant in one tile, a picture of 1020 pixels, lines 2 pixels. Smaller screens
     (480: 0.47x .. 1020: 1x). The engine's filter reads 2x2 pixels of the sprite per screen pixel: far below half
     size it skips pixels and thin lines break up, which is why small screens have their own set.
+  * scope_quad_inset.spr: the quadrant in one 256x256 tile, a picture of 508 pixels, lines 2 pixels. The
+    picture-in-picture view when its picture is under 510 pixels high (1080p: 405, 0.8x; 640x480: 180, 0.35x); larger
+    ones use the small set. The lines stay 1 screen pixel or more at those sizes.
 
 Form (sniper.cpp has the same numbers: SCOPE_TILE, SCOPE_BORDER):
-  * Tiles are 512x512, one frame each. Valve's engine refuses a texture of more than 524288 pixels
+  * Tiles are 512x512 (the inset set 256x256), one frame each. Valve's engine refuses a texture of more than 524288 pixels
     ("GL_LoadTexture: too big") and, on a card without non-power-of-two textures, resamples every texture to a power
     of two of at most gl_max_size (256): 512 loads everywhere and is at worst halved.
   * A tile holds its part of the quadrant inside a border of 1 pixel: black on the outside of the picture, the
@@ -73,30 +77,32 @@ RED = (202, 17, 17)                 # palette entry 26 of centre.spr
 # The new sets
 # ---------------------------------------------------------------------------------------------------------------
 
-TILE = 512              # sprite frame size
+TILE = 512              # sprite frame size (ScopeSet tile: the inset set's is 256)
 BORDER = 1              # pixels around a tile's part of the picture
-INNER = TILE - 2 * BORDER   # 510
 
 
 class ScopeSet:
     """tiles: tiles per side of the quadrant. line / bar: width of the 1 pixel lines and of the 3 pixel bars, in
     pixels of the set; both odd (the axis runs through the middle of a pixel) or both even (between two pixels)."""
 
-    def __init__(self, files, tiles, line, bar):
+    def __init__(self, files, tiles, line, bar, tile=TILE):
         assert line % 2 == bar % 2
         self.files, self.tiles, self.line, self.bar = files, tiles, line, bar
+        self.tile = tile
+        self.inner = tile - 2 * BORDER
         self.odd = line % 2 == 1
         # columns of the quadrant, counted from the axis: column 0 is the pixel on the axis (odd) or next to it
-        self.columns = tiles * INNER + (1 if self.odd else 0)
+        self.columns = tiles * self.inner + (1 if self.odd else 0)
         self.picture = 2 * self.columns - (1 if self.odd else 0)    # pixels of the whole picture
         self.scale = self.picture / float(ART_SIZE)
         self.shift = 0.5 if self.odd else 0.0   # column i covers the distances [i - shift, i + 1 - shift]
 
 
-# 1 pixel of 768 is 2.66 pixels of the 2041 picture and 1.33 of the 1020 picture
+# 1 pixel of 768 is 2.66 pixels of the 2041 picture, 1.33 of the 1020 picture and 0.66 of the 508 picture
 SETS = (
     ScopeSet((("scope_quad_11", "scope_quad_12"), ("scope_quad_21", "scope_quad_22")), 2, 3, 9),
     ScopeSet((("scope_quad_small",),), 1, 2, 4),
+    ScopeSet((("scope_quad_inset",),), 1, 2, 4, tile=256),
 )
 
 INDEX_BLACK, INDEX_RED, INDEX_HOLE = 0, 1, 255
@@ -221,10 +227,10 @@ def quadrant_pixel(st, rows, x, y):
 
 
 def tile_pixels(st, rows, row, col):
-    """Tile (row, col) of the top left quadrant: 512 pixels from BORDER before its part of the picture."""
+    """Tile (row, col) of the top left quadrant: st.tile pixels from BORDER before its part of the picture."""
     out = bytearray()
-    for y in range(row * INNER - BORDER, row * INNER - BORDER + TILE):
-        for x in range(col * INNER - BORDER, col * INNER - BORDER + TILE):
+    for y in range(row * st.inner - BORDER, row * st.inner - BORDER + st.tile):
+        for x in range(col * st.inner - BORDER, col * st.inner - BORDER + st.tile):
             out.append(quadrant_pixel(st, rows, x, y))
     return out
 
@@ -240,7 +246,7 @@ def cmd_generate(args):
         for row in range(st.tiles):
             for col in range(st.tiles):
                 path = os.path.join(sprites, st.files[row][col] + ".spr")
-                write_sprite(path, TILE, TILE, tile_pixels(st, rows, row, col), pal)
+                write_sprite(path, st.tile, st.tile, tile_pixels(st, rows, row, col), pal)
                 print("  wrote %s (%d bytes)" % (path, os.path.getsize(path)))
 
 

@@ -138,6 +138,8 @@ public:
 	cvar_t *			m_drawcone;
 	cvar_t *			m_drawstatus;
 	cvar_t *			m_drawinfo;		// SBO 2.0: spec_drawinfo, the watched player's info box (vgui2/sbo_spectator_info.cpp)
+	cvar_t *			m_drawtopbar;		// SBO 2.0: spec_drawtopbar, the top bar (map, timer); off, the killfeed is clear
+	cvar_t *			m_drawbottombar;	// SBO 2.0: spec_drawbottombar, the bottom bar (target name); up while the menu is
 	cvar_t *			m_autoDirector;
 	cvar_t *			m_pip;
 	

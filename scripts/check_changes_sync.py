@@ -8,7 +8,8 @@ bullets in different files that describe the same change in different words (nea
 lines as file:line.
 
 Compared after normalizing: a Markdown link [text](target) counts as its text (page links mean nothing in
-CHANGELOG.md, which the in-game update dialog and GitHub show), <kbd>X</kbd> counts as X, and case, trailing
+CHANGELOG.md, which the in-game update dialog and GitHub show), <kbd>X</kbd> and **X** count as X (the docs set menu
+names in bold, CHANGELOG.md has no emphasis), and case, trailing
 punctuation and runs of spaces are ignored. `code` spans and every word must match.
 
 A pair is two lines that are not identical but are near-duplicates: one is the other plus more sentences, or their
@@ -40,6 +41,7 @@ HEADING = re.compile(r'^#{1,6}\s')
 BULLET = re.compile(r'^( {0,2})- (.*)$')
 LINK = re.compile(r'\[((?:[^\]\[]|\[[^\]]*\])*)\]\([^)]*\)')
 KBD = re.compile(r'</?kbd>')
+BOLD = re.compile(r'\*\*([^*]+)\*\*')
 COMMON_NAMES = {'sbo', 'co-op', 'battle', 'royale', 'bounty', 'killer', 'half-life', 'fixed', 'the', 'a', 'an', 'in',
                 'when', 'if', 'while', 'with', 'this', 'it', 'its', 'new', 'players', 'you', 'your', 'options',
                 'advanced', 'game', 'master', 'hd'}
@@ -68,6 +70,7 @@ def codes(text):
 def norm(text):
     text = LINK.sub(r'\1', text)
     text = KBD.sub('', text)
+    text = BOLD.sub(r'\1', text)
     text = re.sub(r'\s+', ' ', text).strip().rstrip('.:;,').lower()
     return text
 
@@ -191,7 +194,7 @@ def main():
         print('%.2f %s:%d\n     %s\n     %s:%d\n     %s' % (r, fa, la, ta, fb, lb, tb))
     if found:
         print('%d change line pair(s) describe the same change in different words. Use the same text in both: '
-              "CHANGELOG.md's wording, else changes.md's (links and <kbd> may differ). Two different changes go in "
+              "CHANGELOG.md's wording, else changes.md's (links, <kbd> and **bold** may differ). Two different changes go in "
               'scripts/changes_sync_allow.txt with a reason.' % len(found))
         return 1
     return 0

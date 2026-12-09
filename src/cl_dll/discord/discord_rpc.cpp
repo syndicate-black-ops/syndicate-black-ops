@@ -17,6 +17,7 @@
 #endif
 
 #include "discord_ipc.h"
+#include "../version/sbo_version.h"
 
 #include "hud.h"
 #include "cl_util.h"
@@ -39,8 +40,8 @@ static cvar_t *cl_discord_rpc;
 static discord::IpcClient s_ipc;
 static bool s_active;
 static double s_nextRebuild;
-static char s_map[64];
-static long long s_mapStart; // unix time the current map was entered
+static std::string s_session; // "<map>@<server address>" the elapsed time counts from
+static long long s_mapStart;  // unix time the current map was entered on this server
 
 // connection and error notes: only with developer 1 or 2
 static void LogToConsole(const char *msg)
@@ -76,8 +77,9 @@ static std::string JoinableServerAddress()
 	return s;
 }
 
-// Discord events (subscribed in DiscordRpc_Init): a friend clicked "Join" on our profile (we get our own join
-// secret back on the joining side), or asked to join (accepted automatically, like OpenAG: SBO servers are public).
+// Discord events (subscribed in DiscordRpc_Init): the player clicked "Join" on a friend's profile or invite (the
+// friend's join secret arrives here), or someone asked to join the player's game (accepted automatically, like
+// OpenAG: SBO servers are public).
 static void OnDiscordEvent(const char *evt, const std::string &json)
 {
 	if (!strcmp(evt, "ACTIVITY_JOIN"))
@@ -92,11 +94,16 @@ static void OnDiscordEvent(const char *evt, const std::string &json)
 	}
 	else if (!strcmp(evt, "ACTIVITY_JOIN_REQUEST"))
 	{
-		std::string id = discord::JsonField(json, "id"); // data.user.id
-		std::string name = discord::JsonField(json, "username");
+		// data.user.id: read inside "user", the payload also carries the activity with its own party "id"
+		std::string user = discord::JsonFrom(json, "user");
+		std::string id = discord::JsonField(user, "id");
+		std::string name = discord::JsonField(user, "username");
 		if (id.empty())
 			return;
-		s_ipc.SendCommand("SEND_ACTIVITY_JOIN_INVITE", "{\"user_id\":\"" + discord::JsonEscape(id.c_str()) + "\"}");
+		char pid[24];
+		snprintf(pid, sizeof(pid), "%lu", discord::ProcessId());
+		s_ipc.SendCommand("SEND_ACTIVITY_JOIN_INVITE",
+		    "{\"user_id\":\"" + discord::JsonEscape(id.c_str()) + "\",\"pid\":" + pid + "}");
 		char msg[192];
 		snprintf(msg, sizeof(msg), "Discord: %s asked to join your game (accepted).\n", name.c_str());
 		gEngfuncs.pfnConsolePrint(msg);
@@ -128,30 +135,17 @@ static void RegisterLaunchCommand()
 	RegSetKeyValueW(HKEY_CURRENT_USER, sub, nullptr, REG_SZ, cmd, (DWORD)((wcslen(cmd) + 1) * sizeof(wchar_t)));
 }
 #else
-// The same on Linux, the way discord-rpc does it (discord_register_linux.cpp): a desktop entry
-// ~/.local/share/applications/discord-<app id>.desktop that handles the URL scheme discord-<app id>, made the
-// scheme's default handler with xdg-mime. The command is the Windows one, "<game launcher>" -game <gamedir>: hl.sh
-// next to the running hl_linux (it sets the library path the engine needs), or the executable itself without it.
+// The same on Linux, the way discord-rpc registers a Steam game (discord_register_linux.cpp,
+// Discord_RegisterSteamGame): a desktop entry ~/.local/share/applications/discord-<app id>.desktop that handles the
+// URL scheme discord-<app id>, made the scheme's default handler with xdg-mime. The command starts the mod through
+// Steam, xdg-open steam://rungameid/<mod's Steam game ID>: hl_linux started outside Steam has no Steam runtime and
+// crashes. discord-rpc's "%u" is left out: xdg-open takes one URL, and the join arrives over the socket anyway.
 // Per user. Nothing happens without $HOME; a missing xdg-mime only loses the association.
 static void RegisterLaunchCommand()
 {
 	const char *home = getenv("HOME");
 	if (!home || !home[0])
 		return;
-
-	char exe[1024];
-	ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-	if (len <= 0)
-		return;
-	exe[len] = 0;
-	std::string dir(exe);
-	size_t slash = dir.rfind('/');
-	if (slash == std::string::npos)
-		return;
-	dir.erase(slash);
-	std::string launcher = dir + "/hl.sh";
-	if (access(launcher.c_str(), X_OK) != 0)
-		launcher = exe;
 
 	// the game directory is a plain folder name; anything else falls back like the Windows code's default
 	const char *gamedir = gEngfuncs.pfnGetGameDirectory();
@@ -165,20 +159,10 @@ static void RegisterLaunchCommand()
 		}
 	}
 
-	// Exec: a quoted argument, with the characters the desktop entry specification wants escaped inside quotes
-	std::string quoted;
-	for (size_t i = 0; i < launcher.size(); i++)
-	{
-		char c = launcher[i];
-		if (c == '"' || c == '`' || c == '$' || c == '\\')
-			quoted += '\\';
-		quoted += c;
-		if (c == '%')
-			quoted += '%'; // a literal percent sign is "%%" in Exec
-	}
-
-	std::string entry = "[Desktop Entry]\nName=Game " SBO_DISCORD_APP_ID "\nExec=\"" + quoted + "\" -game " + game
-	    + "\nPath=" + dir + "\nType=Application\nNoDisplay=true\nCategories=Discord;Games;\n"
+	// 70 = Half-Life, the Steam app the mod runs on
+	std::string entry = "[Desktop Entry]\nName=Game " SBO_DISCORD_APP_ID "\nExec=xdg-open steam://rungameid/"
+	    + discord::SteamModGameId(70, game.c_str())
+	    + "\nType=Application\nNoDisplay=true\nCategories=Discord;Games;\n"
 	      "MimeType=x-scheme-handler/discord-" SBO_DISCORD_APP_ID ";\n";
 
 	std::string path = std::string(home) + "/.local";
@@ -298,20 +282,26 @@ static std::string BuildActivity()
 	using discord::JsonEscape;
 	const char *level = gEngfuncs.pfnGetLevelName();
 	std::string json = "{";
+	// The game and its version (the client's own, as on the Advanced dialog's Version tab), in the large image's
+	// hover text; Discord's first line is the application's name from the developer portal.
+	const std::string assets = ",\"assets\":{\"large_image\":\"" SBO_DISCORD_IMAGE "\",\"large_text\":\"Syndicate Black Ops "
+	    + JsonEscape(SboVersion_Number()) + "\"}";
 
 	if (!level || !level[0])
 	{
-		s_map[0] = 0;
+		s_session.clear();
 		json += "\"details\":\"In the main menu\"";
-		json += ",\"assets\":{\"large_image\":\"" SBO_DISCORD_IMAGE "\",\"large_text\":\"Syndicate Black Ops\"}";
-		return json + "}";
+		json += ",\"state\":\"Version " + JsonEscape(SboVersion_Number()) + "\"";
+		return json + assets + "}";
 	}
 
 	char map[64];
 	BaseMapName(level, map, sizeof(map));
-	if (strcmp(map, s_map))
+	std::string address = JoinableServerAddress();
+	// a new map, or another server with the same map (connecting from one server straight to the next)
+	if (s_session != std::string(map) + "@" + address)
 	{
-		strcpy(s_map, map);
+		s_session = std::string(map) + "@" + address;
 		s_mapStart = (long long)time(nullptr);
 	}
 
@@ -322,20 +312,29 @@ static std::string BuildActivity()
 	if (g_iUser1)
 		state += " | Spectating";
 
-	json += "\"details\":\"" + JsonEscape(server.empty() ? "Playing online" : server.c_str()) + "\"";
+	// Discord refuses the whole update for a details or state line under 2 characters
+	json += "\"details\":\"" + JsonEscape(server.size() < 2 ? "Playing online" : server.c_str()) + "\"";
 	json += ",\"state\":\"" + JsonEscape(state.c_str()) + "\"";
 	char buf[160];
 	snprintf(buf, sizeof(buf), ",\"timestamps\":{\"start\":%lld}", s_mapStart);
 	json += buf;
-	json += ",\"assets\":{\"large_image\":\"" SBO_DISCORD_IMAGE "\",\"large_text\":\"" + JsonEscape(map) + "\"}";
+	json += assets;
 	int maxPlayers = gEngfuncs.GetMaxClients();
-	std::string address = JoinableServerAddress();
 	if (maxPlayers > 1)
 	{
-		// Same party id for everyone on the server; Discord groups them and shows "(n of max)".
-		snprintf(buf, sizeof(buf), "\",\"size\":[%d,%d]}", PlayerCount(), maxPlayers);
+		// Same party id for everyone on the server; Discord groups them and shows "(n of max)", and hides Join
+		// while the server is full. Privacy 1 (public): friends get "Join" right away instead of only "Ask to
+		// Join" (Discord's party privacy; the friend's own Discord privacy settings still apply).
+		int players = PlayerCount();
+		if (players < 1)
+			players = 1; // the player is on the server even before the scoreboard has the names
+		if (players > maxPlayers)
+			players = maxPlayers;
+		snprintf(buf, sizeof(buf), "\",\"size\":[%d,%d]", players, maxPlayers);
 		json += ",\"party\":{\"id\":\"sbo-" + JsonEscape(address.empty() ? map : address.c_str()) + buf;
-		// Join secret = the server address: Discord offers "Join" / "Ask to Join" to friends (OnDiscordEvent).
+		json += address.empty() ? "}" : ",\"privacy\":1}";
+		// Join secret = the server address: Discord offers "Join" (and "Ask to Join") to friends, and the player
+		// can invite people from Discord (OnDiscordEvent).
 		if (!address.empty())
 			json += ",\"secrets\":{\"join\":\"" + JsonEscape(address.c_str()) + "\"}";
 	}

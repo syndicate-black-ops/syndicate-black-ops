@@ -58,11 +58,15 @@ for session in range(2):
             send_frame(conn, 1, {'cmd': 'SUBSCRIBE', 'nonce': msg.get('nonce'), 'evt': None, 'data': {'evt': msg.get('evt')}})
             if session == 0 and msg.get('evt') == 'ACTIVITY_JOIN_REQUEST':
                 send_frame(conn, 1, {'cmd': 'DISPATCH', 'evt': 'ACTIVITY_JOIN', 'data': {'secret': '203.0.113.4:27015'}})
+                # Discord's payload also carries the activity, whose party "id" may come before the user
                 send_frame(conn, 1, {'cmd': 'DISPATCH', 'evt': 'ACTIVITY_JOIN_REQUEST',
-                                     'data': {'user': {'id': '987654321', 'username': 'friend'}}})
+                                     'data': {'activity': {'party': {'id': 'sbo-203.0.113.4:27015'}},
+                                              'user': {'id': '987654321', 'username': 'friend'}}})
             continue
         if op == 1 and msg.get('cmd') == 'SEND_ACTIVITY_JOIN_INVITE':
             log.append(('invite', session, msg['args'].get('user_id')))
+            if not isinstance(msg['args'].get('pid'), int):
+                errors.append(f'invite without pid {msg}')
             continue
         if op != 1 or msg.get('cmd') != 'SET_ACTIVITY' or 'nonce' not in msg or not isinstance(msg['args'].get('pid'), int):
             errors.append(f'bad frame {op} {msg}')

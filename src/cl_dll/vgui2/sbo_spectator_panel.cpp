@@ -216,6 +216,8 @@ void CSboSpectatorPanel::SetState(const SboSpectatorState &state)
 	m_iInset[2] = state.insetWide;
 	m_iInset[3] = state.insetTall;
 	m_bStatusVisible = state.statusVisible;
+	m_bTopBarVisible = state.topBarVisible;
+	m_bBottomBarVisible = state.bottomBarVisible;
 	m_bBannerVisible = state.bannerVisible;
 
 	if (!m_bShown)
@@ -297,6 +299,11 @@ void CSboSpectatorPanel::LayoutMenu()
 		m_pBottomLabel->SetPos(XRes((15 + OPTIONS_BUTTON_X + 15) + 31), YRes(6));
 	else
 		m_pBottomLabel->SetPos((sw / 2) - (labelWide / 2), YRes(6));
+
+	// spec_drawtopbar / spec_drawbottombar: a bar can be turned off (the top one covers the killfeed); the bottom one
+	// holds the menu's buttons, so it is up while the menu is
+	m_pTopBar->SetVisible(m_bTopBarVisible);
+	m_pBottomBar->SetVisible(m_bBottomBarVisible || m_bMenuVisible);
 
 	// the target info box sits on the bottom bar, centred like the bar's label without the menu
 	m_pTargetInfo->SetAnchor(sw / 2, sh - YRes(32));
@@ -401,13 +408,14 @@ int CSboSpectatorPanel::BottomTop()
 {
 	if (!m_bShown || !IsVisible())
 		return 0;
-	int x, top;
-	vgui2::ipanel()->GetAbsPos(m_pBottomBar->GetVPanel(), x, top);
+	int x, top = 0;
+	if (m_pBottomBar->IsVisible())
+		vgui2::ipanel()->GetAbsPos(m_pBottomBar->GetVPanel(), x, top);
 	if (m_pTargetInfo->IsVisible())
 	{
 		int y;
 		vgui2::ipanel()->GetAbsPos(m_pTargetInfo->GetVPanel(), x, y);
-		top = std::min(top, y);
+		top = top ? std::min(top, y) : y;
 	}
 	return top;
 }

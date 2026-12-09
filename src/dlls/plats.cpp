@@ -25,6 +25,7 @@
 #include "cbase.h"
 #include "trains.h"
 #include "saverestore.h"
+#include "studio.h"	// studiohdr_t (CModelTrain::SetObjectCollisionBox)
 #include "soundradius.h"	// SBO 2.0 (Featureful): "soundradius"
 
 static void PlatSpawnInsideTrigger(entvars_t* pevPlatform);
@@ -1270,6 +1271,7 @@ public:
 	BOOL StartsOn( void ) { return FBitSet( pev->spawnflags, SF_SPRITETRAIN_START_ON ) ? TRUE : FALSE; }
 	int GetIdleSequence( void );
 	void AdvanceAnimation( void );
+	void SetObjectCollisionBox( void );	// Featureful 90cc55b6
 
 	string_t m_idleSequence;
 	string_t m_moveSequence;
@@ -1422,6 +1424,24 @@ void CModelTrain::OnStop( void )
 	}
 	if ( m_idleFramerate )
 		pev->framerate = m_idleFramerate;
+}
+
+// Featureful 90cc55b6, as env_model: the box the engine sends the model by is its sequence's box (scaled),
+// not the point at its origin, so a large model does not vanish when its origin leaves a player's view
+void CModelTrain::SetObjectCollisionBox( void )
+{
+	studiohdr_t *phdr = (studiohdr_t *)GET_MODEL_PTR( ENT( pev ) );
+	Vector mins, maxs;
+	if ( phdr && pev->sequence >= 0 && pev->sequence < phdr->numseq && ExtractBbox( pev->sequence, mins, maxs ) )
+	{
+		const float scale = pev->scale > 0.0f ? pev->scale : 1.0f;
+		pev->absmin = pev->origin + mins * scale;
+		pev->absmax = pev->origin + maxs * scale;
+	}
+	else
+	{
+		CFuncTrain::SetObjectCollisionBox();
+	}
 }
 
 int CModelTrain::GetIdleSequence( void )
@@ -1835,7 +1855,7 @@ void CFuncTrackTrain :: Next( void )
 void CFuncTrackTrain::DeadEnd( void )
 {
 	// Fire the dead-end target if there is one
-	CPathTrack *pTrack, *pNext;
+	CPathTrack *pTrack;
 
 	pTrack = m_ppath;
 
@@ -1844,26 +1864,7 @@ void CFuncTrackTrain::DeadEnd( void )
 	// HACKHACK -- This is bugly, but the train can actually stop moving at a different node depending on it's speed
 	// so we have to traverse the list to it's end.
 	if ( pTrack )
-	{
-		if ( m_oldSpeed < 0 )
-		{
-			do
-			{
-				pNext = pTrack->ValidPath( pTrack->GetPrevious(), TRUE );
-				if ( pNext )
-					pTrack = pNext;
-			} while ( pNext );
-		}
-		else
-		{
-			do
-			{
-				pNext = pTrack->ValidPath( pTrack->GetNext(), TRUE );
-				if ( pNext )
-					pTrack = pNext;
-			} while ( pNext );
-		}
-	}
+		pTrack = pTrack->PathEnd( m_oldSpeed < 0 );	// SBO: ends on a loop of path_tracks
 
 	pev->velocity = g_vecZero;
 	pev->avelocity = g_vecZero;

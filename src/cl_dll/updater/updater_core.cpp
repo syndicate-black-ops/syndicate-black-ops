@@ -257,12 +257,13 @@ CheckResult EvaluateReleases(const std::string &text, const char *installedVersi
 		}
 		x.published = rel.Str("published_at");
 		x.pageUrl = rel.Str("html_url");
-		x.noAutoUpdate = ContainsNoCase(x.name, NO_AUTO_UPDATE_MARKER) || ContainsNoCase(x.body, NO_AUTO_UPDATE_MARKER);
 		if (const json::Value *assets = rel.Get("assets"))
 			if (assets->type == json::Value::Array)
 				for (const json::Value &a : assets->a)
 					if (a.type == json::Value::Object && !a.Str("name").empty())
 						x.assets.emplace_back(a.Str("name"), a.Str("browser_download_url"));
+		x.installByHand = ContainsNoCase(x.name, INSTALL_BY_HAND_MARKER) || ContainsNoCase(x.body, INSTALL_BY_HAND_MARKER) ||
+		                  x.AssetUrl(MANIFEST_ASSET).empty() || x.AssetUrl(SIGNATURE_ASSET).empty();
 		list.push_back(std::move(x));
 	}
 	// GitHub lists by date; the newest version is what counts

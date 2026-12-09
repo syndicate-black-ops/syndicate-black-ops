@@ -324,6 +324,7 @@ int CSword::Swing( int fFirst )
 				EMIT_SOUND(ENT(m_pPlayer->pev), CHAN_WEAPON, "weapons/warhammer.wav", flVol, ATTN_NORM);
 
 				m_pPlayer->m_iWeaponVolume = SWORD_BODYHIT_VOLUME;
+				m_pPlayer->CloakStrike();	// SBO 2.3: the strike shows a cloaked player to the monsters that see it
 				if ( !pEntity->IsAlive() )
 					  return TRUE;
 				else
