@@ -1415,6 +1415,15 @@ char MAT_SloshType( void )
 {
 	return CHAR_TEX_SLOSH;
 }
+
+char MAT_BrushBodyLetter( int body )
+{
+	const int letter = body & 0xFF;
+
+	if ( ( body >> 8 ) != MAT_PROP_TAG || letter < 'A' || letter > 'Z' || !MAT_GetType( (char)letter ) )
+		return 0;
+	return (char)letter;
+}
 
 void MAT_SetUsable( char letter, int usable )
 {

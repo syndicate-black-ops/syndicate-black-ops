@@ -40,10 +40,12 @@
       linking the full changelog on GitHub (--no-link leaves it out); "v2.1.0" and "2.1.0" both work, and a
       pre-release (2.1.0-rc1) without its own section takes 2.1.0's; fails when the section is missing or empty.
       With SBO_UPDATE_LEGACY_ED25519 OFF the text ends with NO_AUTO_UPDATE_COMMENT, hidden on GitHub's page: games
-      before 2.3.0 (which cannot check SLH-DSA) see "[no auto-update]" and send the player to the download page
+      before 2.3.0 (which cannot check SLH-DSA) see "[no auto-update]" and send the player to the download page.
+      Fails when a line of a section after OLD_WINDOW_LAST_VERSION is longer than OLD_WINDOW_LINE_MAX
   updater_release.py check-changelog
-      CHANGELOG.md parses: valid version headings, newest first, no empty groups or sections, and the newest version
-      equals project(VERSION) in CMakeLists.txt
+      CHANGELOG.md parses: valid version headings, newest first, no empty groups or sections, the newest version
+      equals project(VERSION) in CMakeLists.txt, and no line of the newest section is longer than OLD_WINDOW_LINE_MAX
+      (unless that section is OLD_WINDOW_LAST_VERSION or older)
 
 Files players edit keep their changes on update (keep_user_changes): KEEP_USER_CHANGES below.
 """
@@ -73,6 +75,12 @@ SLHDSA_SIG_BYTES = 29792
 NO_AUTO_UPDATE_COMMENT = "<!-- [no auto-update] -->"
 # the notes games read (MAX_NOTES_BYTES in src/cl_dll/updater/updater_core.h): the comment must be inside them
 MAX_NOTES_BYTES = 64 * 1024
+# The update window of games 2.0.0 to 2.3.0 shows at most 511 characters (UTF-16 units) of one text run and drops the
+# rest with the run's line break. A run is at most one changelog line plus two line breaks, so a line of a newer
+# section may be at most 509 characters; OLD_WINDOW_LINE_MAX keeps a margin below that. Sections up to
+# OLD_WINDOW_LAST_VERSION are released and not checked.
+OLD_WINDOW_LINE_MAX = 480
+OLD_WINDOW_LAST_VERSION = "2.3.0"
 UPDATER_CMAKE = os.path.join(ROOT, "src/cl_dll/updater/updater.cmake")
 VERSION_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$")
 
@@ -377,6 +385,20 @@ def version_key(v):
     return (int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(4) is None, m.group(4) or "")
 
 
+def utf16_len(s):
+    return sum(2 if ord(c) > 0xFFFF else 1 for c in s)
+
+
+def long_lines(version, body):
+    """Problems with the lines of <version>'s section the update window of games up to OLD_WINDOW_LAST_VERSION would
+    cut ([] = fine, or the section is that version or older)."""
+    if version_key(version) <= version_key(OLD_WINDOW_LAST_VERSION):
+        return []
+    return ["[%s]: a line is %d characters, over %d (the update window of games up to %s cuts it): %r" %
+            (version, utf16_len(line), OLD_WINDOW_LINE_MAX, OLD_WINDOW_LAST_VERSION, line[:60] + "...")
+            for line in body if utf16_len(line) > OLD_WINDOW_LINE_MAX]
+
+
 def check_changelog_text(text, version=None):
     """Problems found in a changelog text ([] = fine); version: the version the build packages."""
     try:
@@ -410,6 +432,8 @@ def check_changelog_text(text, version=None):
                 errs.append("[%s]: not an entry or a group heading: %r" % (v, line))
         if not any_entry:
             errs.append("[%s]: no entries" % v)
+        if i == 0:
+            errs.extend(long_lines(v, body))
     if version is not None and sections[0][0] != version:
         errs.append("the newest section is [%s], the build packages %s (project(VERSION) in CMakeLists.txt)" %
                     (sections[0][0], version))
@@ -445,6 +469,9 @@ def changelog_notes(version, repo=None, link=True, path=None):
     text = "\n".join(body).strip("\n")
     if not any(line.startswith("- ") for line in body):
         die("the section \"## [%s]\" in %s is empty" % (version, path))
+    errs = long_lines(version, body)
+    if errs:
+        die("%s: %s; split it into shorter entries" % (path, "; ".join(errs)))
     if link:
         text += "\n\n[Full changelog](https://github.com/%s/blob/main/CHANGELOG.md)" % (repo or default_repo())
     if not legacy_ed25519():

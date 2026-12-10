@@ -198,6 +198,63 @@ def explode_sooner_no_wreckage(t):
     t.expect.spawned('@cycler_wreckage', count=0)
 
 
+SND_STOP = 32
+
+
+def flying_child(t):
+    """A monstermaker apache that has flown for 1.5 s: its first HuntThink (1 s after it spawns) starts the looping
+    rotor and engine whine sounds."""
+    maker(t)
+    t.fire('maker', use='on')
+    t.wait(1.5)
+    t.expect.sound('ap_rotor2', ent='child', chan=6, after='go', within=(0, 1.5))
+    t.expect.sound('ap_whine1', ent='child', chan=6, after='go', within=(0, 1.5))
+
+
+@S.test('a shot-down apache stops its looping rotor and engine whine sounds', size=ROOM, doc=DOC + '#mapper-guide',
+        covers=('monster_apache', 'monstermaker.monstertype=monster_apache'))
+def shot_down_stops_sounds(t):
+    t.mark('go')
+    flying_child(t)
+    t.mark('kill')
+    t.damage('child', 100000)
+    t.wait(5)
+    t.expect.removed('child', after='kill', count=1, within=(0, 4.5))
+    t.expect.sound('ap_rotor2', ent='child', flags=SND_STOP, after='kill', within=(0, 0.5))
+    t.expect.sound('ap_whine1', ent='child', flags=SND_STOP, after='kill', within=(0, 0.5))
+
+
+@S.test('a placed apache (no monstermaker), shot down, stops its looping rotor and engine whine sounds', size=ROOM,
+        doc=DOC + '#rotor-and-engine-sounds', covers=('monster_apache', 'monster_apache:64'))
+def placed_shot_down_stops_sounds(t):
+    t.point('monster_apache', at=(0, 0, 400), targetname='heli', angles='0 90 0', spawnflags=str(SF_START_INACTIVE))
+    t.mark('go')
+    t.fire('heli', use='on')
+    t.wait(1.5)
+    t.mark('kill')
+    t.damage('heli', 100000)
+    t.wait(5)
+    t.expect.sound('ap_rotor2', ent='heli', chan=6, after='go', within=(0, 1.5))
+    t.expect.sound('ap_whine1', ent='heli', chan=6, after='go', within=(0, 1.5))
+    t.expect.removed('heli', after='kill', count=1, within=(0, 4.5))
+    t.expect.sound('ap_rotor2', ent='heli', flags=SND_STOP, after='kill', within=(0, 0.5))
+    t.expect.sound('ap_whine1', ent='heli', flags=SND_STOP, after='kill', within=(0, 0.5))
+
+
+@S.test('an apache removed by a killtarget stops its looping rotor and engine whine sounds', size=ROOM,
+        doc=DOC + '#mapper-guide', covers=('monster_apache', 'monstermaker.monstertype=monster_apache'))
+def killtarget_stops_sounds(t):
+    t.point('trigger_relay', targetname='kill', killtarget='child')
+    t.mark('go')
+    flying_child(t)
+    t.mark('kill')
+    t.fire('kill')
+    t.wait(1)
+    t.expect.removed('child', after='kill', count=1, within=(0, 0.5))
+    t.expect.sound('ap_rotor2', ent='child', flags=SND_STOP, after='kill', within=(0, 0.5))
+    t.expect.sound('ap_whine1', ent='child', flags=SND_STOP, after='kill', within=(0, 0.5))
+
+
 # last: its rockets blow up beside the next rooms (an apache's box, 720 wide, reaches into them), where they killed
 # the apache of a test that had not run yet
 @S.test('"Fire Rockets" (32): the apache fires hvr_rockets at a test player', players=1, size=ROOM,

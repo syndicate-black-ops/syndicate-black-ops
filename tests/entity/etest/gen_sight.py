@@ -120,10 +120,17 @@ def ignoredby_case(S, cls, doc=None):
             if v:
                 _target(t, 'far%d' % v, INSECT, FAR)    # (0: none, the monster under test may walk off from the Fed)
             keys = dict(_extra(cls), classify=INSECT if v else AMIL, netname=t.name('sq%d' % v))
+            z = 0
+            if cls == 'monster_apache':
+                # an Apache's box is all below its origin (its eyes): on the floor its eyes are in the floor's
+                # plane, and whether the Fed sees it changes with the hundredths of a unit it sinks or rises
+                # trying to take off. It hovers half way up the room instead, Waiting For Trigger (64) so it stays
+                z = 120
+                keys['spawnflags'] = '64'
             if v:
                 keys['ignoredby'] = v
             # the monster under test where the near target would be, facing away (it may fight the Fed: tough)
-            _create(t, cls, name, (NEAR[0], NEAR[1], 0), 90, keys)
+            _create(t, cls, name, (NEAR[0], NEAR[1], z), 90, keys)
             wkeys = {'netname': t.name('wsq%d' % v)}
             if v:
                 wkeys['classify'] = v
@@ -131,7 +138,9 @@ def ignoredby_case(S, cls, doc=None):
             t.wait(0.1)
             t.kv(name, 'health', '100000')
             t.kv(watcher, 'health', '100000')
-            t.wait(WAIT)
+            # the Fed stands its first 5 s (a named monster), and a monster that attacks it can hold it in failed
+            # schedules longer: wait until it has an enemy, the one the choice says
+            t.wait_for_enemy(watcher, 'far%d' % v if v else name, 20)
             t.snap('v%d' % v, watcher, 'enemy_name', 'state', 'schedule')
             _gone(t, name, watcher, *(('far%d' % v,) if v else ()))
             t.wait(0.3)

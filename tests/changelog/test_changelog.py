@@ -47,6 +47,21 @@ bad = {
 for name, text in bad.items():
     check("rejects: " + name, ur.check_changelog_text(text, "2.1.0") != [])
 
+# lines the update window of games up to 2.3.0 cuts (OLD_WINDOW_LINE_MAX): checked in the newest section after 2.3.0
+MAX = ur.OLD_WINDOW_LINE_MAX
+LONG = "# Changelog\n\n## [{v}]\n\n### New\n\n- {a}\n- b\n\n## [2.0.0] - 2026-11-06\n\n### Changed\n\n- {c}\n"
+check("OLD_WINDOW_LINE_MAX leaves a margin under the 509 characters the window shows", 400 <= MAX <= 490)
+check("a line of OLD_WINDOW_LINE_MAX characters passes",
+      ur.check_changelog_text(LONG.format(v="2.4.0", a="x" * (MAX - 2), c="c"), "2.4.0") == [])
+check("rejects: a line one character over OLD_WINDOW_LINE_MAX",
+      any("over %d" % MAX in e for e in ur.check_changelog_text(LONG.format(v="2.4.0", a="x" * (MAX - 1), c="c"), "2.4.0")))
+check("rejects: characters outside the BMP count twice (UTF-16)",
+      ur.check_changelog_text(LONG.format(v="2.4.0", a="x" * (MAX - 3) + "\U0001F600", c="c"), "2.4.0") != [])
+check("a long line in 2.3.0 (released) passes",
+      ur.check_changelog_text(LONG.format(v="2.3.0", a="x" * 700, c="c"), "2.3.0") == [])
+check("a long line in an older section passes",
+      ur.check_changelog_text(LONG.format(v="2.4.0", a="a", c="x" * 700), "2.4.0") == [])
+
 
 def notes(*args, path=None):
     env = dict(os.environ)
@@ -75,6 +90,15 @@ with tempfile.TemporaryDirectory() as t:
     check("notes: empty section fails clearly", r.returncode != 0 and "empty" in r.stderr)
     r = notes("notes", "4.0.0", path=p)
     check("notes: missing section fails clearly", r.returncode != 0 and "no section" in r.stderr)
+    with open(p, "w") as f:
+        f.write(LONG.format(v="2.4.0", a="x" * MAX, c="x" * 700))
+    r = notes("notes", "2.4.0", path=p)
+    check("notes: a line over OLD_WINDOW_LINE_MAX fails clearly", r.returncode != 0 and "over %d" % MAX in r.stderr)
+    r = notes("notes", "2.4.0-rc1", path=p)
+    check("notes: a pre-release checks its release's lines", r.returncode != 0 and "over %d" % MAX in r.stderr)
+    check("notes: an older section's long line passes", notes("notes", "2.0.0", path=p).returncode == 0)
+    with open(p, "w") as f:
+        f.write("# Changelog\n\n## [3.0.0]\n\n### New\n\n## [2.0.0]\n\n### New\n\n- x\n")
     r = notes("notes", "2.0.0", "--repo", "o/r", path=p)
     check("notes: --repo in the link", r.returncode == 0 and r.stdout == "### New\n\n- x\n\n[Full changelog](https://github.com/o/r/blob/main/CHANGELOG.md)\n")
     # publish: --notes is optional, a missing section stops it before gh runs; a stray --notes still parses

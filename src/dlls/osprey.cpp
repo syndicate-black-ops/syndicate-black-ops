@@ -51,6 +51,7 @@ public:
 	int  Classify( void ) { return CLASS_MACHINE; };
 	int  BloodColor( void ) { return DONT_BLEED; }
 	void Killed( entvars_t *pevAttacker, int iGib );
+	void UpdateOnRemove( void );
 
 	void UpdateGoal( void );
 	BOOL HasDead( void );
@@ -612,6 +613,7 @@ void COsprey :: Killed( entvars_t *pevAttacker, int iGib )
 	pev->velocity = m_velocity;
 	pev->avelocity = Vector( RANDOM_FLOAT( -20, 20 ), 0, RANDOM_FLOAT( -50, 50 ) );
 	STOP_SOUND( ENT(pev), CHAN_STATIC, "apache/ap_rotor4.wav" );
+	m_iSoundState = 0;	// stopped: nothing left for UpdateOnRemove to stop
 
 	UTIL_SetSize( pev, Vector( -32, -32, -64), Vector( 32, 32, 0) );
 	SetThink( &COsprey::DyingThink );
@@ -622,6 +624,18 @@ void COsprey :: Killed( entvars_t *pevAttacker, int iGib )
 	pev->deadflag = DEAD_DYING; // halflife-updated (VS#3261): AITRIGGER_DEATH tests deadflag
 
 	m_startTime = gpGlobals->time + 4.0;
+}
+
+// Removed while it still flies (killtarget, UTIL_Remove): the rotor (Flight) loops until it is stopped, also after
+// the Osprey is gone
+void COsprey :: UpdateOnRemove( void )
+{
+	if ( m_iSoundState != 0 )
+	{
+		m_iSoundState = 0;
+		STOP_SOUND( ENT(pev), CHAN_STATIC, "apache/ap_rotor4.wav" );
+	}
+	CBaseMonster::UpdateOnRemove();
 }
 
 void COsprey::CrashTouch( CBaseEntity *pOther )

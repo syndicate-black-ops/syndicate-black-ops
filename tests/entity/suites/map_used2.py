@@ -26,8 +26,17 @@ TURRETS = ('monster_turret', 'monster_miniturret', 'monster_sentry')
 
 def turret_in_view(t, cls, **kv):
     t.point(cls, targetname='tur', at=(0, 150, 0), angles='0 270 0', **kv)
+    t.point('trigger_relay', targetname='tur_kill', killtarget='tur')
     t.teleport('player1', (0, -150, 0), yaw=90)
     t.flags('player1', '+FL_GODMODE')
+
+
+def turret_done(t):
+    """The turret is removed before the player is mortal again: a deployed turret still shooting at him would kill
+    him, and the failed round's restart respawns him in a later test."""
+    t.fire('tur_kill')
+    t.wait_frames(1)
+    t.flags('player1', '-FL_GODMODE')
 
 
 def make_autostart_test(cls):
@@ -35,7 +44,7 @@ def make_autostart_test(cls):
         turret_in_view(t, cls, spawnflags='32')
         t.mark('start')
         t.wait(4.0)
-        t.flags('player1', '-FL_GODMODE')
+        turret_done(t)
         t.expect.sound('turret/tu_deploy', ent='tur', after='start', within=(0, 4.0))
 
     autostart.__name__ = 'autostart_' + cls
@@ -51,7 +60,7 @@ def make_no_autostart_test(cls, flags, covers):
         t.mark('fire')
         t.fire('tur')
         t.wait(3.0)
-        t.flags('player1', '-FL_GODMODE')
+        turret_done(t)
         t.expect.sound('turret/tu_deploy', ent='tur', count=0, after='start', within=(0, 3.0))
         t.expect.sound('turret/tu_deploy', ent='tur', after='fire', within=(0, 3.0))
 
@@ -305,13 +314,16 @@ for _v, _s in ((9, 'buttons/button9.wav'), (21, 'buttons/lever1.wav'), (23, 'but
 def make_help_test(cls):
     def help_call(t):
         # the caller sees the player; the two others stand behind a wall, 300 units from it: the one with the same
-        # Squad Name is called (it takes the player as its enemy), the one without a name is not
+        # Squad Name is called (it takes the player as its enemy), the one without a name is not. The room's entry
+        # spot is on their side of the wall: the player is notarget until he stands where only the caller sees him
+        t.flags('player1', '+FL_NOTARGET')
         t.brush('func_wall', size=(512, 16, 200), at=(0, -60, 0))
         t.point(cls, targetname='caller', netname='pack', at=(0, 100, 0), angles='0 90 0')
         t.point(cls, targetname='mate', netname='pack', at=(-150, -200, 0), angles='0 270 0')
         t.point(cls, targetname='loner', at=(150, -200, 0), angles='0 270 0')
         t.kv('player1', 'health', '100000')
         t.teleport('player1', (0, 220, 0), yaw=270)
+        t.flags('player1', '-FL_NOTARGET')
         t.wait(3.0)
         t.snap('s', 'caller', 'enemy')
         t.snap('s', 'mate', 'enemy')

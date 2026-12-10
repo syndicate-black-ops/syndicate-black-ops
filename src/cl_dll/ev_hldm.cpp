@@ -185,7 +185,11 @@ float EV_HLDM_PlayTextureSound( int idx, pmtrace_t *ptr, float *vecSrc, float *v
 		if ( cl_entity && !!( cl_entity->curstate.eflags & EFLAG_FLESH_SOUND ) )
 			chTextureType = CHAR_TEX_FLESH;
 		else
-			chTextureType = EV_HLDM_PropMaterial( entity );	// SBO 2.0: a prop's material (0: none)
+		{
+			chTextureType = MAT_EntityMaterial( entity );	// SBO 2.x: a brush entity's "material" key (0: none)
+			if ( !chTextureType )
+				chTextureType = EV_HLDM_PropMaterial( entity );	// SBO 2.0: a prop's material (0: none)
+		}
 	}
 	
 	if ( chTextureType == MAT_FleshType() && iBulletType == BULLET_PLAYER_CROWBAR )

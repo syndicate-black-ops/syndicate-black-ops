@@ -418,9 +418,9 @@ def pm66_burst_rate_500(t):
 
 # Held fire runs at the gun's set rate at any frame rate (halflife #3252, GetNextAttackDelay): the next shot counts
 # from the time the last one was due, not from the frame it fired in. The PM66 fires every 0.04 s (50 rounds).
-# Test players send one user command per server frame, its msec cut to whole milliseconds, so the weapon's clock runs
-# up to 1 ms per frame behind the game time the sounds are stamped with: at 10 ms frames (sys_ticrate 100) that is too
-# much to measure the rate, so the second frame rate is 30 a second.
+# A weapon's clock is its player's user commands: each carries the msec of its frame (test players: the frame's
+# game time in whole milliseconds). The rate is counted on that clock: the fire button is held for 1.2 s of commands
+# (wait_for_cmdtime), however many frames and how much game time that takes.
 WEAPON_PM66 = 18
 
 
@@ -434,7 +434,12 @@ def pm66_hold_fire(t, player, at, ticrate):
     t.wait(1.5)                 # deploy
     t.mark('held')
     t._step('test_move', t.ref(player), 0, 0, -1, '+attack')     # held until changed (as walk())
-    t.wait(2.5)                 # the 50-round clip lasts 2 s
+    t.wait_for_cmdtime(player, 1200, 5)
+    t._step('test_move', t.ref(player), 0, 0, 0)
+    t.mark('released')
+    t.wait(0.3)
+    t._step('test_move', t.ref(player), 0, 0, -1, '+attack')     # the rest of the clip
+    t.wait(2.0)
     t._step('test_move', t.ref(player), 0, 0, 0)
     t.wait(0.3)
     t.console('sys_ticrate 1000')
@@ -445,12 +450,9 @@ def pm66_hold_fire(t, player, at, ticrate):
         size=ROOM)
 def pm66_fire_rate_60(t):
     pm66_hold_fire(t, 'player9', (0, -150, 0), 60)
-    # Counted in frames, not seconds: the weapon's clock runs on the user commands' msec, but a loaded machine
-    # stretches the game time between frames (18.6 ms a frame at sys_ticrate 60 in one run: 26 shots in 1.2 s at
-    # a steady 0.04 s of the weapon's clock). 72 frames (1.2 s at 60 a second): 0.04 s from shot to shot is 2.4
-    # frames, 31 shots (the first at once), 29 with the clock up to 1 ms per frame behind; never more than 31.
-    # 1.38, every third frame: 24
-    t.expect.sound('pm66_fire1', ent='player9', min=28, max=31, after='held', within_frames=(0, 72))
+    # 1.2 s of his commands: 0.04 s from shot to shot, 31 shots (the first at once), 30 when the last is due in the
+    # command that ends the 1.2 s. 1.38, every third 16-17 ms frame: 25
+    t.expect.sound('pm66_fire1', ent='player9', min=30, max=31, after='held', until='released')
     # each shot still takes one round: the 50-round clip is empty after 50 shots, 50 events
     t.expect.event('pm66', ent='player9', count=50, after='held')
     t.expect.msg('CurWeapon', to='player9', fields={'state': 1, 'id': WEAPON_PM66, 'clip': 0}, after='held')
@@ -461,8 +463,8 @@ def pm66_fire_rate_60(t):
         players=10, size=ROOM)
 def pm66_fire_rate_30(t):
     pm66_hold_fire(t, 'player10', (0, 150, 0), 30)
-    # 36 frames (1.2 s at 30 a second), in frames as at 60 (above). 1.38, every second frame: 18
-    t.expect.sound('pm66_fire1', ent='player10', min=28, max=31, after='held', within_frames=(0, 36))
+    # 1.2 s of his commands, as at 60 (above). 1.38, every second 33 ms frame: 19
+    t.expect.sound('pm66_fire1', ent='player10', min=30, max=31, after='held', until='released')
     t.expect.event('pm66', ent='player10', count=50, after='held')
 
 

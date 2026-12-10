@@ -365,6 +365,14 @@
           "m_iszUnUse"
         ]
       }
+    },
+    "BrushMaterial": {
+      "about": "\"material\" of the brush entities (sound.cpp BrushMaterial_KeyValue, which DispatchKeyValue calls after any class's KeyValue, and BrushMaterial_Spawn after any Spawn): no class method is on its path, so a test on one class proves it for all",
+      "cpp": "CBaseEntity",
+      "every_key": [],
+      "keys": {
+        "material": []
+      }
     }
   }
 }

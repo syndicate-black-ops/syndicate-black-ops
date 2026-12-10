@@ -212,3 +212,36 @@ def fov_case(f):
 
 for _f in FOV:
     fov_case(_f)
+
+
+SND_STOP = 32
+
+
+@S.test('%s shot down while flying: its looping rotor sound stops' % O, size=ROOM, players=1,
+        doc='APACHE.md#rotor-and-engine-sounds', covers=(O,))
+def shot_down_stops_rotor(t):
+    t.mark('go')
+    setup(t, {})
+    t.wait(1.5)
+    t.mark('kill')
+    t.damage('o', 100000, 2)
+    t.wait(1.0)
+    finish(t)
+    t.expect.sound('ap_rotor4', ent='o', chan=6, after='go', within=(0, 1.7))
+    t.expect.sound('ap_rotor4', ent='o', flags=SND_STOP, after='kill', within=(0, 0.5))
+
+
+@S.test('%s removed by a killtarget while flying: its looping rotor sound stops' % O, size=ROOM, players=1,
+        doc='APACHE.md#rotor-and-engine-sounds', covers=(O,))
+def killtarget_stops_rotor(t):
+    t.mark('go')
+    setup(t, {})
+    t.wait(1.5)
+    t.mark('kill')
+    t.fire('rm_o')
+    t.wait(0.5)
+    t.flags('player1', '-FL_GODMODE')
+    t.flags('player1', '-FL_NOTARGET')
+    t.expect.removed('o', after='kill', count=1, within=(0, 0.3))
+    t.expect.sound('ap_rotor4', ent='o', chan=6, after='go', within=(0, 1.7))
+    t.expect.sound('ap_rotor4', ent='o', flags=SND_STOP, after='kill', within=(0, 0.3))

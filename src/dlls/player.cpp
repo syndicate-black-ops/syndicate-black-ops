@@ -48,6 +48,7 @@
 #include "game_timer.h"
 #include "env_hudhint.h"	// SBO 2.3: env_hudhint "Show on player spawn"
 #include "triggers.h"	// ReGameDLL_CS: CClientFog (env_fog)
+#include "sbo_test.h"	// SBO_TEST_COMMANDS builds: test_shotluck (docs/dev/ENTITY_TESTS.md)
 #include "effects.h"	// SoHL: EnvSky_SendState (env_sky)
 #include "objecthint.h"	// SBO 2.0: object hints
 #include "server_menu_shared.h"	// SBO 2.0: server menus (the message name)
@@ -816,6 +817,10 @@ int CBasePlayer :: TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, 
 
 	// SBO: random critical / weak hits
 	int iShot = RANDOM_LONG( 1, 100 );	// SBO 2.0: whole numbers 1-100, each 1 in 100 (1.38: RANDOM_FLOAT truncated, 100 never came up)
+#ifdef SBO_TEST_COMMANDS
+	if ( Test_ShotLuckOff() )	// test builds only: test_shotluck 0, an exact hit (the draw above still happens)
+		iShot = 50;
+#endif
 
 	if ( iShot == 1 )
 	{

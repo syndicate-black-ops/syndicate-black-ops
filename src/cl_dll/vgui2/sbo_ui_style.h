@@ -80,6 +80,7 @@ const Style &S();
 // Drawing (inside the panel being painted)
 void FillRect(int x, int y, int w, int h, Color c);
 void OutlineRect(int x, int y, int w, int h, Color c);
+//! UTF-8 to wide text, any length
 std::wstring Widen(const char *utf8);
 int TextWide(vgui2::HFont font, const std::wstring &text);
 //! Text with its top at y; cut with "..." to maxWide (0 = no limit). Returns the drawn width.

@@ -98,6 +98,7 @@ struct FakePlayer
 	unsigned short buttons;
 	long frames;			// input held for this many frames (-1: until changed)
 	int lightlevel;			// the light a client reports in its moves (pev->light_level; test_lightlevel)
+	unsigned long msecTotal;	// the msec of all its moves: the clock its weapons run on (wait_for cmdtime)
 };
 static std::vector<FakePlayer> s_fakes;
 
@@ -107,6 +108,7 @@ static bool s_used[ 4096 ];
 static bool s_bScanBase;
 
 static std::set<std::string> s_firedNames;	// names fired since the current wait_for began
+static unsigned long s_ulWaitMsecBase;		// wait_for cmdtime: the player's msecTotal when the wait began
 
 // ------------------------------------------------------------------------------------------ helpers
 static double WallTime( void )
@@ -1215,8 +1217,8 @@ static void Cmd_Seed( const Args &a, edict_t * )
 	Trace( "seed", Fmt( "\"seed\":%u", s_iRand ) );
 }
 
-// test_shotluck 0|1: 0 turns off SBO's random perfect / critical / failed hits (CBaseMonster::TakeDamage's 1-in-100
-// multipliers; the draw still happens, so the random sequence is the same), so tests see exact damage amounts. Every
+// test_shotluck 0|1: 0 turns off SBO's random perfect / critical / failed hits (the 1-in-100 multipliers of
+// CBaseMonster::TakeDamage and CBasePlayer::TakeDamage; the draw still happens, so the random sequence is the same), so tests see exact damage amounts. Every
 // test's begin mark turns them off; a test that is about them turns them back on (1, the game's) for itself.
 static bool s_bShotLuckOff = false;
 
@@ -2207,10 +2209,40 @@ static void Cmd_Run( const Args &a, edict_t * )
 	Print( "test_run: %s, %d lines\n", a[1].c_str(), (int)s_steps.size() );
 }
 
-// wait_for fire <name> | round <state> | alive <player>; true when met
+// wait_for fire <name> | round <state> | alive <player> | near <entity> <entity> <distance> | none <entities> |
+// cmdtime <test player> <ms> | enemy <monster> <entities>; true when met
 static bool WaitForMet( void )
 {
 	const Args &w = s_waitFor;
+	if ( w.size() >= 3 && w[0] == "enemy" )
+	{
+		// the monster's enemy (m_hEnemy) is one of <entities>
+		std::vector<edict_t *> m = Resolve( w[1] ), e = Resolve( w[2] );
+		CBaseEntity *p = m.empty() ? NULL : CBaseEntity::Instance( m[0] );
+		CBaseMonster *pMonster = p ? p->MyMonsterPointer() : NULL;
+		if ( !pMonster || pMonster->m_hEnemy == NULL )
+			return false;
+		for ( size_t i = 0; i < e.size(); i++ )
+			if ( pMonster->m_hEnemy->edict() == e[i] )
+				return true;
+		return false;
+	}
+	if ( w.size() >= 3 && w[0] == "cmdtime" )
+	{
+		// the test player's moves since the wait began add up to <ms> (their msec: the clock his weapons run on,
+		// whatever the game time between the frames)
+		std::vector<edict_t *> v = Resolve( w[1] );
+		FakePlayer *fp = v.empty() ? NULL : FindFake( v[0] );
+		return !fp || fp->msecTotal - s_ulWaitMsecBase >= (unsigned long)atol( w[2].c_str() );
+	}
+	if ( w.size() >= 2 && w[0] == "none" )	// no such entity is left (e.g. "@rpg_rocket": every rocket has gone off)
+		return Resolve( w[1] ).empty();
+	if ( w.size() >= 4 && w[0] == "near" )
+	{
+		// the two origins at most <distance> apart, horizontally
+		std::vector<edict_t *> a = Resolve( w[1] ), b = Resolve( w[2] );
+		return !a.empty() && !b.empty() && ( a[0]->v.origin - b[0]->v.origin ).Length2D() <= atof( w[3].c_str() );
+	}
 	if ( w.size() >= 2 && w[0] == "fire" )
 		return s_firedNames.count( w[1] ) > 0;
 	if ( w.size() >= 2 && w[0] == "round" && m_Mode == MODE_COOP && g_pGameRules )
@@ -2268,6 +2300,12 @@ static void RunSteps( void )
 			s_flWaitForEnd = gpGlobals->time + ( a.size() >= 4 ? atof( a.back().c_str() ) : 10 );
 			if ( s_waitFor.size() >= 2 && s_waitFor[0] == "fire" )
 				s_firedNames.erase( s_waitFor[1] );
+			if ( s_waitFor.size() >= 3 && s_waitFor[0] == "cmdtime" )
+			{
+				std::vector<edict_t *> v = Resolve( s_waitFor[1] );
+				FakePlayer *fp = v.empty() ? NULL : FindFake( v[0] );
+				s_ulWaitMsecBase = fp ? fp->msecTotal : 0;
+			}
 			return;
 		}
 		Trace( "step", Fmt( "\"line\":%d,\"cmd\":", (int)s_iStep ) + Json( Join( a, 0 ).c_str() ) );
@@ -2319,6 +2357,7 @@ void Test_StartFrame( void )
 		byte msec = (byte)( ms < 1 ? 1 : ms > 255 ? 255 : ms );
 		bool held = fp.frames != 0;
 		s_engine.pfnRunPlayerMove( fp.ed, fp.angles, held ? fp.fwd : 0, held ? fp.side : 0, 0, held ? fp.buttons : 0, 0, msec );
+		fp.msecTotal += msec;
 		// a real client's move carries the light at its view (usercmd_t lightlevel), which the engine puts in
 		// pev->light_level and returns as GETENTITYILLUM for a player; RunPlayerMove sends 0
 		fp.ed->v.light_level = fp.lightlevel;

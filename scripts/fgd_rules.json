@@ -42,8 +42,8 @@
     {
       "reason": "Half-Life source files the game does not compile (cmake/sbo_server.cmake): the class never spawns.",
       "names": [
-        "func_healthcharger", "item_healthkit", "weapon_9mmAR", "weapon_9mmhandgun", "weapon_357", "weapon_crossbow",
-        "weapon_crowbar", "weapon_egon", "weapon_gauss", "weapon_glock", "weapon_hornetgun", "weapon_mp5",
+        "func_healthcharger", "item_healthkit", "weapon_9mmhandgun", "weapon_357", "weapon_crossbow",
+        "weapon_crowbar", "weapon_egon", "weapon_gauss", "weapon_glock", "weapon_hornetgun",
         "weapon_python", "weapon_shotgun"
       ]
     },

@@ -10,6 +10,10 @@
 //   * "game_round_<N>" (game_round_1, game_round_2, ...): fired right after game_round_start when round N starts,
 //     N as the game counts the rounds (co-op: the scoreboard's "Round: N / limit"; BR: the Round_Start log line's
 //     number). Bounty Killer counts no rounds: none there.
+//   * "game_round_won": a BR round is over with one player left alive, that player as activator (the world as
+//     caller), after the BR_Round_Winner log line, before game_round_end. Not when the round ends with nobody alive
+//     or is dropped (its players left). Bounty Killer's round has no winner (it ends only when the hunted leaves; a
+//     hunted killed by a player passes the hunt on); co-op wins the mission (game_mission_success).
 //   * "game_round_failed": a co-op round is lost (FAILED ROUND), after its game_round_end, before the pause and the
 //     next round. The last round the round limit allows fires game_mission_failed instead (FAILED MISSION).
 //   * "game_mission_success" / "game_mission_failed": the co-op mission is accomplished (game_end, change_touch) or
@@ -27,6 +31,7 @@
 #define ROUND_HOOK_START	"game_round_start"
 #define ROUND_HOOK_END		"game_round_end"
 #define ROUND_HOOK_NUMBER	"game_round_%d"
+#define ROUND_HOOK_WON		"game_round_won"
 #define ROUND_HOOK_FAILED	"game_round_failed"
 #define ROUND_HOOK_MISSION_SUCCESS	"game_mission_success"
 #define ROUND_HOOK_MISSION_FAILED	"game_mission_failed"
@@ -38,6 +43,8 @@ void RoundHooks_Reset( void );
 void RoundHooks_Start( int iRound );
 // the round is over: fires game_round_end
 void RoundHooks_End( void );
+// a BR round is won by its last player alive: fires game_round_won with the winner as activator
+void RoundHooks_RoundWon( CBaseEntity *pWinner );
 // a co-op round is lost and another one follows: fires game_round_failed
 void RoundHooks_RoundFailed( void );
 // the co-op mission is over: fires game_mission_failed or game_mission_success

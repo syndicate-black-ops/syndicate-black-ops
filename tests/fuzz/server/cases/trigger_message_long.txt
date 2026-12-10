@@ -1,0 +1,11 @@
+# trigger_once "message" longer than a user message: the player's HudText is cut to fit 192 bytes (stock engines
+# stop with Host_Error past it; SBO 1.38 sent the whole text)
+map co_fuzz
+connect 1
+spawn trigger_once model *1 target msg_fired message mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm
+spawn trigger_relay targetname msg_fired target sink
+activate
+frames 3
+touch 0 1
+frames 3
+expect Firing: (msg_fired)

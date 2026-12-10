@@ -37,6 +37,10 @@ void MoveWith_TraceTouch( edict_t *pTouched, edict_t *pOther );	// test builds: 
 // FALSE: not one (the stock box applies).
 BOOL MoveWith_CollisionBox( entvars_t *pev );
 
+// pfnShouldCollide: FALSE while a child that moves this frame has not made its move yet and pentOther rides its chain
+// on another part
+BOOL MoveWith_ShouldCollide( edict_t *pentTouched, edict_t *pentOther );
+
 // DispatchBlocked: a child forwards its block to the top of its chain. TRUE if handled.
 BOOL MoveWith_Blocked( CBaseEntity *pEntity, CBaseEntity *pOther );
 

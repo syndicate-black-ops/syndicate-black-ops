@@ -175,8 +175,8 @@ def check_test(test, run):
         base = marks.get(name, t0)
         if e['f'] < mark_frame.get(name, 0):
             return False
-        wf = x.get('within_frames')
-        if wf is not None and not (wf[0] <= e['f'] - mark_frame.get(name, 0) <= wf[1]):
+        until = x.get('until')
+        if until is not None and (until not in mark_frame or e['f'] > mark_frame[until]):
             return False
         w = x.get('within')
         if w is None:
@@ -673,8 +673,8 @@ def check_test(test, run):
 def _when(x):
     if x.get('within'):
         return ' within %g-%g s after %s' % (x['within'][0], x['within'][1], x.get('after') or 'begin')
-    if x.get('within_frames'):
-        return ' within frames %d-%d after %s' % (x['within_frames'][0], x['within_frames'][1], x.get('after') or 'begin')
+    if x.get('until'):
+        return ' after %s, until %s' % (x.get('after') or 'begin', x['until'])
     return ''
 
 

@@ -165,6 +165,16 @@ static void TestBuiltins( void )
 	CHECK( MAT_GetStep( 'm' ) != MAT_GetStep( 'C' ) );			// lower case letters work
 	CHECK( MAT_GetLadderStep()->walk_volume == 0.35f && MAT_GetLadderStep()->run_time == 350 );
 	CHECK( MAT_GetWadeStep()->skip_steps == 1 && MAT_GetWadeStep()->walk_time == 600 );
+	// a brush entity's "material" in its body (MAT_BRUSH_BODY): the letter only with the tag and a defined type
+	CHECK( MAT_BrushBodyLetter( MAT_BRUSH_BODY( 'M' ) ) == 'M' );
+	CHECK( MAT_BrushBodyLetter( MAT_BRUSH_BODY( 'C' ) ) == 'C' );
+	CHECK( MAT_BrushBodyLetter( 0 ) == 0 );
+	CHECK( MAT_BrushBodyLetter( 4 ) == 0 );							// a map's "body" 4 (co_convoy's doors)
+	CHECK( MAT_BrushBodyLetter( 'M' ) == 0 );						// the letter without the tag
+	CHECK( MAT_BrushBodyLetter( MAT_BRUSH_BODY( 'Q' ) ) == 0 );		// not a defined type
+	CHECK( MAT_BrushBodyLetter( MAT_BRUSH_BODY( 'm' ) ) == 0 );		// only the upper-case letters the server stores
+	CHECK( MAT_BrushBodyLetter( MAT_BRUSH_BODY( 0 ) ) == 0 );
+	CHECK( MAT_BrushBodyLetter( -1 ) == 0 );
 	CHECK( !strcmp( MAT_GetWadeStep()->right.name[ 1 ], "player/pl_wade2.wav" ) );
 	CHECK( !strcmp( MAT_GetSloshStep()->left.name[ 0 ], "player/pl_slosh2.wav" ) );
 

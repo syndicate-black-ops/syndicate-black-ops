@@ -44,3 +44,39 @@ def luck_off(t):
     t.snap('s', 'g', 'health')
     t.flags('player1', '-FL_NOTARGET')
     t.expect.value('s', 'g', 'health', 100000 - 10 * HITS)
+
+
+# a player's damage has its own roll (CBasePlayer::TakeDamage), before the one of CBaseMonster::TakeDamage it goes on to
+@S.test('of 300 hits of 10 on a player, some take 20, 15, 5 or 2 (perfect, critical, failed, very bad; the health is a '
+        'whole number)', players=1, doc=DOC)
+def player_luck_on(t):
+    t.flags('player1', '+FL_NOTARGET')
+    t.random_hits()
+    labels = []
+    for k in range(HITS):
+        t.kv('player1', 'health', '1000')
+        t.damage('player1', 10)
+        t.snap('h%d' % k, 'player1', 'health')
+        labels.append('h%d' % k)
+        t.wait_frames(1)        # each hit sends him messages: a frame's buffer holds a few dozen
+    t.kv('player1', 'health', '100')
+    t.flags('player1', '-FL_NOTARGET')
+    t.expect.value_any(labels, 'player1', 'health', [980, 985, 995, 998])
+
+
+@S.test('with test_shotluck 0 the same 300 hits on a player take exactly 3000', players=1, doc=DOC)
+def player_luck_off(t):
+    t.flags('player1', '+FL_NOTARGET')
+    t.exact_damage()
+    t.kv('player1', 'health', '100000')
+    t.kv('player1', 'max_health', '100000')
+    for k in range(HITS):
+        t.damage('player1', 10)
+        if k % 10 == 9:
+            t.wait_frames(1)
+    t.wait(0.1)
+    t.snap('s', 'player1', 'health')
+    t.kv('player1', 'health', '100')
+    t.kv('player1', 'max_health', '100')
+    t.flags('player1', '-FL_NOTARGET')
+    t.expect.value('s', 'player1', 'health', 100000 - 10 * HITS)

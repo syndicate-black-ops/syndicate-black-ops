@@ -176,9 +176,11 @@ void OutlineRect(int x, int y, int w, int h, Color c)
 
 std::wstring Widen(const char *utf8)
 {
-	wchar_t buf[512];
-	Q_UTF8ToUnicode(utf8 ? utf8 : "", buf, sizeof(buf));
-	return buf;
+	// a UTF-8 byte gives at most one wchar_t (a 4-byte sequence two UTF-16 units), so the whole text fits
+	const char *src = utf8 ? utf8 : "";
+	std::vector<wchar_t> buf(strlen(src) + 1);
+	Q_UTF8ToUnicode(src, buf.data(), (int)(buf.size() * sizeof(wchar_t)));
+	return buf.data();
 }
 
 int TextWide(vgui2::HFont font, const std::wstring &text)

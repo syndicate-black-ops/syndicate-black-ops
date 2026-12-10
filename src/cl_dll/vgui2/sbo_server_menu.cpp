@@ -2898,22 +2898,6 @@ std::vector<std::wstring> WrapText(vgui2::HFont f, const std::wstring &text, int
 	return lines;
 }
 
-//! Widen for a text of any length (Widen converts at most 511 characters): in pieces cut at UTF-8 character starts
-std::wstring WidenAll(const std::string &utf8)
-{
-	std::wstring out;
-	size_t pos = 0;
-	while (pos < utf8.size())
-	{
-		size_t end = std::min(utf8.size(), pos + 400);
-		while (end < utf8.size() && end > pos && ((unsigned char)utf8[end] & 0xC0) == 0x80)
-			end--;
-		out += Widen(utf8.substr(pos, end - pos).c_str());
-		pos = end;
-	}
-	return out;
-}
-
 //! The text with each http:// or https:// URL (one IsSafeChatURL accepts) replaced by a short label: the host without
 //! "www." and the path's start, at most 32 characters with "…"; the labels and their URLs appended to links
 template <class Link>
@@ -3038,7 +3022,7 @@ const std::wstring &CSboServerMenu::PopupText(const Item &it)
 			out += line + "\n";
 		start = end + 1;
 	}
-	m_Briefing = WidenAll(out);
+	m_Briefing = Widen(out.c_str());
 	if (m_Briefing.find_first_not_of(L" \n") == std::wstring::npos)
 		m_Briefing = Text(it.text); // no briefing here: the item's description
 	return m_Briefing;

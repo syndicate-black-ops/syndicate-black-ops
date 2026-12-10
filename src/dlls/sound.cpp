@@ -2799,6 +2799,93 @@ void TEXTURETYPE_PrecacheMaterial( char letter )
 	}
 }
 
+// SBO 2.x: the brush entity classes with a "material" key of the material letters (docs/MATERIALS.md "Brush
+// entities"; func_breakable and func_pushable have their own "material" list). Always brush models.
+static const char *const s_brushMaterialClasses[] =
+{
+	"button_target", "func_button", "func_conveyor", "func_door", "func_door_rotating", "func_guntarget",
+	"func_pendulum", "func_plat", "func_platrot", "func_rot_button", "func_rotating", "func_trackautochange",
+	"func_trackchange", "func_tracktrain", "func_train", "func_vehicle", "func_wall", "func_wall_toggle",
+	"momentary_door", "momentary_rot_button",
+};
+
+static BOOL TEXTURETYPE_IsBrushMaterialClass( const char *classname )
+{
+	if ( !classname )
+		return FALSE;
+	for ( int i = 0; i < (int)ARRAYSIZE( s_brushMaterialClasses ); i++ )
+	{
+		if ( !strcmp( classname, s_brushMaterialClasses[ i ] ) )
+			return TRUE;
+	}
+	return FALSE;
+}
+
+// SBO 2.x: "material" on one of those classes (cbase.cpp DispatchKeyValue, after the class's own KeyValue): a material
+// letter ("M") goes in the entity's body (MAT_BRUSH_BODY), which the clients receive. Anything else (the numbers
+// func_breakable uses, which custom maps leave on walls and doors) is not a material: the key does nothing, as in
+// 1.38. After the spawn (trigger_changevalue), only a material the map precached is taken.
+BOOL BrushMaterial_KeyValue( CBaseEntity *pEntity, const char *szKeyName, const char *value )
+{
+	if ( !pEntity || !szKeyName || !value || stricmp( szKeyName, "material" ) != 0 )
+		return FALSE;
+
+	edict_t *pent = pEntity->edict();
+	if ( !TEXTURETYPE_IsBrushMaterialClass( STRING( pent->v.classname ) ) )
+		return FALSE;
+
+	if ( !value[0] )
+	{
+		if ( MAT_BrushBodyLetter( pent->v.body ) )
+			pent->v.body = 0;	// no material: the textures'
+		return TRUE;
+	}
+
+	const char letter = (char)toupper( (unsigned char)value[0] );
+	if ( value[1] || !MAT_GetType( letter ) )
+		return FALSE;
+
+	if ( pent->v.modelindex && !MAT_IsUsable( letter ) )
+	{
+		ALERT( at_console, "%s \"%s\": material %c is not used on this map, so its sounds are not loaded: ignored\n",
+			STRING( pent->v.classname ), STRING( pent->v.targetname ), letter );
+		return TRUE;
+	}
+
+	pent->v.body = MAT_BRUSH_BODY( letter );
+	return TRUE;
+}
+
+// SBO 2.x: after a brush entity's spawn (cbase.cpp DispatchSpawn): the step and hit sounds of its "material", and the
+// letter usable on this map. During the map's precache only.
+void BrushMaterial_Spawn( edict_t *pent )
+{
+	const char letter = MAT_BrushBodyLetter( pent->v.body );
+
+	if ( !letter || !TEXTURETYPE_IsBrushMaterialClass( STRING( pent->v.classname ) ) )
+		return;
+
+	const mat_type_t *type = MAT_GetType( letter );
+	if ( type && type->has_step )
+		TEXTURETYPE_PrecacheStep( &type->step );
+	TEXTURETYPE_PrecacheMaterial( letter );
+}
+
+// SBO 2.x (pm_materials.h): footsteps (pm_shared.c) and hit sounds on a brush entity with a "material" key
+char MAT_EntityMaterial( int entindex )
+{
+	if ( entindex <= gpGlobals->maxClients || entindex >= gpGlobals->maxEntities )
+		return 0;
+
+	edict_t *pent = INDEXENT( entindex );
+	if ( !pent || pent->free || FStringNull( pent->v.model ) )
+		return 0;
+	const char *model = STRING( pent->v.model );
+	if ( model[0] != '*' )
+		return 0;
+	return MAT_BrushBodyLetter( pent->v.body );
+}
+
 // given texture name, find texture type
 // if not found, return type 'concrete'
 
@@ -2837,6 +2924,8 @@ float TEXTURETYPE_PlaySound(TraceResult *ptr,  Vector vecSrc, Vector vecEnd, int
 	if (pEntity && pEntity->Classify() != CLASS_NONE && pEntity->Classify() != CLASS_MACHINE)
 		// hit body
 		chTextureType = CHAR_TEX_FLESH;
+	else if ( pEntity && MAT_EntityMaterial( pEntity->entindex() ) )
+		chTextureType = MAT_EntityMaterial( pEntity->entindex() );	// SBO 2.x: a brush entity's "material" key
 	else
 	{
 		// hit world

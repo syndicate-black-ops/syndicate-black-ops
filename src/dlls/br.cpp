@@ -74,8 +74,8 @@ static void BrLogRoundEnd( void )
 	RoundHooks_End();	// SBO 2.0: game_round_end, once per round as the log line
 }
 
-// The round's last survivor: World triggered "BR_Round_Winner" (round "N", winner "name", authid "id", wins "W"),
-// or winner "none" when nobody or more than one player is left
+// The round's last survivor: World triggered "BR_Round_Winner" (round "N", winner "name", authid "id", wins "W") and
+// game_round_won, or winner "none" (and no game_round_won) when nobody or more than one player is left
 static void BrLogRoundWinner( void )
 {
 	if ( !s_bRoundLogged )
@@ -119,6 +119,8 @@ static void BrLogRoundWinner( void )
 
 	LogWorldEvent( "BR_Round_Winner", UTIL_VarArgs( " (round \"%d\", winner \"%s\", authid \"%s\", wins \"%d\")",
 		s_iRound, s_Winners[iSlot].szName, s_Winners[iSlot].szAuthId, s_Winners[iSlot].iWins ) );
+
+	RoundHooks_RoundWon( pWinner );	// SBO 2.0: game_round_won, the winner as activator, before game_round_end
 }
 
 // The map is over (frag or time limit): the player with the most rounds won.

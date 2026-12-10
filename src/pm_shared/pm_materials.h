@@ -30,6 +30,11 @@
 // use them otherwise), so the client's bullet impact (ev_hldm.cpp) plays that material's sound and effects
 #define MAT_PROP_TAG		4001
 
+// A brush entity with a "material" key (SBO 2.x, docs/MATERIALS.md "Brush entities"): its body holds
+// MAT_BRUSH_BODY( letter ) (a brush model has no bodies; the engine sends body for every entity), so footsteps on it
+// (pm_shared.c) and the bullet impacts on it (ev_hldm.cpp, sound.cpp) use that material instead of its textures
+#define MAT_BRUSH_BODY( letter )	( ( MAT_PROP_TAG << 8 ) | ( (letter) & 0xFF ) )
+
 #define CHAR_TEX_CONCRETE	'C'			// texture types
 #define CHAR_TEX_METAL		'M'
 #define CHAR_TEX_DIRT		'D'
@@ -208,6 +213,11 @@ const mat_fx_t *MAT_GetFx( char letter, const char *strippedName );
 char MAT_DefaultType( void );
 char MAT_FleshType( void );
 char MAT_SloshType( void );
+// the material letter a brush entity's body holds (MAT_BRUSH_BODY, a defined type), 0 for none
+char MAT_BrushBodyLetter( int body );
+// the material letter of entity entindex if it is a brush entity with a "material" key, else 0. Not in
+// pm_materials.c: the server (sound.cpp) and the client (materials.cpp) each define it.
+char MAT_EntityMaterial( int entindex );
 
 // server: a type whose sounds were not precached for this map is played as the default type
 void MAT_SetUsable( char letter, int usable );

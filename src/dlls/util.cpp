@@ -1244,8 +1244,13 @@ void UTIL_ShowMessage( const char *pString, CBaseEntity *pEntity )
 	if ( !pEntity || !pEntity->IsNetClient() )
 		return;
 
+	// HudText is one user message of at most 192 bytes (stock engines stop with Host_Error past it): a longer map
+	// "message" (trigger_once, trigger_multiple, ...) is cut like Host_Say's text[190]
+	char text[190];
+	snprintf( text, sizeof( text ), "%s", pString ? pString : "" );
+
 	MESSAGE_BEGIN( MSG_ONE, gmsgHudText, NULL, pEntity->edict() );
-	WRITE_STRING( pString );
+	WRITE_STRING( text );
 	MESSAGE_END();
 }
 

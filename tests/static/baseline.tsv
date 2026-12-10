@@ -1017,12 +1017,10 @@ cppcheck	duplInheritedMember	src/dlls/zombiegrunt.cpp	The class 'CHZombieGrunt' 
 cppcheck	duplInheritedMember	src/dlls/zombiegrunt.cpp	The class 'CHZombieGrunt' defines member variable with name 'm_SaveData' also defined in its parent class 'CSquadMonster'.	1	
 cppcheck	duplInheritedMember	src/dlls/zombiegrunt.cpp	The class 'CHZombieGrunt' defines member variable with name 'm_flLastEnemySightTime' also defined in its parent class 'CSquadMonster'.	1	
 cppcheck	duplInheritedMember	src/dlls/zombiegrunt.cpp	The class 'CHZombieGrunt' defines member variable with name 'm_scheduleList' also defined in its parent class 'CBaseMonster'.	1	
-cppcheck	invalidPointerCast	src/cl_dll/com_weapons.cpp	Casting from float * to signed int * is not portable due to different binary data representations on different platforms.	1	
 cppcheck	invalidPointerCast	src/cl_dll/demo.cpp	Casting between unsigned char * and float * which have an incompatible binary data representation.	7	
 cppcheck	invalidPointerCast	src/cl_dll/hud.cpp	Casting between unsigned char * and float * which have an incompatible binary data representation.	1	
 cppcheck	invalidPointerCast	src/dlls/sbo_test.cpp	Casting between const signed char * and const float * which have an incompatible binary data representation.	2	
 cppcheck	invalidPointerCast	src/dlls/util.cpp	Casting between signed char * and float * which have an incompatible binary data representation.	4	
-cppcheck	invalidPointerCast	src/dlls/util.cpp	Casting from float * to signed int * is not portable due to different binary data representations on different platforms.	1	
 cppcheck	invalidPointerCast	src/pm_shared/pm_shared.c	Casting from float * to signed int * is not portable due to different binary data representations on different platforms.	2	
 cppcheck	invalidPrintfArgType_sint	src/dlls/nodes.cpp	%d in format string (no. N) requires 'int' but the argument type is 'size_t {aka unsigned long}'.	1	
 cppcheck	invalidPrintfArgType_sint	src/game_shared/voice_status.cpp	%d in format string (no. N) requires 'int' but the argument type is 'unsigned long'.	2	

@@ -462,7 +462,7 @@ public:
 
 	//We use this variables to store each ammo count.
 	// SBO: only ammo_rockets is left (server TabulateAmmo / UpdateClientData).
-	// TEMP: the other SDK names alias it so SDK files (hl_weapons.cpp, crossbow.cpp, mp5.cpp)
+	// TEMP: the other SDK names alias it so SDK files (hl_weapons.cpp, crossbow.cpp)
 	// still compile until they are updated. Remove the aliases then.
 	union
 	{

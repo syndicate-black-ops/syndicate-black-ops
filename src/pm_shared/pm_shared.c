@@ -272,6 +272,17 @@ void PM_CatagorizeTextureType( void )
 	pmove->sztexturename[0] = '\0';
 	pmove->chtexturetype = CHAR_TEX_CONCRETE;
 
+	// SBO 2.x: a brush entity with a "material" key: its material, whatever its textures (pm_materials.h)
+	if ( pmove->onground > 0 && pmove->onground < pmove->numphysent )
+	{
+		const char letter = MAT_EntityMaterial( pmove->physents[ pmove->onground ].info );
+		if ( letter )
+		{
+			pmove->chtexturetype = letter;
+			return;
+		}
+	}
+
 	pTextureName = pmove->PM_TraceTexture( pmove->onground, start, end );
 	if ( !pTextureName )
 		return;

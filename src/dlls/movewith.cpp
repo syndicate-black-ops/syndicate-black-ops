@@ -42,6 +42,7 @@
 #define MW_MAX_DEPTH		16			// children of children of ... deeper chains are refused
 #define MW_CATCHUP_SPEED	256.0f		// units/s: an error a child already has (after a block) is caught up at most this fast
 #define MW_CATCHUP_ANGLE	180.0f		// degrees/s, per angle
+#define MW_MIN_MOVETIME		0.001f		// seconds: a pusher child moved for less than this in a frame catches up in the next one
 #define MW_JUMP_DISTANCE	8.0f		// a parent this far (units) from where the engine was to move it has teleported
 #define MW_JUMP_ANGLE		5.0f		// degrees, per angle
 #define MW_ETERNAL_THINK	1.0e6f		// a child pusher's think time when it has none of its own: the engine moves it all frame
@@ -200,6 +201,15 @@ static float s_flLastFrameTime = 0;
 static float s_flPrevFrameStart = 0;	// gpGlobals->time at the last StartFrame
 static float s_flWorstFrameTimeDiff = 0;	// largest |gpGlobals->frametime - the previous frame's real length| (report)
 static BOOL s_bSnapFrame = FALSE;
+
+// the pushed children that move in this frame, with their origin at its start (MW_MovingParts)
+struct MoveWithMovingPart
+{
+	EHANDLE hPart;
+	Vector origin;
+};
+static std::vector<MoveWithMovingPart> s_MovingParts;
+static int s_iCmdFrame[ MAX_EDICTS ];	// per player: s_iFrame when its last usercmd started (MoveWith_CmdStart)
 
 static BOOL MW_Sendable( edict_t *pent );
 static void MW_SoundCatchUp( edict_t *pSoundEnt );
@@ -362,6 +372,13 @@ static edict_t *MW_ChainRoot( MoveWithNode *n )
 		pRoot = pn->hParent.Get();
 	}
 	return pRoot;
+}
+
+// the top of the chain an entity is part of (itself when it is not a linked child)
+static edict_t *MW_ChainTop( edict_t *pent )
+{
+	MoveWithNode *n = MW_NodeOf( pent );
+	return ( n && !n->orphan ) ? MW_ChainRoot( n ) : pent;
 }
 
 static BOOL MW_Gone( edict_t *pent )
@@ -1026,6 +1043,7 @@ void MoveWith_ServerDeactivate( void )
 	s_Order.clear();
 	s_Sounds.clear();
 	s_Seen.clear();
+	s_MovingParts.clear();
 	s_bActive = FALSE;
 	memset( s_Entries, 0, sizeof( s_Entries ) );
 	for ( int i = 0; i < MAX_EDICTS; i++ )
@@ -1188,8 +1206,11 @@ static void MW_UpdateNode( MoveWithNode &n, edict_t *pChild, edict_t *pParent, f
 		if ( !n.converted && n.ownVelocity == g_vecZero && s_flLastFrameTime > 0 && n.ownLtime > 0
 			&& fabsf( ( pev->ltime - n.ownLtime ) - s_flLastFrameTime ) > 0.0005f && pev->ltime - n.ownLtime > 0 )
 			s_iFrameTimeOff++;	// the engine moved it by another time than StartFrame was given (developer 2 report)
-		if ( movetime < frametime * 0.25f )
-			movetime = frametime;	// its think comes at once: it catches up in the next frame
+		// Its own think comes before the frame ends (a controlled func_tank thinks every 0.05 s): it reaches the end
+		// of the frame's target by then, however short that is, and stays there until the next frame. Only a think
+		// due now (no move at all this frame) leaves it to catch up in the next frame.
+		if ( movetime < MW_MIN_MOVETIME )
+			movetime = frametime;
 		// its chain is held and its root goes back this frame: its move is cut at the same time (exact)
 		MoveWithRoot *pr = ( n.rootIndex > 0 && n.rootIndex < MAX_EDICTS ) ? &s_Roots[ n.rootIndex ] : NULL;
 		if ( pr && pr->held && pr->cutting )
@@ -1357,6 +1378,9 @@ static void MW_GiveBackGrounds( void )
 
 void MoveWith_CmdStart( edict_t *pPlayer )
 {
+	int iPlayer = ENTINDEX( pPlayer );
+	if ( iPlayer > 0 && iPlayer < MAX_EDICTS )
+		s_iCmdFrame[ iPlayer ] = s_iFrame;
 	if ( s_Riders.empty() )
 		return;
 	for ( size_t i = 0; i < s_Riders.size(); i++ )
@@ -1700,6 +1724,70 @@ static void MW_CarryTurningRiders( void )
 	}
 }
 
+// The engine moves entities in index order, so a part moved before a child (its parent car) has already carried its
+// riders to their end-of-frame spots while the child is still where the frame started. A rider standing next to the
+// child (the player at the controls of a func_tank on a func_tracktrain; the longer the frame, the further he is
+// carried towards it) then meets that stale pose:
+// - the car's push stops him short against the child, and he is left behind on the car;
+// - a child that turns and moves is moved in two steps (SV_Physics_Pusher): SV_PushRotate turns it where it stands,
+//   then SV_PushMove moves it. After the turn, SV_PushRotate takes in everything near it that is inside a solid
+//   (SV_TestEntityPosition) and turns it about the child's origin by its yaw step.
+// Either way he slips off his spot, a few units every long frame, though the child never reaches him.
+// MoveWith_ShouldCollide: until a child that moves this frame has made its move (its origin still the one the frame
+// started with), it is not solid for a rider of its own chain that stands on another part. Its own riders, and anything
+// not riding the chain, meet it as the engine has it; so does a player from his next usercmd on. Once moved the child
+// is solid for everyone again: a rider really inside its end-of-frame pose is caught by the move step (and freed by
+// MW_FreeBlockers if it holds the chain).
+static void MW_MovingParts( void )
+{
+	for ( size_t k = 0; k < s_Order.size(); k++ )
+	{
+		MoveWithNode &n = s_Nodes[ s_Order[k] ];
+		if ( !n.inUse || n.orphan || n.kind != MW_KIND_PUSH )
+			continue;
+		edict_t *pc = n.hChild.Get();
+		if ( MW_Gone( pc ) || pc->v.solid != SOLID_BSP || pc->v.velocity == g_vecZero || n.moveTime <= 0 )
+			continue;
+		MoveWithMovingPart h;
+		h.hPart.Set( pc );
+		h.origin = pc->v.origin;
+		s_MovingParts.push_back( h );
+	}
+}
+
+// what a rider stands on for this frame's physics: the part it was taken off for the frame (MW_RiderGrounds,
+// MW_CarryTurningRiders), else its ground entity
+static edict_t *MW_RiderGround( edict_t *pent )
+{
+	for ( size_t i = 0; i < s_Riders.size(); i++ )
+		if ( s_Riders[i].hRider.Get() == pent )
+			return s_Riders[i].hGround.Get();
+	return pent->v.groundentity;
+}
+
+BOOL MoveWith_ShouldCollide( edict_t *pentTouched, edict_t *pentOther )
+{
+	if ( s_MovingParts.empty() )
+		return TRUE;
+	for ( size_t i = 0; i < s_MovingParts.size(); i++ )
+	{
+		MoveWithMovingPart &h = s_MovingParts[i];
+		if ( h.hPart.Get() != pentTouched || !pentOther )
+			continue;
+		// not moved yet this frame, and the frame's physics still running for this rider
+		if ( pentTouched->v.origin != h.origin )
+			return TRUE;
+		int iOther = ENTINDEX( pentOther );
+		if ( ( pentOther->v.flags & FL_CLIENT ) && iOther > 0 && iOther < MAX_EDICTS && s_iCmdFrame[ iOther ] == s_iFrame )
+			return TRUE;
+		edict_t *pGround = MW_RiderGround( pentOther );
+		if ( FNullEnt( pGround ) || pGround == pentTouched || pGround->free )
+			return TRUE;
+		return MW_ChainTop( pGround ) != MW_ChainTop( pentTouched );
+	}
+	return TRUE;
+}
+
 #ifdef SBO_TEST_COMMANDS
 // Test builds only (SBO_TEST_COMMANDS): "test_mw_trace a,b,... | off" logs the server origins, ltime and ground entity
 // of the listed entities (index, targetname or class name) once per frame ("MWS ..."; developer 2)
@@ -1883,6 +1971,8 @@ void MoveWith_StartFrame( void )
 
 static void MW_StartFrame( void )
 {
+	s_MovingParts.clear();
+
 	// a map where nothing moves with a parent: nothing to do and nothing touched (s_Nodes only grows while a map runs)
 	if ( !s_bActive || s_Nodes.empty() )
 		return;
@@ -2085,6 +2175,7 @@ static void MW_StartFrame( void )
 
 	MW_RiderGrounds();
 	MW_CarryTurningRiders();
+	MW_MovingParts();
 
 	if ( !s_Sounds.empty() )
 		MW_SoundFrame();
@@ -2134,10 +2225,7 @@ static BOOL MW_RidesChainOf( edict_t *pent, edict_t *pPart )
 	edict_t *pGround = pent->v.groundentity;
 	if ( FNullEnt( pGround ) || pGround->free || FNullEnt( pPart ) )
 		return FALSE;
-	MoveWithNode *ng = MW_NodeOf( pGround ), *np = MW_NodeOf( pPart );
-	edict_t *rootGround = ( ng && !ng->orphan ) ? MW_ChainRoot( ng ) : pGround;
-	edict_t *rootPart = ( np && !np->orphan ) ? MW_ChainRoot( np ) : pPart;
-	return rootGround == rootPart;
+	return MW_ChainTop( pGround ) == MW_ChainTop( pPart );
 }
 
 static void MW_FreeBlockers( void )

@@ -71,6 +71,15 @@ void RoundHooks_End( void )
 	RoundHooks_Fire( ROUND_HOOK_END );
 }
 
+void RoundHooks_RoundWon( CBaseEntity *pWinner )
+{
+	if ( !pWinner )
+		return;
+
+	// the winner as activator (!activator of the logic entities, a game_text's "activator only"), the world as caller
+	FireTargets( ROUND_HOOK_WON, pWinner, CBaseEntity::Instance( INDEXENT( 0 ) ), USE_TOGGLE, 0 );
+}
+
 void RoundHooks_RoundFailed( void )
 {
 	RoundHooks_Fire( ROUND_HOOK_FAILED );

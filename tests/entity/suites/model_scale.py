@@ -124,7 +124,12 @@ def follow(t, scale, use_key):
     t.wait(0.5)
     t.teleport('player1', (0, -200, 0), yaw=90)
     t.look('player1', 0, 90)
-    t.wait(6)
+    # it comes to the player: a scientist told to follow sometimes first stands and speaks (talkmonster.cpp
+    # SCHED_TARGET_FACE, 2 in 100: Idle Speak Wait, about 5 s), so the wait is for its arrival, not a fixed time.
+    # It walks on until it is within its follow range (128 edge to edge), then stops
+    stop = 128 + 16 * (float(scale) - 1)
+    t.wait_for_near('sci', 'player1', stop + 20, 15)
+    t.wait(1.0)
     t.snap('end', 'sci', 'origin')
     t.snap('end', 'player1', 'origin')
 

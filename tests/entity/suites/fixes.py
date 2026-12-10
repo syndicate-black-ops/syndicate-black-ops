@@ -572,13 +572,17 @@ def vehicle_bounce_stop(t):
     t.point('path_track', at=(0, 0, 16), targetname='vp1', target='vp2')
     t.point('path_track', at=(200, 0, 16), targetname='vp2')
     t.brush('func_vehicle', size=(64, 32, 16), at=(0, 0, 0), origin=True, targetname='car', target='vp1',
-            speed='300', sounds='3', length='64', width='32', height='4')
-    # 4 units from each end, 64 thick: a step of a loaded server (0.15 s at 300) cannot carry it through
-    t.brush('func_wall', size=(64, 128, 96), at=(68, 0, 0))
-    t.brush('func_wall', size=(64, 128, 96), at=(-68, 0, 0))
+            speed='100', sounds='3', length='64', width='32', height='4')
+    # The vehicle probes 16 units past each end every frame. A wall 7 units from each end is always in reach of
+    # both probes, and a frame's move (100 units/s: 7 units in a 70 ms frame of a loaded server) stops short of it:
+    # a probe that starts inside a wall finds no wall to bounce off, and the vehicle drives through it.
+    t.brush('func_wall', size=(64, 128, 96), at=(71, 0, 0))
+    t.brush('func_wall', size=(64, 128, 96), at=(-71, 0, 0))
     t.wait(0.5)
     t.fire('car')
-    t.wait(0.5)
+    # three bounces take three frames; without the stop it would still go back and forth at 40 or more units/s
+    # here (its speed falls 200 units/s with nobody driving)
+    t.wait(0.3)
     t.snap('s', 'car', 'speed', 'velocity')
     t.expect.value('s', 'car', 'speed', 0)
     t.expect.value('s', 'car', 'velocity', [0, 0, 0])

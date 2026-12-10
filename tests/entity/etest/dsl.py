@@ -161,19 +161,18 @@ class Expectations:
         self._add('msg', name=name, to=to, min=0, count=0, fields=None, after=after, within=within)
 
     def sound(self, sample, ent=None, min=1, count=None, after=None, within=None, flags=None, attn=None, vol=None,
-              pitch=None, ambient=None, chan=None, max=None, within_frames=None):
+              pitch=None, ambient=None, chan=None, max=None, until=None):
         """A sound whose sample name (or, for a sentence sent by its number, the sentence name, e.g. "SC_POK") contains
         `sample` was emitted (by `ent`). flags: bits that must all be set
         (e.g. 32, SND_STOP: the sound was stopped). attn: its attenuation; vol: a (lo, hi) range of its volume.
         ambient: True = only ambient sounds (EMIT_AMBIENT_SOUND, sent to every client), False = only the entity's
         own sounds (EMIT_SOUND, sent to the clients in its PAS); None = either. chan: its channel (CHAN_WEAPON 1,
         CHAN_VOICE 2, CHAN_ITEM 3, CHAN_BODY 4, CHAN_STATIC 6); sample '' matches every sample. max: at most that
-        many (with min: a range, for a rate). within_frames: (lo, hi) server frames after `after` instead of seconds,
-        for a rate that counts per user command (a weapon's clock runs on the commands' msec, while a loaded
-        machine stretches the game time between frames)."""
+        many (with min: a range, for a rate). until: a mark; only sounds up to its frame count (a window that ends
+        at a step, e.g. after wait_for_cmdtime: a rate on a weapon's clock)."""
         self._add('sound', sample=sample, ent=ent, min=min, count=count, after=after, within=within, flags=flags,
                   attn=attn, vol=vol, pitch=pitch, ambient=ambient, chan=chan, max=max,
-                  **({'within_frames': list(within_frames)} if within_frames else {}))
+                  **({'until': until} if until else {}))
 
     def setview(self, ent, view, min=1, count=None, after=None, within=None):
         """The engine was told to show player `ent` the view of `view` (SET_VIEW; `ent` itself: his own view back)."""
@@ -395,6 +394,35 @@ class Test:
         self._step('wait_for', 'round', state, timeout)
         self.expectations.append(dict(kind='waited', cond='round %d' % state))
 
+    def wait_for_near(self, a, b, distance, timeout):
+        """Waits until the origins of `a` and `b` are at most `distance` apart (horizontally), e.g. a follower has
+        come to the player; the test fails if that does not happen within `timeout` game seconds."""
+        self.duration += timeout
+        self._step('wait_for', 'near', self.ref(a), self.ref(b), '%g' % distance, timeout)
+        self.expectations.append(dict(kind='waited', cond='near %s %s %g' % (self.ref(a), self.ref(b), distance)))
+
+    def wait_for_none(self, ents, timeout):
+        """Waits until no entity `ents` names is left (e.g. '@rpg_rocket': every rocket in flight has gone off); the
+        test fails if one is still there after `timeout` game seconds."""
+        self.duration += timeout
+        self._step('wait_for', 'none', self.ref(ents), timeout)
+        self.expectations.append(dict(kind='waited', cond='none %s' % self.ref(ents)))
+
+    def wait_for_cmdtime(self, player, ms, timeout):
+        """Waits until the test player's moves since now add up to `ms` milliseconds (their msec: the clock his
+        weapons run on, whatever the game time between the frames); the test fails if that takes over `timeout` game
+        seconds."""
+        self.duration += timeout
+        self._step('wait_for', 'cmdtime', self.ref(player), ms, timeout)
+        self.expectations.append(dict(kind='waited', cond='cmdtime %s %s' % (self.ref(player), ms)))
+
+    def wait_for_enemy(self, monster, ents, timeout):
+        """Waits until the monster's enemy (m_hEnemy) is an entity `ents` names; the test fails if that takes over
+        `timeout` game seconds."""
+        self.duration += timeout
+        self._step('wait_for', 'enemy', self.ref(monster), self.ref(ents), timeout)
+        self.expectations.append(dict(kind='waited', cond='enemy %s %s' % (self.ref(monster), self.ref(ents))))
+
     def kv(self, ent, key, value):
         self._step('test_kv', self.ref(ent), key, value)
 
@@ -459,7 +487,7 @@ class Test:
 
     def exact_damage(self):
         """No random perfect / critical / failed hits (test_shotluck 0: SBO's 1-in-100 damage multipliers of
-        CBaseMonster::TakeDamage are off). Every test starts so (its begin mark); this says so where it matters."""
+        CBaseMonster::TakeDamage and CBasePlayer::TakeDamage are off). Every test starts so (its begin mark); this says so where it matters."""
         self._step('test_shotluck', '0')
 
     def random_hits(self):

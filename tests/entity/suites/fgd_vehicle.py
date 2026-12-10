@@ -131,8 +131,12 @@ def acceleration(t):
     vehicle(t, 'a10', at=(-100, -100, 0), acceleration='10')
     vehicle(t, 'a1', at=(-100, 100, 0), acceleration='1')
     t.wait(0.5)
-    t.fire('a10', use='set', value=1)
-    t.fire('a1', use='set', value=1)
+    # Use runs the vehicle's think (Next) before it renews the 0.25 s that keep its speed from falling; a standing
+    # vehicle's think renews them every 0.1 s, so a push in the frame they ran out lost its speed to the deceleration
+    # (20) at once. A push of 0 first (speed 0 x Speed) renews them
+    for name in ('a10', 'a1'):
+        t.fire(name, use='set', value=0)
+        t.fire(name, use='set', value=1)
     t.wait_frames(1)
     t.snap('s', 'a10', 'speed')
     t.snap('s', 'a1', 'speed')

@@ -4,6 +4,21 @@ All notable changes to Syndicate Black Ops for players, mappers and server opera
 newest release is first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.3.1]
+
+### Fixed
+
+- This is a hotfix, so it is still signed with the previous signing key as well as the new post-quantum key, and every game from 2.0.0 onward can still update to it through the in-game updater. The switch to the post-quantum key alone moves to the next regular update
+- Fixed long lines in the update window's release notes being cut off
+- Fixed monster_apache engine whine playing until the map ended after an Apache was shot down or removed. Only its rotor sound stopped when it died. This was a bug in SBO 1.38
+- Fixed monster_osprey rotor sound playing until the map ended after a killtarget removed an Osprey in flight. This was a bug in SBO 1.38
+- Fixed the server crashing when a trigger showed a player a message longer than 189 characters. The message is now cut to fit. This was a bug in SBO 1.38
+
+### For mappers
+
+- Walls, doors, trains, platforms and buttons have a new Material key which allows you to change the material type for this surface. Default is whatever the texture has set in the material files
+- Added game_round_won round end hook for Battle Royale, with the winner as the activator
+
 ## [2.3.0]
 
 ### New

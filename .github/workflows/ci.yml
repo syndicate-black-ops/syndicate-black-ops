@@ -54,7 +54,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          submodules: true
       - uses: ./.github/actions/lfs-pull
+      # tests/updater builds its update-window check 32-bit against the HL SDK's strtools (the submodule above)
+      - name: 32-bit compiler
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq g++-multilib
       - name: Offline tests (ASan/UBSan)
         run: |
           rc=0; mkdir -p "$RUNNER_TEMP/tests"

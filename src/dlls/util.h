@@ -546,6 +546,8 @@ int SENTENCEG_Lookup(const char *sample, char *sentencenum);
 void TEXTURETYPE_Init();
 int TEXTURETYPE_PrecacheLevel();	// SBO 2.0: the sounds of the materials this map uses
 void TEXTURETYPE_PrecacheMaterial( char letter );	// SBO 2.0: one material's hit sounds, usable on this map
+BOOL BrushMaterial_KeyValue( class CBaseEntity *pEntity, const char *szKeyName, const char *value );	// SBO 2.x: brush "material"
+void BrushMaterial_Spawn( edict_t *pent );	// SBO 2.x: its sounds, after the spawn
 void TEXTURETYPE_SetMapFile( const char *path );	// SBO 2.0: worldspawn "materials_file"
 const char *TEXTURETYPE_MapFile();	// SBO 2.0: the map's materials file in use, "" if none
 void TEXTURETYPE_SetGrassKey( const char *key, const char *value );	// SBO 2.0: worldspawn grass keys

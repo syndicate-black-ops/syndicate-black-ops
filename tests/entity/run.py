@@ -151,6 +151,8 @@ def main():
     repeat = a.repeat or (2 if a.ci else 1)
     if a.jobs < 1:
         sys.exit('-j must be 1 or more')
+    # absolute: each server runs in its own folder and preloads the shim by this path
+    a.out = os.path.abspath(a.out)
     os.makedirs(a.out, exist_ok=True)
     # one timescale shim for every server (built in docker before the servers start)
     ts_lib = server.timescale_lib(a.out) if a.timescale != 1 else None

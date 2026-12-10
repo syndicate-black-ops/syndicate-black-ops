@@ -765,21 +765,16 @@ def riders_tracktrain_curve(t):
 def tank_rider_curve(t):
     # the boat in co_movewith_test: west, then a right turn north. The car is built facing west (-x), as every
     # func_tracktrain is; the gun 60 ahead of its centre, a 20 cube base and a 28 long barrel, built facing east and
-    # turned to the bow (yaw 180) with 120 degrees of yaw range each way; the player stands 16 behind the centre
-    t.point('path_track', at=(180, -180, 32), targetname='p1', target='p2')
-    t.point('path_track', at=(-180, -180, 32), targetname='p2', target='p3')
-    t.point('path_track', at=(-180, 200, 32), targetname='p3')
-    t.brush('func_tracktrain', size=(192, 96, 16), at=(180, -180, 24), origin=True, targetname='car', target='p1',
-            speed='120', height='0', wheels='96', bank='0', spawnflags='2', dmg='0')
-    t.brush('func_tank', size=(20, 20, 20), at=(120, -194, 48), origin=(120, -194, 58),
-            parts=(((28, 6, 6), (144, -194, 55)),), targetname='tk', angles='0 180 0', movewith='car',
-            spawnflags='32', yawrate='120', yawrange='120', pitchrate='80', pitchrange='30', barrel='28',
-            firerate='1', yawtolerance='15', pitchtolerance='5', persistence='1', bullet='1', bullet_damage='1')
+    # turned to the bow (yaw 180) with 120 degrees of yaw range each way; the player stands 16 behind the centre.
+    # Frames of 1/7 s (sys_ticrate 7, a loaded server's long frames): the car carries him 17 units towards the gun
+    # before the gun makes its own move in the same frame (it is moved after the car)
+    gun_boat(t, (180, -180, 32), ((-180, -180, 32), (-180, 200, 32)))
     t.teleport('player1', (164, -180, 40), yaw=180)
     t.wait(1.0)
     t.snap('a', 'player1', 'origin')
     t.snap('a', 'car', 'origin')
     t.fire('tk', activator='player1')   # CFuncTank::Use with a player: StartControl
+    t.console('sys_ticrate 7')
     t.fire('car', use='on')
     labels = []
     for i in range(12):                 # behind the gun's left (the car still goes west), then ahead and behind again
@@ -788,11 +783,58 @@ def tank_rider_curve(t):
         labels.append('c%d' % i)
         t.snap(labels[-1], 'player1', 'origin')
         t.snap(labels[-1], 'car', 'origin', 'angles')
+    t.console('sys_ticrate 1000')
     t.expect.distance('a', 'player1', 'car', 15, 17)
     for lab in labels:                  # he stays on his spot behind the gun
         t.expect.distance(lab, 'player1', 'car', 14, 18)
     t.expect.value(labels[-1], 'car', 'angles.y', 280, op='<')   # the car went round the curve (360 -> 270)
 
+
+def gun_boat(t, start, path):
+    """The boat of co_movewith_test: a func_tracktrain 'car' from `start` along the path_tracks at `path`, with a
+    func_tank 'tk' 60 ahead of its centre (a 20 cube base, a 28 long barrel) that moves with it."""
+    names = ['p%d' % (k + 1) for k in range(len(path) + 1)]
+    points = (start,) + tuple(path)
+    for k, at in enumerate(points):
+        t.point('path_track', at=at, targetname=names[k], **({'target': names[k + 1]} if k + 1 < len(points) else {}))
+    t.brush('func_tracktrain', size=(192, 96, 16), at=(180, -180, 24), origin=True, targetname='car', target='p1',
+            speed='120', height='0', wheels='96', bank='0', spawnflags='2', dmg='0')
+    t.brush('func_tank', size=(20, 20, 20), at=(120, -194, 48), origin=(120, -194, 58),
+            parts=(((28, 6, 6), (144, -194, 55)),), targetname='tk', angles='0 180 0', movewith='car',
+            spawnflags='32', yawrate='120', yawrange='120', pitchrate='80', pitchrange='30', barrel='28',
+            firerate='1', yawtolerance='15', pitchtolerance='5', persistence='1', bullet='1', bullet_damage='1')
+
+
+@S.test('a player at the controls of a func_tank riding a func_tracktrain on a straight track, the gun turning round to '
+        'his left, in server frames of 0.2 s: the gun stays on its mount and he stays on his spot (the gun, moved after '
+        'the car in each frame, neither stops him short nor turns him about its origin)', players=1, size=(512, 512, 256), doc=DOC,
+        covers=('func_tank', 'func_tracktrain'))
+def tank_rider_straight(t):
+    gun_boat(t, (180, -180, 32), ((-180, -180, 32),))
+    t.teleport('player1', (164, -180, 40), yaw=180)
+    t.wait(1.0)
+    t.snap('a', 'player1', 'origin')
+    t.snap('a', 'car', 'origin')
+    t.snap('a', 'tk', 'angles')
+    t.fire('tk', activator='player1')
+    t.console('sys_ticrate 4')          # frames of about 0.2 s: 24 units of the car's move each, longer than the gun's
+                                        # 0.05 s between thinks (the engine moves it only up to its think time)
+    t.fire('car', use='on')
+    labels = []
+    for i in range(8):                  # ahead, then behind the gun's left: it turns round to its left (the car stops
+        t.look('player1', 0, 0 if i == 0 else 60)                # at the end of the track after 3 s)
+        t.wait(0.5)
+        labels.append('s%d' % i)
+        t.snap(labels[-1], 'player1', 'origin')
+        t.snap(labels[-1], 'car', 'origin')
+        t.snap(labels[-1], 'tk', 'origin', 'angles')
+    t.console('sys_ticrate 1000')
+    t.expect.distance('a', 'player1', 'car', 15.9, 16.1)
+    for lab in labels:                  # still 16 from the car's centre, as when he took the gun; the gun on its mount
+        t.expect.distance(lab, 'player1', 'car', 15.5, 16.5)
+        t.expect.distance(lab, 'tk', 'car', 60.6, 62.6)
+    t.expect.moved('a', 's5', 'car', min_dist=300)          # the car went on to the end of the track
+    t.expect.moved('s0', 's7', 'tk', min_dist=60, field='angles')     # the gun turned to his look
 
 
 @S.test('a func_tank with Move with let go of while it turns stops turning (the engine moves a pusher only up to its '

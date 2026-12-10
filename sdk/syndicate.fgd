@@ -150,6 +150,34 @@
 	movewith(target_destination) : "Move with (parent)" : "" : "The name of an entity this one moves and turns with, keeping the place and angles it has next to that parent in the editor. Any entity can be a parent, including another child. With name.N (N is 1 to 4), a sprite or non-solid model sits on attachment N of the parent's model. A solid brush on a turning parent needs an origin brush, or it turns around the map's origin."
 	parentflags(integer) : "Axis locks (sum)" : 0 : "With Move with, keeps this entity's own position or angle on the axes you add up instead of following the parent: 2 X, 4 Y, 8 Z, 16 pitch, 32 yaw and 64 roll. 112 keeps its angles while the parent turns, so it follows only the parent's position. Setting it to 0 turns the locks off."
 ]
+
+@BaseClass = BrushMaterial
+[
+	material(choices) : "Material" : "" : "The footsteps and bullet hits on this entity, whatever its textures, for example Metal on an invisible collision brush. If left empty, its textures decide." =
+	[
+		"" : "Textures (default)"
+		"C" : "Concrete"
+		"M" : "Metal"
+		"D" : "Dirt"
+		"V" : "Vent"
+		"G" : "Grate"
+		"T" : "Tile"
+		"S" : "Slosh"
+		"W" : "Wood"
+		"P" : "Computer"
+		"Y" : "Glass"
+		"A" : "Grass"
+		"E" : "Carpet"
+		"R" : "Gravel"
+		"N" : "Snow"
+		"L" : "Light Snow"
+		"Z" : "Mud"
+		"I" : "Tin"
+		"X" : "Paper"
+		"K" : "Custom"
+	]
+]
+
 @BaseClass base(Target) = Targetx
 [
 	delay(string) : "Delay before trigger" : "0"
@@ -1175,8 +1203,8 @@
 	barrel(string) : "Barrel Length" : "0"
 	barrely(string) : "Barrel Horizontal" : "0"
 	barrelz(string) : "Barrel Vertical" : "0"
-	spritesmoke(string) : "Smoke Sprite" : "" : "A sprite made at the barrel at each shot. Can't be changed while the map runs."
-	spriteflash(string) : "Flash Sprite" : "" : "A sprite made at the barrel at each shot. Can't be changed while the map runs."
+	spritesmoke(sprite) : "Smoke Sprite" : "" : "A sprite made at the barrel at each shot. Can't be changed while the map runs."
+	spriteflash(sprite) : "Flash Sprite" : "" : "A sprite made at the barrel at each shot. Can't be changed while the map runs."
 	spritescale(string) : "Sprite scale" : "1" : "Size of the smoke and flash sprites. If left empty or set to 0, they are their normal size."
 	rotatesound(sound) : "Rotate Sound" : ""
 	firerate(string) : "Rate of Fire" : "1"
@@ -1263,7 +1291,7 @@
 	customstopsnd(sound) : "Custom stop sound" : "" : "A sound file instead of the Stop Sound."
 ]
 
-@BaseClass base(Targetname, RenderFields, Global, PlatSounds, ZHLT) = Trackchange
+@BaseClass base(Targetname, RenderFields, Global, PlatSounds, ZHLT, BrushMaterial) = Trackchange
 [
 	height(integer) : "Travel altitude" : 0 : "How far it moves down. With 0, it moves its own height minus 8. With Rotate Only, it doesn't move."
 	spawnflags(flags) =
@@ -1341,7 +1369,7 @@
 
 @PointClass size(-16 -16 0, 16 16 72) studio("models/gman.mdl") = change_touch : "Mission Complete: a player who touches it wins the mission"
 [
-	model(string) : "Model" : "models/gman.mdl" : "The model shown in the game. If left empty, or set to an editor model or a file that's missing, the entity is removed."
+	model(studio) : "Model" : "models/gman.mdl" : "The model shown in the game. If left empty, or set to an editor model or a file that's missing, the entity is removed."
 ]
 
 @PointClass base(Targetname) iconsprite("sprites/editor/game_end.spr") = game_end : "Mission Complete: players win the mission when this is triggered. Co-op maps only."
@@ -2996,7 +3024,7 @@
 // Brush entities
 //
 
-@SolidClass base(Targetname, Target, Master, RenderFields, ZHLT) = button_target : "Target Button"
+@SolidClass base(Targetname, Target, Master, RenderFields, ZHLT, BrushMaterial) = button_target : "Target Button"
 [
 	spawnflags(flags) =
 	[
@@ -3047,7 +3075,7 @@
 	]
 ]
 
-@SolidClass base(Global, Targetname, Targetx, RenderFields, Angles, ZHLT, LockedSounds, CustomObjectHint, MoveWith) = func_button : "Button"
+@SolidClass base(Global, Targetname, Targetx, RenderFields, Angles, ZHLT, LockedSounds, CustomObjectHint, MoveWith, BrushMaterial) = func_button : "Button"
 [
 	speed(integer) : "Speed" : 5 : "How fast it moves, in units per second. If left empty or set to 0, it moves at 40 units per second."
 	health(integer) : "Health (shootable if > 0)"
@@ -3100,7 +3128,7 @@
 	]
 ]
 
-@SolidClass base(Global,RenderFields, Targetname, Angles, ZHLT) = func_conveyor : "Conveyor Belt"
+@SolidClass base(Global,RenderFields, Targetname, Angles, ZHLT, BrushMaterial) = func_conveyor : "Conveyor Belt"
 [
 	spawnflags(flags) =
 	[
@@ -3116,9 +3144,9 @@
 	]
 ]
 
-@SolidClass base(Door, DoorBlockers, DoorSounds, DoorLip, DoorHealth) = func_door : "Basic door" []
+@SolidClass base(Door, DoorBlockers, DoorSounds, DoorLip, DoorHealth, BrushMaterial) = func_door : "Basic door" []
 
-@SolidClass base(Door, DoorBlockers, DoorSounds, DoorHealth) = func_door_rotating : "Rotating door"
+@SolidClass base(Door, DoorBlockers, DoorSounds, DoorHealth, BrushMaterial) = func_door_rotating : "Rotating door"
 [
 	spawnflags(flags) =
 	[
@@ -3135,7 +3163,7 @@
 	modifier(integer) : "Percentage of standard (0 - 100)" : 15 : "The friction on it, in percent of normal friction: 100 is normal and lower numbers are more slippery. If left empty, there is no friction at all."
 ]
 
-@SolidClass base(Targetname, RenderFields, Global, ZHLT) = func_guntarget : "Moving target"
+@SolidClass base(Targetname, RenderFields, Global, ZHLT, BrushMaterial) = func_guntarget : "Moving target"
 [
 	speed(integer) : "Speed (units per second)" : 100 : "How fast it moves, in units per second. If set to 0, it moves at 100."
 	target(target_destination) : "First stop target"
@@ -3189,7 +3217,7 @@
 	m_iszYController(target_destination) : "Y Controller"
 ]
 
-@SolidClass base(Global, Targetname, RenderFields, Angles, ZHLT) = func_pendulum : "Swings back and forth"
+@SolidClass base(Global, Targetname, RenderFields, Angles, ZHLT, BrushMaterial) = func_pendulum : "Swings back and forth"
 [
 	speed(integer) : "Speed" : 100 : "How fast it swings, in degrees per second. If left empty or set to 0, it swings at 100 degrees per second."
 	distance(integer) : "Distance (deg)" : 90 : "Degrees it swings. If left empty or set to 0, it never swings."
@@ -3206,7 +3234,7 @@
 	]
 ]
 
-@SolidClass base(Targetname, Global, RenderFields, PlatSounds, ZHLT, MoveWith) = func_plat : "Elevator"
+@SolidClass base(Targetname, Global, RenderFields, PlatSounds, ZHLT, MoveWith, BrushMaterial) = func_plat : "Elevator"
 [
 	spawnflags(flags) =
 	[
@@ -3244,7 +3272,7 @@
 	]
 ]
 
-@SolidClass base(Targetname, Global, RenderFields, PlatSounds, Angles, ZHLT) = func_platrot : "Moving Rotating platform"
+@SolidClass base(Targetname, Global, RenderFields, PlatSounds, Angles, ZHLT, BrushMaterial) = func_platrot : "Moving Rotating platform"
 [
 	spawnflags(flags) =
 	[
@@ -3303,7 +3331,7 @@
 
 @SolidClass base(Global, RenderFields, ZHLT, CustomObjectHint, Recharger, MoveWith) = func_recharge : "Suit Charger" []
 
-@SolidClass base(Targetname, Global, RenderFields, Angles, ZHLT, LockedSounds, CustomObjectHint, MoveWith) = func_rot_button : "Rotating Button"
+@SolidClass base(Targetname, Global, RenderFields, Angles, ZHLT, LockedSounds, CustomObjectHint, MoveWith, BrushMaterial) = func_rot_button : "Rotating Button"
 [
 	target(target_destination) : "Targeted object"
 	master(string) : "Master"
@@ -3354,7 +3382,7 @@
 	]
 ]
 
-@SolidClass base(Targetname, Global, RenderFields, Angles, ZHLT) = func_rotating : "Rotating Object"
+@SolidClass base(Targetname, Global, RenderFields, Angles, ZHLT, BrushMaterial) = func_rotating : "Rotating Object"
 [
 	speed(integer) : "Rotation Speed" : 0
 	volume(integer) : "Volume (0 = silent, 10 = loudest)" : 10
@@ -3455,7 +3483,7 @@
 
 @SolidClass base(Trackchange) = func_trackchange : "Train track changing platform" []
 
-@SolidClass base(Targetname, Global, RenderFields, ZHLT) = func_tracktrain : "Track Train"
+@SolidClass base(Targetname, Global, RenderFields, ZHLT, BrushMaterial) = func_tracktrain : "Track Train"
 [
 	spawnflags(flags) =
 	[
@@ -3495,7 +3523,7 @@
 	customstopsnd(sound) : "Custom brake sound" : "" : "The sound it plays when it brakes. If left empty, it plays plats/ttrain_brake1.wav."
 ]
 
-@SolidClass base(Targetname, Global, PlatSounds, RenderFields, ZHLT) = func_train : "Moving platform"
+@SolidClass base(Targetname, Global, PlatSounds, RenderFields, ZHLT, BrushMaterial) = func_train : "Moving platform"
 [
 	fireonstart(target_destination) : "Fire On Start" : "" : "Fired each time it sets off toward the next path_corner (at every corner)."
 	fireonstop(target_destination) : "Fire On Stop" : "" : "Fired each time it stops, at a corner with a wait, at the end of the path or when it is turned off."
@@ -3523,7 +3551,7 @@
 	target(target_destination) : "Train Name"
 ]
 
-@SolidClass base(Targetname, Angles, RenderFields, ZHLT) = func_vehicle : "Drivable Vehicles"
+@SolidClass base(Targetname, Angles, RenderFields, ZHLT, BrushMaterial) = func_vehicle : "Drivable Vehicles"
 [
 	spawnflags(flags) =
 	[
@@ -3571,7 +3599,7 @@
 	]
 ]
 
-@SolidClass base(Targetname, Angles, RenderFields, Effects, Global, ZHLT, MoveWith) = func_wall : "Wall"
+@SolidClass base(Targetname, Angles, RenderFields, Effects, Global, ZHLT, MoveWith, BrushMaterial) = func_wall : "Wall"
 [
 	spawnflags(flags) =
 	[
@@ -3610,7 +3638,7 @@
 	]
 ]
 
-@SolidClass base(MomentaryDoor, ZHLT) = momentary_door : "Momentary/Continuous door"
+@SolidClass base(MomentaryDoor, ZHLT, BrushMaterial) = momentary_door : "Momentary/Continuous door"
 [
 	spawnflags(flags) =
 	[
@@ -3618,7 +3646,7 @@
 	]
 ]
 
-@SolidClass base(Targetname, Target, Angles, RenderFields, ZHLT, CustomObjectHint, MoveWith) = momentary_rot_button : "Direct wheel control"
+@SolidClass base(Targetname, Target, Angles, RenderFields, ZHLT, CustomObjectHint, MoveWith, BrushMaterial) = momentary_rot_button : "Direct wheel control"
 [
 	target(target_destination) : "Target" : : "The entities it moves. Without a target, it doesn't turn. Wheels with the same target turn together."
 	speed(integer) : "Speed" : 50 : "How fast it turns, in degrees per second. If left empty or set to 0, it turns at 100 degrees per second."

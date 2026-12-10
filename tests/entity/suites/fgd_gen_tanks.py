@@ -53,6 +53,10 @@ def player_at(t, at, yaw=180):
 
 def done(t):
     t.teleport('player1', (-200, -200, 0))
+    # no tank takes him as a target any more, and a rocket still in flight goes off before his health is back at
+    # 100: its blast would kill him, and he would be in the lobby (respawned) when the next test begins
+    t.flags('player1', '+FL_NOTARGET')
+    t.wait_for_none('@rpg_rocket', 5)
     t.flags('player1', '-FL_GODMODE')
     t.flags('player1', '-FL_NOTARGET')
     t.kv('player1', 'health', '100')

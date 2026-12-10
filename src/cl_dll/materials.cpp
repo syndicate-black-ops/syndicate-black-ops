@@ -240,8 +240,29 @@ static void Materials_Sparks( const Vector &origin )
 }
 
 // the texture a trace hit, stripped, and its letter
+// SBO 2.x (pm_materials.h): a brush entity with a "material" key (its body, MAT_BRUSH_BODY); for footsteps
+// (pm_shared.c) and bullet impacts
+char MAT_EntityMaterial( int entindex )
+{
+	if ( entindex <= gEngfuncs.GetMaxClients() )
+		return 0;
+
+	cl_entity_t *ent = gEngfuncs.GetEntityByIndex( entindex );
+	if ( !ent || !ent->model || ent->model->type != mod_brush )
+		return 0;
+	return MAT_BrushBodyLetter( ent->curstate.body );
+}
+
 char Materials_TraceTexture( pmtrace_t *pTrace, char *stripped )
 {
+	// SBO 2.x: a brush entity's "material" key, whatever its textures
+	const char letter = MAT_EntityMaterial( gEngfuncs.pEventAPI->EV_IndexFromTrace( pTrace ) );
+	if ( letter )
+	{
+		stripped[0] = 0;
+		return letter;
+	}
+
 	Vector start = Vector( pTrace->endpos ) + Vector( pTrace->plane.normal ) * 4.0f;
 	Vector end = Vector( pTrace->endpos ) - Vector( pTrace->plane.normal ) * 4.0f;
 	const char *name = gEngfuncs.pEventAPI->EV_TraceTexture( pTrace->ent, start, end );

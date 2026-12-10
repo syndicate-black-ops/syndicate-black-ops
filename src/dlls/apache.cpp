@@ -45,6 +45,8 @@ class CApache : public CBaseMonster
 	int  BloodColor( void ) { return DONT_BLEED; }
 	void Killed( entvars_t *pevAttacker, int iGib );
 	void GibMonster( void );
+	void UpdateOnRemove( void );
+	void StopFlightSounds( void );
 
 	void SetObjectCollisionBox( void )
 	{
@@ -248,9 +250,7 @@ void CApache::StopUse( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE u
 		return;
 	pev->velocity = g_vecZero;
 	pev->avelocity = g_vecZero;
-	m_iSoundState = 0;
-	STOP_SOUND( ENT(pev), CHAN_STATIC, "apache/ap_rotor2.wav" );
-	STOP_SOUND( ENT(pev), CHAN_STATIC, "apache/ap_whine1.wav" );	// SBO's apache also plays the whine (HL)
+	StopFlightSounds();
 	SetThink( &CApache::NullThink );
 	SetTouch( NULL );
 	pev->nextthink = gpGlobals->time + 0.1;
@@ -266,7 +266,7 @@ void CApache :: Killed( entvars_t *pevAttacker, int iGib )
 	pev->movetype = MOVETYPE_TOSS;
 	pev->gravity = 0.3;
 
-	STOP_SOUND( ENT(pev), CHAN_STATIC, "apache/ap_rotor2.wav" );
+	StopFlightSounds();	// the rotor and the engine whine: both loop until stopped
 	SetUse( NULL );	// SBO 2.0 (Featureful): no stop / start while it falls
 
 	UTIL_SetSize( pev, Vector( -32, -32, -64), Vector( 32, 32, 0) );
@@ -285,6 +285,23 @@ void CApache :: Killed( entvars_t *pevAttacker, int iGib )
 	{
 		m_flNextRocket = gpGlobals->time + 15.0;
 	}
+}
+
+// The rotor and the engine whine (Flight) loop until they are stopped: a client keeps playing them after the apache
+// is gone. Flight starts them again while m_iSoundState is 0.
+void CApache :: StopFlightSounds( void )
+{
+	m_iSoundState = 0;
+	STOP_SOUND( ENT(pev), CHAN_STATIC, "apache/ap_rotor2.wav" );
+	STOP_SOUND( ENT(pev), CHAN_STATIC, "apache/ap_whine1.wav" );
+}
+
+// Removed while it still flies (killtarget, UTIL_Remove): its looping sounds stop with it
+void CApache :: UpdateOnRemove( void )
+{
+	if ( m_iSoundState != 0 )
+		StopFlightSounds();
+	CBaseMonster::UpdateOnRemove();
 }
 
 void CApache :: DyingThink( void )

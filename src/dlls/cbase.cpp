@@ -106,9 +106,12 @@ static DLL_FUNCTIONS gFunctionTable =
 static void OnFreeEntPrivateData( edict_t *pEdict );
 
 // SBO 2.0 (Featureful ShouldCollide, cbase.cpp): the entity being hit decides first (CBaseEntity::ShouldCollide: a
-// door's "ignore_corpses" / "handle_tiny_creatures"), then the semiclip
+// door's "ignore_corpses" / "handle_tiny_creatures"), then the semiclip. Before them, movewith: a moving child that
+// has not made this frame's move yet is not solid for the riders of its chain (MoveWith_ShouldCollide, movewith.cpp)
 static int DispatchShouldCollide( edict_t *pentTouched, edict_t *pentOther )
 {
+	if ( !MoveWith_ShouldCollide( pentTouched, pentOther ) )
+		return 0;
 	if ( pentTouched && pentOther && pentTouched->pvPrivateData && pentOther->pvPrivateData )
 	{
 		CBaseEntity *pTouched = (CBaseEntity *)GET_PRIVATE( pentTouched );
@@ -226,6 +229,7 @@ int DispatchSpawn( edict_t *pent )
 		if ( pEntity )
 		{
 			MoveWith_PostSpawn( pent );
+			BrushMaterial_Spawn( pent );	// SBO 2.x: a brush entity's "material" sounds
 
 			if ( g_pGameRules && !g_pGameRules->IsAllowedToSpawn( pEntity ) )
 				return -1;	// return that this entity should be deleted
@@ -346,6 +350,10 @@ void DispatchKeyValue( edict_t *pentKeyvalue, KeyValueData *pkvd )
 	}
 
 	pEntity->KeyValue( pkvd );
+
+	// SBO 2.x: "material" on a brush entity whose class has no key of that name (sound.cpp, docs/MATERIALS.md)
+	if ( !pkvd->fHandled && BrushMaterial_KeyValue( pEntity, pkvd->szKeyName, pkvd->szValue ) )
+		pkvd->fHandled = TRUE;
 }
 
 // SBO 2.0: the FGD defaults of SBO 2.x entities whose code reads a key left out as something else (mostly 0). A map

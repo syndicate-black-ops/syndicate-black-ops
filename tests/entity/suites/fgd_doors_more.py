@@ -291,11 +291,19 @@ def rot_instant_gib(t):
 @S.test('func_door_rotating blocker_recheck 1: a monster its damage kills does not turn it back; 0 and 2 go back',
         players=1, doc=DOC, covers=tuple('%s.blocker_recheck=%d' % (R, v) for v in (0, 1, 2)))
 def rot_blocker_recheck(t):
+    t.flags('player1', '+FL_NOTARGET')
+    # A Cyborg placed in the map hunts the player from the moment he joins (it sees 12000 units around, through
+    # walls) and walks off its spot long before this test runs. The map holds one Prisoner copy for the precache,
+    # removed at once; the three blockers are made here, with the player notarget: a named monster stands still
+    # for its first 5 s, so each stands in its door's swing when the doors turn.
+    t.point('monster_cyborg', targetname='pre', at=(200, -200, 0), angles='0 90 0', spawnflags='16')
+    t.point('trigger_relay', targetname='rm_pre', killtarget='pre')
+    t.fire('rm_pre')
     for v, x in (('0', -160), ('1', 0), ('2', 160)):
         rdoor(t, 'r' + v, x, wait='5', dmg='500', blocker_recheck=v)
         pin(t, x)
-        t.point('monster_cyborg', targetname='m' + v, at=(x - 30, 40, 0), angles='0 180 0')
-    t.flags('player1', '+FL_NOTARGET')
+        p = t._abs((x - 30, 40, 0))
+        t.console('test_create monster_cyborg %g %g %g 180 targetname %s' % (p[0], p[1], p[2], t.name('m' + v)))
     t.teleport('player1', (0, -150, 0), yaw=90)
     t.wait(0.5)
     for v in '012':

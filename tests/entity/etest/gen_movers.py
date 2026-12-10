@@ -69,13 +69,19 @@ def _fireon_momentary_door(t, kv):
     t.mark('open')
     t.fire('m', activator='player1', use='set', value=1)
     t.wait(0.6)
+    t.snap('opened', 'm', 'origin')
     t.mark('close')
     t.fire('m', activator='player1', use='set', value=0)
     t.wait(0.6)
-    # a Set use moves it in 0.1 s (speed = distance * 10)
+    t.snap('closed', 'm', 'origin')
+    # a Set use moves it 56 units in 0.1 s of its own clock (ltime, speed = distance * 10). The arrival events carry
+    # the server time of the frame the door's think ran in, which under uneven frames trails the door's clock (a
+    # 0.1 s move shows as little as 0.03 s). The arrival windows therefore start at 0; the snapshots show it moved.
+    t.expect.value('opened', 'm', 'origin', [56, 0, 0])
+    t.expect.value('closed', 'm', 'origin', [0, 0, 0])
     return {'fireonstart': ('open', (0, 0.05), 1), 'fireonopening': ('open', (0, 0.05), 1),
-            'fireonstop': ('open', (0.05, 0.4), 1), 'fireonopened': ('open', (0.05, 0.4), 1),
-            'fireonclosing': ('close', (0, 0.05), 1), 'fireonclosed': ('close', (0.05, 0.4), 1)}
+            'fireonstop': ('open', (0, 0.4), 1), 'fireonopened': ('open', (0, 0.4), 1),
+            'fireonclosing': ('close', (0, 0.05), 1), 'fireonclosed': ('close', (0, 0.4), 1)}
 
 
 def _fireon_func_train(t, kv):

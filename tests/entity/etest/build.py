@@ -83,6 +83,12 @@ def write_steps(suite, trace_name, seed=1):
     lines += ['wait 0.5', 'test_mark suite:ready']
     for t in suite.tests:
         lines.append('test_mark %s:begin' % t.id)
+        # the test's leading flag steps (e.g. +FL_NOTARGET) take effect before its players enter the room, so a
+        # monster there never sees them in the frames before the test's own first step
+        lead = 0
+        while lead < len(t.steps) and t.steps[lead].startswith('test_flags '):
+            lead += 1
+        lines += t.steps[:lead]
         for k in range(1, t.players + 1):
             # side by side in the room's south part, facing north
             x0, y0, z0, x1, y1, z1 = t.room
@@ -90,7 +96,7 @@ def write_steps(suite, trace_name, seed=1):
             lines.append('test_teleport player%d %g %g %g 90' % (k, p[0], p[1], p[2]))
         if t.players:
             lines.append('wait_frames 3')
-        lines += t.steps
+        lines += t.steps[lead:]
         # two more frames: thinks due in the last waited frame run after its steps (StartFrame comes first)
         lines += ['wait_frames 2', 'test_mark %s:end' % t.id]
         for k in range(1, t.players + 1):
