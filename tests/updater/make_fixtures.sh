@@ -5,7 +5,7 @@
 #   test-slhdsa.pub.hex          the public key of the signing key, 128 hex digits
 #   test-slhdsa-other.pub.hex    the public key of a second key (the "wrong key")
 #   test-manifest.json           release_fixture.h's manifest.json (the bytes the flow tests serve)
-#   test-manifest.json.slhdsa    its signature, by OpenSSL 3.5 through scripts/updater_release.py sign --slhdsa
+#   test-manifest.json.slhdsa    its signature, by OpenSSL 3.5 through scripts/updater_release.py sign
 # OpenSSL 3.5 runs in an ubuntu:26.04 container (the GitHub runner's OpenSSL), without network.
 # IMAGE: an ubuntu:26.04 image with openssl and python3 (default: built from ubuntu:26.04 as sbo-runner-openssl35:26.04).
 set -euo pipefail
@@ -30,10 +30,10 @@ docker run --rm --network none --memory=1g --cpus=1 -u "$(id -u):$(id -g)" -v "$
     openssl version
     openssl genpkey -algorithm SLH-DSA-SHA2-256s -out /t/key.pem
     openssl genpkey -algorithm SLH-DSA-SHA2-256s -out /t/other.pem
-    python3 /src/scripts/updater_release.py pubkey --slhdsa --key /t/key.pem > test-slhdsa.pub.hex
-    python3 /src/scripts/updater_release.py pubkey --slhdsa --key /t/other.pem > test-slhdsa-other.pub.hex
-    python3 /src/scripts/updater_release.py sign test-manifest.json --slhdsa --key /t/key.pem
-    python3 /src/scripts/updater_release.py verify test-manifest.json test-manifest.json.slhdsa --slhdsa \
+    python3 /src/scripts/updater_release.py pubkey --key /t/key.pem > test-slhdsa.pub.hex
+    python3 /src/scripts/updater_release.py pubkey --key /t/other.pem > test-slhdsa-other.pub.hex
+    python3 /src/scripts/updater_release.py sign test-manifest.json --key /t/key.pem
+    python3 /src/scripts/updater_release.py verify test-manifest.json test-manifest.json.slhdsa \
       --pubkey "$(cat test-slhdsa.pub.hex)"'
 chmod 644 "$D"/test-*
 ls -l "$D"

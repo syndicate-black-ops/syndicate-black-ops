@@ -495,4 +495,21 @@ int List::FullLines( Line *out, int maxLines, int &more ) const
 	}
 	return n;
 }
+
+bool List::FullShowsMore( void ) const
+{
+	Line compact[ COMPACT_LINES ], full[ OBJECTIVE_MAX ];
+	int more = 0;
+	const int nCompact = CompactLines( compact, COMPACT_LINES, more );
+	if ( more > 0 )
+		return true;
+	const int nFull = FullLines( full, OBJECTIVE_MAX, more );
+	for ( int i = 0; i < nFull; i++ )
+	{
+		// a completed one is gone from the compact panel, or about to be
+		if ( m_Entries[ full[ i ].slot ].state == OBJECTIVE_COMPLETED )
+			return true;
+	}
+	return nFull > nCompact;
+}
 } // namespace objective

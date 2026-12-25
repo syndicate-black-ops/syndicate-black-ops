@@ -101,3 +101,24 @@ BOOL Logic_IsPlayerInPlay( CBaseEntity *pEntity )
 	// SboScoreboard_InPlay: alive and in play now (SBO's dead and waiting players are observers with full health)
 	return IsRoundCandidate( pPlayer ) && !pPlayer->m_bGameMaster && SboScoreboard_InPlay( pPlayer );
 }
+
+BOOL Logic_IsPlayerInGame( CBaseEntity *pEntity )
+{
+	if ( !pEntity || !pEntity->IsPlayer() )
+		return FALSE;
+
+	CBasePlayer *pPlayer = (CBasePlayer *)pEntity;
+
+	// m_bNotInGame: disconnected, or a Game Master
+	if ( !pPlayer->m_fGameHUDInitialized || pPlayer->has_disconnected || pPlayer->m_bNotInGame || pPlayer->m_bGameMaster
+		|| ( pPlayer->pev->flags & FL_PROXY ) )
+		return FALSE;
+
+	if ( pPlayer->m_bSpectating || SboScoreboard_InPlay( pPlayer ) )
+		return TRUE;
+
+	// Dead, waiting for the next round, or still in the join menus: the server sees the same observer in all three.
+	// The menus end with the complete loadout (BR: the go menu's key), which a player keeps until he disconnects. A
+	// mode without them has nobody waiting there.
+	return pPlayer->m_bLoadoutReady == 1 || !SboScoreboard_Active();
+}

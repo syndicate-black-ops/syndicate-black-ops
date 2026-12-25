@@ -96,11 +96,10 @@ def corpse_case(cls):
         t.point(cls, targetname='mon', at=(0, 0, 0), angles='0 270 0', spawnflags=str(PRISONER | NONSOLID),
                 **EXTRA.get(cls, {}))
         t.wait(0.5)
-        for _ in range(3):         # the werewolf hunter may heal from a hit; dead monsters take no more damage
-            t.kv('mon', 'health', '5')
-            t.damage('mon', 15)
-            t.wait(0.3)
-        t.wait(5.0)
+        # the werewolves heal at random from a hit at 200 health or less: more than that, and one hit that kills
+        t.kv('mon', 'health', '205')
+        t.damage('mon', 215)
+        t.wait(6.0)
         t.snap('s', 'mon', 'solid', 'deadflag')
         t.expect.value('s', 'mon', 'deadflag', 2)
         t.expect.value('s', 'mon', 'solid', 0)

@@ -30,6 +30,7 @@
 #include "weapons.h"
 #include "scripted.h"
 #include "squadmonster.h"
+#include "movewith.h"	// SBO 2.3: what hangs on another entity can leave a way with it
 #include "decals.h"
 #include "soundent.h"
 #include "gamerules.h"
@@ -45,6 +46,60 @@ extern DLL_GLOBAL	BOOL	g_fDrawLines;
 extern DLL_GLOBAL	short	g_sModelIndexLaser;// holds the index for the laser beam
 
 extern CGraph WorldGraph;// the world node graph
+
+//=========================================================
+// SBO 2.3: ways around that a monster did not find
+//
+// A monster that can't get to its enemy tries again with every new schedule, some of them ten times a second, and a try
+// that fails takes longest: FTriangulate walks all of its 16 ways around, step by step (4 to 6 ms on a big map). The
+// same search again fails again: from the same place to the same place, with the straight way blocked at the same place
+// (the ways around are tried from there), and nothing in any of the ways that can have moved. It is left out for a
+// while, or until the map has changed. The straight way is tried every time.
+//=========================================================
+#define FAILED_ROUTE_TIME		3.0f	// as Source's CAI_BaseNPC::RememberUnreachable
+#define FAILED_ROUTE_DIST		16		// the monster or its enemy is somewhere else now: a step
+
+static int s_iMonsterWays = 0;
+static BOOL s_fWayBusy = FALSE;	// something that can move away was in the straight way or in one around it
+
+// Whatever is no brush (monsters, players, crates, models, thrown things) can leave the way at any moment, and so can a
+// brush that is moving, hangs on another entity or starts without a word. The other brushes tell when they have made way
+// (MonsterWays_Changed).
+static BOOL CanMoveAway( entvars_t *pevOther )
+{
+	if ( pevOther->solid != SOLID_BSP )
+		return TRUE;
+
+	return ( pevOther->flags & FL_MONSTER )		// func_guntarget
+		|| pevOther->velocity != g_vecZero || pevOther->avelocity != g_vecZero
+		|| MoveWith_IsChild( ENT( pevOther ) )
+		|| FClassnameIs( pevOther, "func_train" ) || FClassnameIs( pevOther, "func_tracktrain" )
+		|| FClassnameIs( pevOther, "func_vehicle" ) || FClassnameIs( pevOther, "func_rotating" )
+		|| FClassnameIs( pevOther, "func_pendulum" ) || FClassnameIs( pevOther, "momentary_rot_button" );
+}
+
+void MonsterWays_Blocked( edict_t *pentBlocker )
+{
+	if ( pentBlocker && CanMoveAway( &pentBlocker->v ) )
+		s_fWayBusy = TRUE;
+}
+
+void MonsterWays_Changed( void )
+{
+	s_iMonsterWays++;
+}
+
+#ifdef SBO_TEST_COMMANDS
+#define TEST_WAYS	4096
+static int s_iTestWays[ TEST_WAYS ][2];
+
+// test_snap "ways_searched", "ways_known" (sbo_test.cpp): how often this monster searched a way around, and how often it
+// knew that there is none
+int Monster_TestWays( int iEntIndex, BOOL fKnown )
+{
+	return s_iTestWays[ iEntIndex & ( TEST_WAYS - 1 ) ][ fKnown ? 1 : 0 ];
+}
+#endif
 
 
 
@@ -78,6 +133,7 @@ TYPEDESCRIPTION	CBaseMonster::m_SaveData[] =
 	DEFINE_FIELD( CBaseMonster, m_iScheduleIndex, FIELD_INTEGER ),
 	DEFINE_FIELD( CBaseMonster, m_afConditions, FIELD_INTEGER ),
 	//WayPoint_t			m_Route[ ROUTE_SIZE ];
+	//failedroute_t			m_FailedRoute, m_FailedDetour;
 //	DEFINE_FIELD( CBaseMonster, m_movementGoal, FIELD_INTEGER ),
 //	DEFINE_FIELD( CBaseMonster, m_iRouteIndex, FIELD_INTEGER ),
 //	DEFINE_FIELD( CBaseMonster, m_moveWaitTime, FIELD_FLOAT ),
@@ -918,8 +974,9 @@ void CBaseMonster :: RouteSimplify( CBaseEntity *pTargetEnt )
 		// Don't eliminate path_corners
 		if ( !ShouldSimplify( m_Route[m_iRouteIndex+i].iType ) )
 		{
+			// SBO 2.3: outCount goes up once, below. A second time here would leave a waypoint behind the path_corner that is
+			// never set
 			outRoute[outCount] = m_Route[ m_iRouteIndex + i ];
-			outCount++;
 		}
 		else if ( CheckLocalMove ( vecStart, m_Route[m_iRouteIndex+i+1].vecLocation, pTargetEnt, NULL ) == LOCALMOVE_VALID )
 		{
@@ -1467,6 +1524,7 @@ int CBaseMonster :: CheckLocalMove ( const Vector &vecStart, const Vector &vecEn
 //					fReturn = TRUE;
 //				else
 				iReturn = LOCALMOVE_INVALID;
+				MonsterWays_Blocked( gpGlobals->trace_ent );	// SBO 2.3 (RememberFailedRoute)
 				break;
 			}
 
@@ -1636,12 +1694,37 @@ int CBaseMonster :: RouteClassify( int iMoveFlag )
 	return movementGoal;
 }
 
+// SBO 2.3: no way around was found from here a moment ago, and nothing has changed since
+BOOL CBaseMonster :: RouteFailed( failedroute_t &route, CBaseEntity *pTarget, const Vector &vecGoal, float flBlocked, float flDist )
+{
+	const BOOL fFailed = route.flForget > gpGlobals->time && route.iWays == s_iMonsterWays && route.hTarget == pTarget
+		&& fabs( route.flBlocked - flBlocked ) < LOCAL_STEP_SIZE
+		&& ( route.vecGoal - vecGoal ).Length() < flDist && ( route.vecStart - pev->origin ).Length() < flDist;
+#ifdef SBO_TEST_COMMANDS
+	s_iTestWays[ entindex() & ( TEST_WAYS - 1 ) ][ fFailed ? 1 : 0 ]++;
+#endif
+	return fFailed;
+}
+
+void CBaseMonster :: RememberFailedRoute( failedroute_t &route, CBaseEntity *pTarget, const Vector &vecGoal, float flBlocked )
+{
+	if ( s_fWayBusy )
+		return;		// what stood in one of the ways can be gone the next moment
+
+	route.hTarget = pTarget;
+	route.vecStart = pev->origin;
+	route.vecGoal = vecGoal;
+	route.flBlocked = flBlocked;
+	route.iWays = s_iMonsterWays;
+	route.flForget = gpGlobals->time + FAILED_ROUTE_TIME;
+}
+
 //=========================================================
 // BuildRoute
 //=========================================================
 BOOL CBaseMonster :: BuildRoute ( const Vector &vecGoal, int iMoveFlag, CBaseEntity *pTarget )
 {
-	float	flDist;
+	float	flDist = 0;	// CheckLocalMove does not set it when the way is free, but ends above or below the goal
 	Vector	vecApex;
 	int		iLocalMove;
 
@@ -1653,6 +1736,7 @@ BOOL CBaseMonster :: BuildRoute ( const Vector &vecGoal, int iMoveFlag, CBaseEnt
 	m_Route[ 0 ].iType = iMoveFlag | bits_MF_IS_GOAL;
 
 // check simple local move
+	s_fWayBusy = FALSE;	// SBO 2.3 (RememberFailedRoute)
 	iLocalMove = CheckLocalMove( pev->origin, vecGoal, pTarget, &flDist );
 
 	if ( iLocalMove == LOCALMOVE_VALID )
@@ -1660,8 +1744,14 @@ BOOL CBaseMonster :: BuildRoute ( const Vector &vecGoal, int iMoveFlag, CBaseEnt
 		// monster can walk straight there!
 		return TRUE;
 	}
+
+// SBO 2.3: around it is not searched again if it just failed (RouteFailed)
+	const BOOL fEnemy = pTarget && ( iMoveFlag & bits_MF_TO_ENEMY );
+	if ( fEnemy && RouteFailed( m_FailedRoute, pTarget, vecGoal, flDist, FAILED_ROUTE_DIST ) )
+		return FALSE;
+
 // try to triangulate around any obstacles.
-	else if ( iLocalMove != LOCALMOVE_INVALID_DONT_TRIANGULATE && FTriangulate( pev->origin, vecGoal, flDist, pTarget, &vecApex ) )
+	if ( iLocalMove != LOCALMOVE_INVALID_DONT_TRIANGULATE && FTriangulate( pev->origin, vecGoal, flDist, pTarget, &vecApex ) )
 	{
 		// there is a slightly more complicated path that allows the monster to reach vecGoal
 		m_Route[ 0 ].vecLocation = vecApex;
@@ -1693,6 +1783,9 @@ BOOL CBaseMonster :: BuildRoute ( const Vector &vecGoal, int iMoveFlag, CBaseEnt
 		RouteSimplify( pTarget );
 		return TRUE;
 	}
+
+	if ( fEnemy )
+		RememberFailedRoute( m_FailedRoute, pTarget, vecGoal, flDist );
 
 	// b0rk
 	return FALSE;
@@ -1897,6 +1990,19 @@ BOOL CBaseMonster :: FTriangulate ( const Vector &vecStart , const Vector &vecEn
 	return FALSE;
 }
 
+// SBO 2.3: FTriangulate from here to the next waypoint, if it did not just fail. Move has checked the straight way before
+BOOL CBaseMonster :: FindDetour( const Vector &vecGoal, float flDist, CBaseEntity *pTargetEnt, Vector *pApex )
+{
+	if ( RouteFailed( m_FailedDetour, pTargetEnt, vecGoal, flDist, 1 ) )
+		return FALSE;
+
+	if ( FTriangulate( pev->origin, vecGoal, flDist, pTargetEnt, pApex ) )
+		return TRUE;
+
+	RememberFailedRoute( m_FailedDetour, pTargetEnt, vecGoal, flDist );
+	return FALSE;
+}
+
 //=========================================================
 // Move - take a single step towards the next ROUTE location
 //=========================================================
@@ -1978,6 +2084,7 @@ void CBaseMonster :: Move ( float flInterval )
 	// If this fails, it should be because of some dynamic entity blocking this guy.
 	// We've already checked this path, so we should wait and time out if the entity doesn't move
 	flDist = 0;
+	s_fWayBusy = FALSE;	// SBO 2.3 (FindDetour)
 	if ( CheckLocalMove ( pev->origin, pev->origin + vecDir * flCheckDist, pTargetEnt, &flDist ) != LOCALMOVE_VALID )
 	{
 		CBaseEntity *pBlocker;
@@ -2009,7 +2116,7 @@ void CBaseMonster :: Move ( float flInterval )
 		else 
 		{
 			// try to triangulate around whatever is in the way.
-			if ( FTriangulate( pev->origin, m_Route[ m_iRouteIndex ].vecLocation, flDist, pTargetEnt, &vecApex ) )
+			if ( FindDetour( m_Route[ m_iRouteIndex ].vecLocation, flDist, pTargetEnt, &vecApex ) )
 			{
 				InsertWaypoint( vecApex, bits_MF_TO_DETOUR );
 				RouteSimplify( pTargetEnt );
@@ -2164,13 +2271,13 @@ void CBaseMonster :: MonsterInit ( void )
 	if ( pev->spawnflags & SF_MONSTER_HITMONSTERCLIP )
 		pev->flags |= FL_MONSTERCLIP;
 	
+	m_afMemory			= MEMORY_CLEAR;	// SBO 2.4.0: before ClearSchedule, which leaves a killed monster's schedule alone
+
 	ClearSchedule();
 	RouteClear();
 	InitBoneControllers( ); // FIX: should be done in Spawn
 
 	m_iHintNode			= NO_NODE;
-
-	m_afMemory			= MEMORY_CLEAR;
 
 	m_hEnemy			= NULL;
 
@@ -3428,7 +3535,8 @@ BOOL CBaseMonster :: FCheckAITriggerCondition ( int iCondition )
 //=========================================================	
 int CBaseMonster :: CanPlaySequence( BOOL fDisregardMonsterState, int interruptLevel )
 {
-	if ( m_pCine || !IsAlive() || m_MonsterState == MONSTERSTATE_PRONE )
+	// SBO 2.4.0: nor one that was killed and has not begun to die, or is dying (IsAlive() is TRUE for both)
+	if ( m_pCine || !IsAlive() || HasMemory( bits_MEMORY_KILLED ) || m_MonsterState == MONSTERSTATE_PRONE )
 	{
 		// monster is already running a scripted sequence or dead!
 		return FALSE;

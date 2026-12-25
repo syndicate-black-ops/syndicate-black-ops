@@ -7,9 +7,10 @@
 // channel, picture, color, fades, position, scale, render mode, full screen); the recipients follow game_messagebox
 // (the activator, or every player with "All Players").
 //
-//   * Only players in play see overlays (Logic_IsPlayerInPlay: alive, not waiting, not a spectator or Game Master).
-//     A player who leaves play loses his overlays at once; one who enters play gets those that are on for every
-//     player, where they are now (the message says how long they have been shown).
+//   * "All Players" (and "Start On"): every player in the game (Logic_IsPlayerInGame: alive, dead, waiting or a
+//     spectator; not in the join menus, not a Game Master). A player who comes into the game gets those that are on,
+//     where they are now (the message says how long they have been shown), and dying changes nothing.
+//   * The activator's own overlay: only while he is in play (Logic_IsPlayerInPlay). It goes at once when he leaves it.
 //   * 8 channels per player (game_text has 4): an overlay replaces the one on its channel. Turning an entity off
 //     only clears a channel that still shows that entity.
 //   * Timed (a hold time, no Loop): every Use starts it again; it ends by itself. Lasting (hold time 0 = until turned
@@ -38,12 +39,15 @@ typedef struct
 	EHANDLE		hEntity;	// the env_overlay this channel shows (NULL: nothing)
 	float		flStart;	// when it started for this player (server time)
 	float		flEnd;		// when a timed one ends, 0 = until turned off
+	BOOL		bShown;		// sent to the client and not turned off (it may have ended by itself)
+	BOOL		bForAll;	// on for every player, not his own
 } overlayslot_t;
 
 typedef struct
 {
 	overlayslot_t	slots[ OVERLAY_CHANNELS ];
-	BOOL			bInPlay;	// in play at the last frame
+	BOOL			bInGame;	// at the last frame: Logic_IsPlayerInGame
+	BOOL			bInPlay;	// at the last frame: Logic_IsPlayerInPlay
 } overlayplayer_t;
 
 static overlayplayer_t s_players[ OVERLAY_MAX_PLAYERS + 1 ];
@@ -71,6 +75,12 @@ static CBasePlayer *OverlayPlayer( int playerIndex )
 static BOOL SlotActive( overlayslot_t &slot )
 {
 	return (CBaseEntity *)slot.hEntity != NULL && ( slot.flEnd == 0.0f || slot.flEnd > gpGlobals->time );
+}
+
+// The client shows it: sent, not turned off, and not ended by itself. Its entity may be gone.
+static BOOL SlotOnClient( overlayslot_t &slot )
+{
+	return slot.bShown && ( slot.flEnd == 0.0f || slot.flEnd > gpGlobals->time );
 }
 
 static void ResetPlayer( int playerIndex )
@@ -147,7 +157,7 @@ public:
 	BOOL	IsOnForAll( void ) { return m_bOn; }
 	float	StartTime( void ) { return m_flStartTime; }
 
-	void	Give( CBasePlayer *pPlayer, float flElapsed );
+	void	Give( CBasePlayer *pPlayer, float flElapsed, BOOL bForAll );
 
 private:
 	void	TurnOnForAll( void );
@@ -163,7 +173,7 @@ private:
 	float		m_flHoldTime;	// "holdtime": 0 = until turned off
 	float		m_flFadeOut;	// "fadeout"
 	int			m_iChannel;		// "channel" 1 .. 8, kept as 0 .. 7
-	BOOL		m_bOn;			// "All Players": on for every player in play
+	BOOL		m_bOn;			// "All Players": on for every player in the game
 	float		m_flStartTime;	// "All Players": when it was turned on
 	BOOL		m_bUsable;		// a valid picture (or a full-screen color)
 	BOOL		m_bSpawned;		// "sprite" can no longer change (it is precached)
@@ -393,7 +403,7 @@ void CEnvOverlay::RuntimeKeyValueChanged( const char *keyName )
 		overlayslot_t &slot = s_players[i].slots[ m_iChannel ];
 		CBasePlayer *pPlayer = OverlayPlayer( i );
 		if ( pPlayer && (CBaseEntity *)slot.hEntity == this && SlotActive( slot ) )
-			Give( pPlayer, gpGlobals->time - slot.flStart );
+			Give( pPlayer, gpGlobals->time - slot.flStart, slot.bForAll );
 	}
 }
 
@@ -460,7 +470,7 @@ void CEnvOverlay::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE u
 		bOn = Lasting() ? !bShowing : TRUE;
 
 	if ( bOn )
-		Give( pPlayer, 0.0f );
+		Give( pPlayer, 0.0f, FALSE );
 	else if ( bShowing )
 		TakeOff( pPlayer );
 }
@@ -481,8 +491,8 @@ void CEnvOverlay::TurnOnForAll( void )
 	for ( int i = 1; i <= gpGlobals->maxClients && i <= OVERLAY_MAX_PLAYERS; i++ )
 	{
 		CBasePlayer *pPlayer = OverlayPlayer( i );
-		if ( pPlayer && Logic_IsPlayerInPlay( pPlayer ) )
-			Give( pPlayer, 0.0f );
+		if ( pPlayer && Logic_IsPlayerInGame( pPlayer ) )
+			Give( pPlayer, 0.0f, TRUE );
 	}
 }
 
@@ -499,14 +509,14 @@ void CEnvOverlay::TurnOffForAll( void )
 	}
 }
 
-// a timed "All Players" overlay has ended: players who enter play from now on don't get it
+// a timed "All Players" overlay has ended: players who come into the game from now on don't get it
 void CEnvOverlay::EndThink( void )
 {
 	m_bOn = FALSE;
 	SetThink( NULL );
 }
 
-void CEnvOverlay::Give( CBasePlayer *pPlayer, float flElapsed )
+void CEnvOverlay::Give( CBasePlayer *pPlayer, float flElapsed, BOOL bForAll )
 {
 	const int playerIndex = pPlayer->entindex();
 	if ( !IsValidSlot( playerIndex ) )
@@ -516,6 +526,7 @@ void CEnvOverlay::Give( CBasePlayer *pPlayer, float flElapsed )
 	slot.hEntity = this;
 	slot.flStart = gpGlobals->time - flElapsed;
 	slot.flEnd = Lasting() ? 0.0f : slot.flStart + Duration();
+	slot.bForAll = bForAll;
 
 	// a timed overlay without any time: nothing to show
 	if ( slot.flEnd != 0.0f && slot.flEnd <= gpGlobals->time )
@@ -524,6 +535,7 @@ void CEnvOverlay::Give( CBasePlayer *pPlayer, float flElapsed )
 		return;
 	}
 
+	slot.bShown = TRUE;
 	Send( pPlayer, flElapsed );
 }
 
@@ -587,20 +599,23 @@ void CEnvOverlay::Send( CBasePlayer *pPlayer, float flElapsed )
 // The players' overlays
 //---------------------------------------------------------
 
-// every channel this player's client shows off at once (he left play)
-static void DropAll( CBasePlayer *pPlayer, overlayplayer_t &state )
+// what this player's client shows off at once: his own overlays (he left play), or all of them (he left the game)
+static void Drop( CBasePlayer *pPlayer, overlayplayer_t &state, BOOL bAll )
 {
 	for ( int ch = 0; ch < OVERLAY_CHANNELS; ch++ )
 	{
 		overlayslot_t &slot = state.slots[ch];
-		if ( SlotActive( slot ) )
+		if ( slot.bForAll && !bAll )
+			continue;
+		if ( SlotOnClient( slot ) )
 			SendOff( pPlayer, ch, TRUE );
 		slot = overlayslot_t();
 	}
 }
 
-// the overlays that are on for every player, as they are now (the one turned on last of each channel)
-static void GiveAllPlayersOverlays( CBasePlayer *pPlayer )
+// the overlays that are on for every player, as they are now (the one turned on last of each channel). bFree: only on
+// the channels that show him nothing
+static void GiveAllPlayersOverlays( CBasePlayer *pPlayer, overlayplayer_t &state, BOOL bFree )
 {
 	CEnvOverlay *pBest[ OVERLAY_CHANNELS ] = {};
 
@@ -618,8 +633,8 @@ static void GiveAllPlayersOverlays( CBasePlayer *pPlayer )
 
 	for ( int ch = 0; ch < OVERLAY_CHANNELS; ch++ )
 	{
-		if ( pBest[ch] )
-			pBest[ch]->Give( pPlayer, gpGlobals->time - pBest[ch]->StartTime() );
+		if ( pBest[ch] && !( bFree && SlotActive( state.slots[ch] ) ) )
+			pBest[ch]->Give( pPlayer, gpGlobals->time - pBest[ch]->StartTime(), TRUE );
 	}
 }
 
@@ -634,13 +649,10 @@ void Overlay_SendAll( CBasePlayer *pPlayer )
 	{
 		overlayslot_t &slot = state.slots[ch];
 		if ( !SlotActive( slot ) )
-		{
-			slot = overlayslot_t();
-			continue;
-		}
+			continue;	// Overlay_StartFrame clears it
 
 		CEnvOverlay *pOverlay = (CEnvOverlay *)(CBaseEntity *)slot.hEntity;
-		pOverlay->Give( pPlayer, gpGlobals->time - slot.flStart );
+		pOverlay->Give( pPlayer, gpGlobals->time - slot.flStart, slot.bForAll );
 	}
 }
 
@@ -660,26 +672,41 @@ void Overlay_StartFrame( void )
 			continue;
 		}
 
-		if ( !Logic_IsPlayerInPlay( pPlayer ) )
+		const BOOL bInGame = Logic_IsPlayerInGame( pPlayer );
+		const BOOL bInPlay = bInGame && Logic_IsPlayerInPlay( pPlayer );
+
+		if ( !bInGame )
 		{
-			// dead, waiting, spectating or a Game Master: nothing on his screen
-			if ( state.bInPlay )
-				DropAll( pPlayer, state );
-			state.bInPlay = FALSE;
+			// a Game Master, or in the join menus: nothing on his screen
+			Drop( pPlayer, state, TRUE );
+			state.bInGame = state.bInPlay = FALSE;
 			continue;
 		}
 
-		// timed overlays that have ended (the client ends them by itself)
+		// dead, waiting or spectating: his own overlays go
+		if ( !bInPlay )
+			Drop( pPlayer, state, FALSE );
+
 		for ( int ch = 0; ch < OVERLAY_CHANNELS; ch++ )
 		{
-			if ( (CBaseEntity *)state.slots[ch].hEntity != NULL && !SlotActive( state.slots[ch] ) )
-				state.slots[ch] = overlayslot_t();
+			overlayslot_t &slot = state.slots[ch];
+			if ( !slot.bShown || SlotActive( slot ) )
+				continue;
+
+			// a timed one that has ended (the client ends it by itself), or an entity that was removed without
+			// UpdateOnRemove (a plugin's remove_entity)
+			if ( SlotOnClient( slot ) )
+				SendOff( pPlayer, ch, FALSE );
+			slot = overlayslot_t();
 		}
 
-		if ( !state.bInPlay )
+		if ( bInGame != state.bInGame || bInPlay != state.bInPlay )
 		{
-			state.bInPlay = TRUE;
-			GiveAllPlayersOverlays( pPlayer );
+			// a player who died has them already, and his own no longer cover any. With his next life all of them are
+			// sent again: a plugin may have used one of the channels.
+			state.bInGame = bInGame;
+			state.bInPlay = bInPlay;
+			GiveAllPlayersOverlays( pPlayer, state, !bInPlay );
 		}
 	}
 }

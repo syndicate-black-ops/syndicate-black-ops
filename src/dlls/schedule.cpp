@@ -48,6 +48,10 @@ BOOL CBaseMonster :: FHaveSchedule( void )
 //=========================================================
 void CBaseMonster :: ClearSchedule( void )
 {
+	// SBO 2.4.0: a killed monster only dies (MaintainSchedule)
+	if ( HasMemory( bits_MEMORY_KILLED ) )
+		return;
+
 	m_iTaskStatus = TASKSTATUS_NEW;
 	m_pSchedule = NULL;
 	m_iScheduleIndex = 0;
@@ -77,6 +81,15 @@ BOOL CBaseMonster :: FScheduleDone ( void )
 // to 0
 //=========================================================
 void CBaseMonster :: ChangeSchedule ( Schedule_t *pNewSchedule )
+{
+	// SBO 2.4.0: a killed monster only dies (MaintainSchedule)
+	if ( HasMemory( bits_MEMORY_KILLED ) )
+		return;
+
+	StartSchedule( pNewSchedule );
+}
+
+void CBaseMonster :: StartSchedule ( Schedule_t *pNewSchedule )
 {
 	ASSERT( pNewSchedule != NULL );
 
@@ -215,6 +228,13 @@ void CBaseMonster :: MaintainSchedule ( void )
 	Schedule_t	*pNewSchedule;
 	int			i;
 
+	// SBO 2.4.0: Killed() only names the state it goes to. The monster takes it here, at its next think, up to a tenth of
+	// a second later, and has deadflag DEAD_NO and health until then. An order in that time (scripted_schedule, a script,
+	// its name fired) wrote another state over it: the monster went on fighting, and as Killed() works only once, no hit
+	// could kill it any more. Whatever was written, a killed monster dies.
+	if ( HasMemory( bits_MEMORY_KILLED ) )
+		m_IdealMonsterState = MONSTERSTATE_DEAD;
+
 	// UNDONE: Tune/fix this 10... This is just here so infinite loops are impossible
 	for ( i = 0; i < 10; i++ )
 	{
@@ -260,7 +280,7 @@ void CBaseMonster :: MaintainSchedule ( void )
 					pNewSchedule = GetScheduleOfType( SCHED_FAIL );
 				// schedule was invalid because the current task failed to start or complete
 				ALERT ( at_aiconsole, "Schedule Failed at %d!\n", m_iScheduleIndex );
-				ChangeSchedule( pNewSchedule );
+				StartSchedule( pNewSchedule );
 			}
 			else
 			{
@@ -269,7 +289,7 @@ void CBaseMonster :: MaintainSchedule ( void )
 					pNewSchedule = CBaseMonster::GetSchedule();
 				else
 					pNewSchedule = GetSchedule();
-				ChangeSchedule( pNewSchedule );
+				StartSchedule( pNewSchedule );
 			}
 		}
 

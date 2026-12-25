@@ -6,7 +6,8 @@
 //              text and a counter ("6/10"); a group shows its done parts ("1/3") and its parts indented under it; a
 //              completed line is gray, ticked and struck through. hud_objectives 1 short (at most 5 lines, the newest
 //              objectives first, "+N more"; completed lines fade out), 2 full (all active objectives with their
-//              parts, then the completed ones), 0 hidden; the command "objectives" (key H) cycles 1 -> 2 -> 0.
+//              parts, then the completed ones), 0 hidden; the command "objectives" (key H) cycles 1 -> 2 -> 0, or
+//              1 -> 0 when the full list has no more than the short one.
 //            * the NEW OBJECTIVE / OBJECTIVE COMPLETE notices under the panel (where it is when hidden): slide in,
 //              hold, fade out (about 3 s), with the tutor's message sound; not for silent objectives; shown in every
 //              mode. They wait while the HUD is hidden (a camera, hud_draw 0).

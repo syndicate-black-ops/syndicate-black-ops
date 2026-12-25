@@ -68,6 +68,21 @@ public:
 		Vector				m_vecMoveGoal; // kept around for node graph moves, so we know our ultimate goal
 		Activity			m_movementActivity;	// When moving, set this activity
 
+		// SBO 2.3: a way around that was searched and not found (monsters.cpp). Not saved, as m_Route
+		struct failedroute_t
+		{
+			EHANDLE			hTarget;	// the entity it was to lead to
+			Vector			vecStart;	// where the monster was
+			Vector			vecGoal;	// where it wanted to go
+			float			flBlocked;	// how far the straight way there was free
+			float			flForget;	// searched again from this time on
+			int				iWays;		// MonsterWays_Changed calls until then
+		};
+		failedroute_t		m_FailedRoute;	// BuildRoute, to an enemy
+		failedroute_t		m_FailedDetour;	// Move, to the next waypoint
+		BOOL				RouteFailed( failedroute_t &route, CBaseEntity *pTarget, const Vector &vecGoal, float flBlocked, float flDist );
+		void				RememberFailedRoute( failedroute_t &route, CBaseEntity *pTarget, const Vector &vecGoal, float flBlocked );
+
 		int					m_iAudibleList; // first index of a linked list of sounds that the monster can hear.
 		int					m_afSoundTypes;
 
@@ -246,6 +261,7 @@ public:
 		void ClearSchedule( void );
 		BOOL FScheduleDone ( void );
 		void ChangeSchedule ( Schedule_t *pNewSchedule );
+		void StartSchedule ( Schedule_t *pNewSchedule );	// SBO 2.4.0: ChangeSchedule for MaintainSchedule (also a killed monster's)
 		void NextScheduledTask ( void );
 		Schedule_t *ScheduleInList( const char *pName, Schedule_t **pList, int listCount );
 
@@ -293,6 +309,7 @@ public:
 		void RouteSimplify( CBaseEntity *pTargetEnt );
 		void AdvanceRoute ( float distance );
 		virtual BOOL FTriangulate ( const Vector &vecStart , const Vector &vecEnd, float flDist, CBaseEntity *pTargetEnt, Vector *pApex );
+		BOOL FindDetour( const Vector &vecGoal, float flDist, CBaseEntity *pTargetEnt, Vector *pApex );
 		void MakeIdealYaw( Vector vecTarget );
 		virtual void SetYawSpeed ( void ) { return; };// allows different yaw_speeds for each activity
 		BOOL BuildRoute ( const Vector &vecGoal, int iMoveFlag, CBaseEntity *pTarget );
@@ -411,6 +428,11 @@ public:
 
 	CBaseEntity* DropItem ( char *pszItemName, const Vector &vecPos, const Vector &vecAng );// drop an item.
 };
+
+// SBO 2.3: something solid of the map came to a stand, appeared or is gone: monsters search the ways around that they
+// did not find again (monsters.cpp)
+void MonsterWays_Changed( void );
+void MonsterWays_Blocked( edict_t *pentBlocker );	// CheckLocalMove: this was in the way
 
 
 

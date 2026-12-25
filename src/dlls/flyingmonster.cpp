@@ -51,6 +51,7 @@ int CFlyingMonster :: CheckLocalMove ( const Vector &vecStart, const Vector &vec
 	{
 		if ( pTarget && pTarget->edict() == gpGlobals->trace_ent )
 			return LOCALMOVE_VALID;
+		MonsterWays_Blocked( tr.pHit );	// SBO 2.3 (RememberFailedRoute)
 		return LOCALMOVE_INVALID;
 	}
 

@@ -1,5 +1,6 @@
 """Decoders for SBO's user messages (the server's writers; the client parsers must read the same).
-Each returns a dict, or None when the payload does not fit the format."""
+Each returns a dict (a list of them when a message carries several things), or None when the payload does not fit the
+format."""
 
 import re
 import struct
@@ -202,20 +203,31 @@ def play_video(r):
 def wscreen(r):
     # vgui_screen.cpp (game_shared/vgui_screen_shared.h): byte op; DEFINE: short entindex, coord origin[3], short
     # angles[3], coord width, coord height, short inputdistance, byte flags, string panel, [bound: short carrier,
-    # short submodel], [movie: string moviefilename, long ms since it started, byte volume, short radius];
-    # STATE: short entindex, byte flags
+    # short submodel], [movie: string moviefilename, long ms since it started, byte volume, short radius], long
+    # updatedist, byte clicks (the server shares the clicks on this screen); STATE: short entindex, byte flags
     op = r.byte()
     d = {'op': op, 'ent': r.short()}
     if op == 1:
         d['flags'] = r.byte()
         return d
-    if op == 2:     # CONTROL: byte control op (0 text, 1 enabled, 2 visible, 3 animation), string name, string value
+    if op == 2:     # CONTROL: byte control op (0 text, 1 enabled, 2 visible, 3 animation), string name, string value,
+        # an animation sent to a player who joined later: short age (1/10 s)
         d.update(cop=r.byte(), control=r.string(), value=r.string())
+        if r.left():
+            d['age'] = r.short() & 0xffff
         return d
     if op == 3:     # PARENT (movewith): short parent (index, attachment << 11), local origin (3 floats), local angles
         d['parent_attachment'] = (r.short() & 0xffff) >> 11
         d['local_origin'] = [round(r.float(), 3) for _ in range(3)]
         d['local_angles'] = [round((r.short() & 0xffff) * 360.0 / 65536.0, 2) for _ in range(3)]
+        return d
+    if op == 4:     # CLICK: byte player (0: a kept one), byte click number, string button; kept: short age (1/10 s)
+        d.update(player=r.byte(), number=r.byte(), button=r.string())
+        if r.left():
+            d['age'] = r.short() & 0xffff
+        return d
+    if op == 5:     # RESET: byte number of the player's last click the server has dealt with
+        d['number'] = r.byte()
         return d
     if op != 0:
         return d
@@ -234,6 +246,8 @@ def wscreen(r):
         d['elapsed_ms'] = r.long()
         d['volume'] = r.byte()
         d['radius'] = r.short()
+    d['updatedist'] = r.long()
+    d['clicks'] = r.byte()
     return d
 
 
@@ -519,31 +533,63 @@ def light_origin(r):
 
 
 def static_prop(r):
-    # env_static.cpp (game_shared/static_props_shared.h): byte type; MODEL (1): byte id, string file; PROP (2): short
-    # prop id, byte model id, 3 long origin (1/8), 3 angle bytes, byte rendermode, byte renderfx, 3 byte color, byte
-    # renderamt, byte body, byte skin, short sequence, short scale (1/256), short framerate (1/256), byte flags
-    # (1 visible, 2 in the 3D sky);
-    # VISIBLE (3): short prop id, byte visible; LIGHTORIGIN (4): short prop id, 3 long origin (1/8)
-    out = {'type': r.byte()}
-    if out['type'] == 1:
+    # env_static.cpp (game_shared/static_props_shared.h): byte type; MODEL (1): byte id, string file; VISIBLE (3): short
+    # prop id, byte visible; ZONE (5): byte id of the first box, then boxes of 3 short mins, 3 short maxs, a list with one
+    # dict for each; PROP (7): as many props as fit, a list with one dict for each; LIGHTORIGIN (8): short number, 3 origin
+    # (1/8, 3 bytes each)
+    def num(size, signed=False):
+        v = int.from_bytes(r.d[r.p:r.p + size], 'little', signed=signed)
+        r.p += size
+        if r.p > len(r.d):
+            raise IndexError
+        return v
+    kind = r.byte()
+    out = {'type': kind}
+    if kind == 1:
         out.update(model_id=r.byte(), file=r.string())
-    elif out['type'] == 2:
-        out['prop'] = r.short()
-        try:
-            out.update(model_id=r.byte(), origin=[r.long() / 8.0 for _ in range(3)],
-                       angles=[r.byte() * 360.0 / 256 for _ in range(3)], rendermode=r.byte(), renderfx=r.byte(),
-                       color=[r.byte() for _ in range(3)], renderamt=r.byte(), body=r.byte(), skin=r.byte(),
-                       sequence=r.short(), scale=round(r.short() / 256.0, 3), framerate=round(r.short() / 256.0, 3))
-            flags = r.byte()
-            out.update(visible=flags & 1, sky=(flags >> 1) & 1)
-        except Exception:
-            pass
-    elif out['type'] == 3:
-        out['prop'] = r.short()
-        out['visible'] = r.byte()
-    elif out['type'] == 4:
-        out['prop'] = r.short()
-        out['pos'] = [r.long() / 8.0 for _ in range(3)]
+    elif kind == 7:
+        out, zones = [], set()
+        while r.left():
+            out.append(dict(static_prop_fields(num, zones), nth=len(out)))    # its place in the message
+    elif kind == 3:
+        out.update(prop=r.short(), visible=r.byte())
+    elif kind == 8:
+        out.update(light=r.short(), pos=[num(3, True) / 8.0 for _ in range(3)])
+    elif kind == 5:
+        first, out = r.byte(), []
+        while r.left():
+            out.append({'type': kind, 'zone': first + len(out), 'mins': [num(2, True) for _ in range(3)],
+                        'maxs': [num(2, True) for _ in range(3)]})
+    return out
+
+
+def static_prop_fields(num, zones):
+    # StaticProp_Unpack: 3 bytes with the prop id (10 bits) and the flags, byte model id, 3 origin, then the fields of the
+    # flags that are set. zones: the set of the prop before it in the message, changed to this one's
+    head = num(3)
+    flag = lambda bit: bool(head >> bit & 1)
+    number = lambda: (lambda n: n if n < 255 else num(2))(num(1))
+    out = {'type': 7, 'prop': head & 1023, 'visible': int(flag(10)), 'sky': int(flag(11)), 'model_id': num(1),
+           'origin': [num(3, True) / 8.0 for _ in range(3)], 'angles': [0.0, 0.0, 0.0]}
+    if flag(12):
+        out['angles'] = [0.0, num(1) * 360.0 / 256, 0.0]
+    if flag(13):
+        out['angles'] = [num(1) * 360.0 / 256 for _ in range(3)]
+    render = [num(1) for _ in range(6)] if flag(14) else [0] * 6
+    out.update(rendermode=render[0], renderfx=render[1], color=render[2:5], renderamt=render[5])
+    out['body'] = num(1) if flag(15) else 0
+    out['skin'] = num(1) if flag(16) else 0
+    out['sequence'] = num(2, True) if flag(17) else 0
+    out['framerate'] = round(num(2, True) / 256.0, 3) if flag(18) else 1.0
+    out['scale'] = round(num(2, True) / 256.0, 3) if flag(19) else 1.0
+    out['light'] = number() if flag(20) else -1     # a LIGHTORIGIN's number
+    if flag(21):    # which of the set's 32 bytes change, then the bits that change in each
+        which = num(4)
+        for i in range(32):
+            bits = num(1) if which >> i & 1 else 0
+            zones ^= {8 * i + k for k in range(8) if bits >> k & 1}
+    out.update(zones=sorted(zones), nzones=len(zones))     # box ids, none: drawn everywhere
+    out['fademaxdist'] = num(3) if flag(22) else 0
     return out
 
 
@@ -600,6 +646,8 @@ DECODERS = {'Aurora': aurora, 'Mirror': mirror, 'EntGlow': ent_glow, 'Waypoint':
             'MsgBoxPart': lambda r: {'which': r.byte(), 'text': r.string()},
             # weapons.cpp UpdateClientData / player.cpp: state (1 = active), weapon id, clip
             'CurWeapon': lambda r: {'state': r.byte(), 'id': r.byte(), 'clip': r.byte()},
+            # multiplay_gamerules.cpp: the scoreboard's round line (type 1: value1 the round, value2 the round limit)
+            'SboModeInfo': lambda r: {'type': r.byte(), 'value1': r.short(), 'value2': r.short()},
             # weapons.cpp AddToPlayer: the weapon id picked up; player.cpp UpdateClientData: weapon ids 32..63 he holds
             'WeapPickup': lambda r: {'id': r.byte()},
             'WeaponsHigh': lambda r: {'bits': r.long() & 0xffffffff},

@@ -4117,6 +4117,8 @@ void CBasePlayer::Spawn( void )
 
 	g_pGameRules->PlayerSpawn( this );
 
+	EnvSky_PlayerSpawn( entindex(), pev->origin + pev->view_ofs );	// SBO 2.3: the 3D sky of the place he spawns at
+
 	SboScoreboard_Update( this );	// chat-vgui2: scoreboard category (in play / observer) after the mode's spawn
 
 	Tutor_PlayerSpawned( this );	// env_tutor "Show on player spawn" (queued: sent once the client ran InitHUD)

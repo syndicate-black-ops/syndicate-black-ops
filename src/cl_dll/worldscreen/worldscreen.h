@@ -18,16 +18,20 @@
 //      against the active screens; the nearest front-side hit whose plane is within the screen's input distance
 //      is the aimed screen and gives the panel pixel -> VGui2_WorldScreen_SetCursor (the button under it is armed).
 //      input.cpp IN_AttackDown / IN_Attack2Down -> WorldScreen_Attack: while aimed at a screen, the press and its
-//      release go to the panel (left / right click) instead of firing. A button clicked (released over it) sends
-//      its command to the server: "vgui_screen_command <entindex> <command>".
+//      release go to the panel (left / right click) instead of firing. A button clicked (released over it) plays
+//      its "anim:" commands here, sends the click to the server, which sends it to every player
+//      ("vgui_screen_click <entindex> <button> <number>"), and sends its other commands to the server
+//      ("vgui_screen_command <entindex> <command>").
 //      CHud::Redraw -> WorldScreen_Frame: the cursor at the center of the view (vgui2 CWorldScreenCursor) and no
 //      crosshair while aimed at a screen.
+//      The other players: WorldScreen_DrawWorld traces each one's view ray, from his entity, in the same way and draws
+//      a half transparent arrow over the screen (worldscreen_cursors.h). No message, and the texture stays as it is.
 //   Bound screens (vgui_screen "surface"): drawn on a brush entity's {screen faces instead of a rectangle; the
 //      faces come from the .bsp (worldscreen_bsp.cpp) and follow the moving entity (worldscreen.cpp).
 //   5. Visibility (worldscreen.cpp): per 3D view, a quad is drawn only from its front side, inside the view
-//      frustum (triangle API WorldToScreen) and in the view's PVS (BoxInPVS). Seen that way, within
-//      worldscreen_update_dist and not hidden by the world (traces at the update rate), it marks itself seen;
-//      its host repaints only then (worldscreen::ConsumeSeen).
+//      frustum (triangle API WorldToScreen) and in the view's PVS (BoxInPVS). Seen that way, within its update
+//      distance (vgui_screen "updatedist", else worldscreen_update_dist) and not hidden by the world (traces at the update rate), it marks itself seen;
+//      its host repaints only then (worldscreen::ConsumeSeen). None on the spectator's overview map.
 //   GL state: worldscreen_gl.h.
 //
 // Plain C++ only: included from both header worlds (SBO world: worldscreen.cpp, tri.cpp, hud.cpp, input.cpp, ...;
@@ -42,7 +46,8 @@
 #define WORLDSCREEN_DEFAULT_WIDE 512           // panel size without "wide" / "tall" in the layout
 #define WORLDSCREEN_DEFAULT_TALL 256
 #define WORLDSCREEN_MAX_REPAINTS_PER_FRAME 2   // screens repainted in one frame; the others wait a frame
-#define WORLDSCREEN_MAX_MOVIE_DECODES 2        // movie screens decoded at once (the nearest seen); the others pause
+#define WORLDSCREEN_MAX_MOVIE_DECODES 2        // movie decodes a frame on the main thread, only when no decode thread runs
+#define WORLDSCREEN_MAX_MOVIE_UPLOADS 2        // movie pictures copied into their textures in one frame; the others wait
 
 //-----------------------------------------------------------------------------
 // Called from SBO code (implemented in worldscreen.cpp, SBO world)
@@ -51,7 +56,12 @@
 void WorldScreen_Init();
 // hud_msg.cpp InitHUD (new map or server): removes all screens; the server sends the map's after it.
 void WorldScreen_Reset();
-// tri.cpp HUD_DrawNormalTriangles: aim + hover update, visibility, draws the screen quads.
+// input.cpp HUD_Shutdown: stops the movie decode thread before the library is unloaded.
+void WorldScreen_Shutdown();
+// entity.cpp HUD_AddEntity, every player in this frame's entities: his angles (his model's draw changes them) and the
+// message they came with, for his arrow on the screen he aims at.
+void WorldScreen_AddPlayer(int entindex, const float *angles, int message);
+// tri.cpp HUD_DrawNormalTriangles: aim + hover update, visibility, draws the screen quads and the other players' arrows.
 void WorldScreen_DrawWorld();
 // hud_redraw.cpp CHud::Redraw, once a frame: cursor and crosshair, the repaint budget.
 void WorldScreen_Frame();
@@ -78,6 +88,9 @@ bool ConsumeSeen(int slot);
 //! kept for screens that waited longer (no content yet first, then the oldest lastRender: the host's clock, -1
 //! never). A refused slot is served in a later frame by that order, so none starves.
 bool ClaimRepaint(int slot, bool hasContent, double lastRender);
+//! A click on a button, to the server and from there to every player (vgui_screen_click). plays: the button has an
+//! "anim:" command, so the caller plays it now. False: the click does nothing (too many clicks, a demo's screen).
+bool SendClick(int slot, const char *button, bool plays);
 //! A button's command (checked, then sent to the server as vgui_screen_command).
 void SendCommand(int slot, const char *command);
 //! printf to the console (gEngfuncs.Con_Printf).
@@ -134,8 +147,13 @@ int VGui2_WorldScreen_RenderCount(int slot);
 void VGui2_WorldScreen_SetCursor(int slot, bool onScreen, int x, int y);
 //! Click press or release; button 0 = left, 1 = right. A button is clicked by a left press and release over it.
 void VGui2_WorldScreen_MouseButton(int slot, int button, bool down);
-//! A control change from the server (WSCREEN_CONTROL_*).
-void VGui2_WorldScreen_Control(int slot, int op, const char *control, const char *value);
+//! A control change from the server (WSCREEN_CONTROL_*); an animation as far as it is after age seconds.
+void VGui2_WorldScreen_Control(int slot, int op, const char *control, const char *value, float age);
+//! Plays the "anim:" commands of the button with this name, as far as they are after age seconds. False: it has none, or
+//! the panel has no such button.
+bool VGui2_WorldScreen_Click(int slot, const char *button, float age);
+//! The button looks pressed for a moment: another player's click.
+void VGui2_WorldScreen_ShowPress(int slot, const char *button);
 //! The cursor at the center of the view.
 void VGui2_WorldScreen_ShowCursor(bool show);
 

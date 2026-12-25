@@ -209,7 +209,9 @@ public:
 	static float SinLookup( float angle );
 
 	// General functions
-	bool UpdateSystem( float frametime );	// false: the manager deletes the system
+	// bShown: the view being drawn may show it (false: it stands still, as out of sight). False: the manager deletes
+	// the system
+	bool UpdateSystem( float frametime, bool bShown = true );
 	void DrawSystem( const Vector &vecView, const Vector &forward, const Vector &right, const Vector &up );
 	particle *ActivateParticle();		// adds one of the free particles to the active list; MAY RETURN NULL
 	particle *AllocParticle();			// takes a free particle off the free list (overlays); MAY RETURN NULL
@@ -222,6 +224,7 @@ public:
 
 	// the emitter: position and turn this frame; false while it can't be placed (its target isn't in this frame)
 	bool GetEmitter( Vector &origin, Vector &angles );
+	bool EmitterInPVS( void );		// is that point in the PVS of the view being drawn?
 
 	// the entity's placement; with a followed target and Attachment point None, the script's "attachment"
 	void SetPlacement( const AuroraPlacement &placement )
@@ -252,7 +255,13 @@ public:
 	bool m_bOneShot;
 	float m_flStopTime;			// one-shot: the client time the emitter stops
 	char m_szFile[64];
-	bool m_bVisible;			// this frame: in the PVS and placed
+	bool m_bVisible;			// in the view being drawn: in the PVS and placed
+
+	// SBO 2.4 env_sky (particlemgr.cpp UpdateSystems)
+	bool m_bSky;				// its emitter was seen in a sky room, and not in a view of the map since
+	bool m_bInSkyPass;			// and in the sky room of the last sky pass
+	float m_flSkyTime;			// the client time it last ran in a sky pass
+	float m_flMapTime;			// the client time its emitter was last in the PVS of a view of the map
 
 private:
 	// the block of allocated particles

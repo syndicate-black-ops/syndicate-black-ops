@@ -7,7 +7,7 @@
 // that was triggered instead of tutordata.txt's definitions. Differences: the waiting message with the highest
 // priority (then the oldest) is shown next (CZ: the oldest); a shown message is not cut short by a waiting one
 // after a minimum display time (CZ's _tutor_message_minimum_display_time): it stays for its whole holdtime.
-// Players in spectator mode (m_bSpectating) get no tutor messages.
+// A message for all players stays, and waits, when a player dies or spectates (CEnvTutor::IsFor).
 //=========================================================
 
 #include	"extdll.h"
@@ -186,7 +186,8 @@ static void CloseShown( int playerIndex, CBasePlayer *pPlayer, BOOL sendClose, B
 	if ( pPlayer && sendClose )
 		SendTutorClose( pPlayer );
 
-	if ( fireTarget && pTutor && pPlayer && !FStringNull( pTutor->m_iszCloseTarget ) )
+	// only a player in play sets something off in the map
+	if ( fireTarget && pTutor && pPlayer && !FStringNull( pTutor->m_iszCloseTarget ) && SboScoreboard_InPlay( pPlayer ) )
 		FireTargets( STRING( pTutor->m_iszCloseTarget ), pPlayer, pTutor, USE_TOGGLE, 0 );
 }
 
@@ -205,7 +206,7 @@ static void Display( int playerIndex, CBasePlayer *pPlayer, CEnvTutor *pTutor )
 
 	ALERT( at_aiconsole, "env_tutor \"%s\" shown to %s\n", STRING( pTutor->pev->targetname ), STRING( pPlayer->pev->netname ) );
 
-	if ( !FStringNull( pTutor->pev->target ) )
+	if ( !FStringNull( pTutor->pev->target ) && SboScoreboard_InPlay( pPlayer ) )
 		FireTargets( STRING( pTutor->pev->target ), pPlayer, pTutor, USE_TOGGLE, 0 );
 }
 
@@ -237,22 +238,20 @@ static void PlayerThink( int playerIndex )
 		return;
 	}
 
-	// spectator mode (observer.cpp StartSpectating): no tutor messages. The window closes without its
-	// "closetarget", the waiting messages are dropped; nothing is shown again when the player leaves the mode
-	if ( pPlayer->m_bSpectating )
-	{
-		CloseShown( playerIndex, pPlayer, ClientReady( pPlayer ), FALSE );
-		ResetPlayer( playerIndex );
-		return;
-	}
+	// Messages that are not for him any more (he died with an "Activator only" one, or became a Game Master): the window
+	// closes without its "closetarget", the waiting ones are dropped. The close doesn't wait for a pending ResetHUD: the
+	// client's window stays open over one.
+	CEnvTutor *pShown = (CEnvTutor *)(CBaseEntity *)state.hShown;
+	if ( state.windowOpen && pShown && !pShown->IsFor( pPlayer ) )
+		CloseShown( playerIndex, pPlayer, pPlayer->m_fGameHUDInitialized, FALSE );
 
-	// SBO 2.0: only players in play get tutor messages (CEnvTutor::CanShowTo). Killed or out of play for another
-	// reason: as for spectator mode, the window closes without its "closetarget" and the waiting messages are dropped
-	if ( !SboScoreboard_InPlay( pPlayer ) )
+	for ( int i = 0; i < state.queueCount; )
 	{
-		CloseShown( playerIndex, pPlayer, ClientReady( pPlayer ), FALSE );
-		ResetPlayer( playerIndex );
-		return;
+		CEnvTutor *pTutor = (CEnvTutor *)(CBaseEntity *)state.queue[i].hTutor;
+		if ( !pTutor || !pTutor->IsFor( pPlayer ) )
+			RemoveQueued( state, i );
+		else
+			i++;
 	}
 
 	if ( !ClientReady( pPlayer ) )
@@ -328,17 +327,13 @@ BOOL Tutor_Show( CBasePlayer *pPlayer, CEnvTutor *pTutor )
 	if ( !IsValidSlot( playerIndex ) || !TutorPlayer( playerIndex ) )
 		return FALSE;
 
-	// never in spectator mode (dead and waiting players, players in the menus: CanShowTo)
-	if ( pPlayer->m_bSpectating )
-		return FALSE;
-
 	tutorplayer_t &state = s_players[ playerIndex ];
 
 	// shown now: triggered again, it stays for another holdtime, and the TutorText is sent again so the client
 	// plays its sound again (it plays it when the message arrives) and the window shows it fresh. The same show
 	// goes on: no new show counted (maxshows), no "target" fired. (Playtest 2026-10-17: a message "Show on player
 	// spawn" was silent at a respawn within its holdtime.)
-	if ( state.windowOpen && (CBaseEntity *)state.hShown == (CBaseEntity *)pTutor )
+	if ( state.windowOpen && (CBaseEntity *)state.hShown == (CBaseEntity *)pTutor && pTutor->IsFor( pPlayer ) )
 	{
 		if ( pTutor->m_parms.holdtime > 0 )
 			state.closeTime = gpGlobals->time + pTutor->m_parms.holdtime;
@@ -435,6 +430,10 @@ void Tutor_ClientDisconnected( edict_t *pClient )
 
 void Tutor_PlayerSpawned( CBasePlayer *pPlayer )
 {
+	// the spawn that puts him in play, not one that leaves him an observer (at connect time, a waiting player's)
+	if ( !SboScoreboard_InPlay( pPlayer ) )
+		return;
+
 	CBaseEntity *pEntity = NULL;
 	while ( ( pEntity = UTIL_FindEntityByClassname( pEntity, "env_tutor" ) ) != NULL )
 	{

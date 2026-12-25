@@ -4,6 +4,80 @@ All notable changes to Syndicate Black Ops for players, mappers and server opera
 newest release is first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.4.0]
+
+### New
+
+- Updates are now signed with the post-quantum key only. Versions 2.3.0 and 2.3.1 can still update through the in-game updater, while versions 2.0.0 to 2.2.1 have to be updated by hand from the download page
+- 2.4.0 is a required update with breaking changes: players on 2.3.1 or older cannot join 2.4.0 servers
+
+### Changed
+
+- Large brush entities are no longer drawn while they are out of sight, improving frame rate on big maps. Previously, the game drew one as soon as any part of the map around it was in view
+- The objectives (H) and map briefing (B) keys are now added once for players who already had SBO installed, as long as those keys are not used for something else
+
+### Fixed
+
+- Fixed explosions, sprites, and beams showing a second time in the 3D sky
+- Fixed sprites and moving objects in the 3D sky showing above the map while a bullet shell, gib, or an explosion was in view
+- Fixed maps with a 3D sky showing only the inside of the sky room, and never the map itself, when using the software renderer. The map now shows, with its 2D skybox in place of the 3D sky (3D skies are only supported on the hardware renderer)
+- Fixed glowing parts of models turning black for a moment when a muzzle flash or another flash of light was nearby
+- Fixed models with glowing parts showing hard edges on their round surfaces
+- Fixed `env_static` models disappearing from the main view while the Game Master's view window or a spectator's picture-in-picture showed a different part of the map
+- Fixed `vgui_screen` screens showing in spectator overview mode, both full screen and in the picture-in-picture
+- Fixed monsters on a `path_corner` route stopping or walking to a random place after walking around something, such as a crate or player. This was a bug in SBO 1.38
+- Fixed monsters being unkillable under certain conditions. This was a bug in SBO 1.38
+- Fixed trains using a studio model showing in the wrong place while moving
+- Fixed trains on a `path_track` jumping in corners for players riding them, more so with a high ping
+- Fixed player view sinking into the floor on lifts going up, and floating above it on lifts going down
+- Fixed other players sinking into the floor or floating on moving lifts and trains
+- Fixed player view shaking when spectating a player on a moving lift in first person
+- Fixed lifts and trains no longer moving smoothly after some time on a server, until the game was restarted
+- Fixed developer icons on the scoreboard showing on top of the open objectives list
+- Fixed the keyboard options showing the old keys again after pressing Apply, and losing the new keys with the next change
+- Fixed the sound and animation of a web page briefing or message of the day continuing after its window was closed
+- Fixed the objectives panel covering a spectator's picture-in-picture
+- Fixed a scoped weapon staying zoomed in when a `trigger_camera` takes over the view
+
+### For mappers
+
+- New entity `func_prop_zone`: a special brush entity used with `env_static`, `env_model` and `env_sky` to show only to players inside the area
+- Added `func_playerclip`, same thing as `func_monsterclip` but only blocks players
+- Added the key Ignore Friendly Damage to Cops
+- `trigger_objective` has a new Stay hidden until triggered flag, which keeps a step of a group off the list until it is triggered
+- `trigger_camera` has a new Movement continuation key, which sets where the camera starts when it is triggered again: where it is, back at its first position, or on to the next `path_corner`
+- `monster_grunt_repel` and `monster_grunt_hunter_repel` have a new Repeatable flag, which sends a Fed every time they are triggered, and a new Spawn position key, which sets where the rope comes down
+- Monsters under a rappelling Fed now move out of the way
+- `env_static` and `env_model` have a new Draw only in zones key, which shows the model only to players inside the `func_prop_zone` areas you name. This improves the frame rate, and models no longer show through adjacent sky areas
+- `env_sky` has a new Sky of these zones key, which gives each `func_prop_zone` area its own 3D sky. Players see the 3D sky of the area they are in, no trigger needed
+- `env_sky` has a new Activator only flag, which changes the 3D sky only for the player who triggered it, until they trigger another Activator only `env_sky` or respawn
+- `env_tutor` messages, and `env_overlay` with the All Players flag, now also show to dead players and spectators. Previously, only alive players saw them
+- `env_tutor` messages are now larger, and scale better with higher resolutions
+- `env_static` has a new Draw distance key, which allows you to set how far away players can see the model. Default is 0 (any distance)
+- `vgui_screen` has a new Update distance key, which allows you to set how far away players can see the screen update. Default is each player's `worldscreen_update_dist` setting (1024 units by default)
+- `env_particle` effects placed in the sky room now show in the 3D sky
+- Improved `vgui_screen` performance
+- World screens now replicate their current status to all players
+- You now see where other players are aiming on a world screen
+- All movie screens (`vgui_screen`) in view now play at the same time. Previously, only the two nearest screens played, and the others froze on their last frame, due to performance issues
+- Improved `env_static` performance for models without any animation. On a test map with 859 `env_static` models, average frame time went from 13.4 ms to 6.7 ms
+- `env_static` models now load in faster after joining a map, starting with the ones in the player's own `func_prop_zone`
+- On maps with several sky rooms, an `env_static` with the In the 3D sky flag now only shows in the sky of its own room. Previously, it showed in every 3D sky
+- The server console now names the first `env_static` left out when a map goes over the limit (1024 `env_static` models, or 256 different model files). Previously, this message only showed with `developer 1` set in the console
+- Fixed large `env_static` models disappearing when their origin was behind a wall, even though part of the model was still in view
+- Fixed a `vgui_screen` not being removed by a Kill target
+- Fixed world screen buttons with several commands firing only the first one
+- Fixed the next click on a world screen doing nothing after a page change, until the mouse moved
+- Fixed keys left out of an entity losing their default values after a map reload, such as `info_waypoint` markers turning black
+- Fixed `max_round` using the last map's round limit instead of 5 when no Maximum rounds value is set. This was a bug in SBO 1.38
+- Fixed the Object Hint Template mark on turning brush entities, such as an open `func_door_rotating`, showing at the hinge instead of on the door
+- Fixed Object Hints having the wrong size for weapons lying on the floor
+- Fixed players not being able to open a `func_door` or `func_door_rotating` that has the Use Only flag and Obey Trigger Mode set. Pressing use now opens or closes it
+- Fixed players not being able to climb a `func_ladder` that was moved or has an origin brush
+- Fixed a `trigger_camera` drifting on after it ends on its path
+- `func_tank`, `func_tanklaser`, `func_tankmortar` and `func_tankrocket` with a Behavior/Classification set now look for enemies up to 2048 units away when Maximum target range is 0, instead of 512
+- `func_tank`, `func_tanklaser`, `func_tankmortar` and `func_tankrocket` with a Behavior/Classification set now prefer an enemy they can see over one behind a wall
+
 ## [2.3.1]
 
 ### Fixed

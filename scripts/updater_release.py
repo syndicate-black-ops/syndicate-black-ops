@@ -13,24 +13,19 @@
       (a case-only rename) go on the remove list, so a case-sensitive install (Linux) does not keep both names
       --remove: game paths to delete (old files no installed.json lists); a case-only variant of a shipped name is
       allowed (the game removes it only where it is a separate file, never the new file on Windows)
-  updater_release.py sign <manifest.json> --slhdsa (--key PEM_FILE | --key-env VAR) [-o manifest.json.slhdsa]
+  updater_release.py sign <manifest.json> (--key PEM_FILE | --key-env VAR) [-o manifest.json.slhdsa]
       SLH-DSA-SHA2-256s signature (FIPS 205, pure, empty context; 29,792 bytes), the one the game checks; needs
       OpenSSL 3.5 or newer, refuses any other key type, checks the signature with the key's public half. The key is
       never printed (VAR holds the PEM text, e.g. the secret SBO_UPDATE_SLHDSA_KEY)
-  updater_release.py sign <manifest.json> (--key PEM_FILE | --key-env VAR) [-o manifest.json.sig]
-      Ed25519 signature (64 bytes, secret SBO_UPDATE_SIGNING_KEY) for games before 2.3.0; only while
-      SBO_UPDATE_LEGACY_ED25519 is ON in src/cl_dll/updater/updater.cmake
-  updater_release.py verify <manifest.json> <manifest.json.slhdsa> --slhdsa --pubkey HEX128
-  updater_release.py verify <manifest.json> <manifest.json.sig> [--pubkey HEX64]
-      Ed25519; the public key defaults to ED25519_LEGACY_PUBKEY (the key games before 2.3.0 carry)
-  updater_release.py pubkey [--slhdsa] (--key PEM_FILE | --key-env VAR)
-      the public key in hex: 128 digits (SLH-DSA, CMake's SBO_UPDATE_SLHDSA_PUBKEY) or 64 (Ed25519)
+  updater_release.py verify <manifest.json> <manifest.json.slhdsa> --pubkey HEX128
+  updater_release.py pubkey (--key PEM_FILE | --key-env VAR)
+      the public key in hex, 128 digits (CMake's SBO_UPDATE_SLHDSA_PUBKEY)
   updater_release.py zip <folder> -o <zip>
       a zip of <folder>'s contents (deflate), for test releases
   updater_release.py publish <tag> <dir> [--notes NOTES.md] [--prerelease] [--title T] [--repo owner/name]
-      a draft release <tag> with every sbo-*.zip, SHA256SUMS, manifest.json, manifest.json.slhdsa and (while
-      SBO_UPDATE_LEGACY_ED25519 is ON) manifest.json.sig in <dir>, refused before anything is created when one of
-      them is missing (or manifest.json.sig is there with the switch OFF); once
+      a draft release <tag> with every sbo-*.zip, SHA256SUMS, manifest.json and manifest.json.slhdsa in <dir>,
+      refused before anything is created when one of them is missing, when <dir> holds a manifest.json.sig (the
+      signature of releases up to 2.3.1) or when the release text lacks NO_AUTO_UPDATE_COMMENT; once
       every asset is on it (name and size checked) it is published in one step and marked Latest
       (releases/latest/download/... points at it); a --prerelease is never Latest; --repo defaults to
       SBO_UPDATE_REPO in src/cl_dll/updater/updater.cmake (the one place the repository is named)
@@ -39,8 +34,8 @@
       prints a version's section of CHANGELOG.md: the text under "## [x.y.z]" without the heading, then a line
       linking the full changelog on GitHub (--no-link leaves it out); "v2.1.0" and "2.1.0" both work, and a
       pre-release (2.1.0-rc1) without its own section takes 2.1.0's; fails when the section is missing or empty.
-      With SBO_UPDATE_LEGACY_ED25519 OFF the text ends with NO_AUTO_UPDATE_COMMENT, hidden on GitHub's page: games
-      before 2.3.0 (which cannot check SLH-DSA) see "[no auto-update]" and send the player to the download page.
+      The text ends with NO_AUTO_UPDATE_COMMENT, hidden on GitHub's page: games before 2.3.0 (which cannot check
+      SLH-DSA) see "[no auto-update]" and send the player to the download page.
       Fails when a line of a section after OLD_WINDOW_LAST_VERSION is longer than OLD_WINDOW_LINE_MAX
   updater_release.py check-changelog
       CHANGELOG.md parses: valid version headings, newest first, no empty groups or sections, the newest version
@@ -65,8 +60,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREFIX = "syndicate/"
 # these keep a player's edits; the new version is written beside them as <name>.new
 KEEP_USER_CHANGES = {"server.cfg", "listenserver.cfg", "mapcycle.txt", "motd.txt", "user.scr", "settings.scr"}
-# the Ed25519 public key games before 2.3.0 carry; their releases' manifest.json.sig is checked against it
-ED25519_LEGACY_PUBKEY = "a69945cca320a9dc327585284d9a423d93950dbbf049627311e6c999aaf964d8"
 # SLH-DSA-SHA2-256s: SubjectPublicKeyInfo DER header (OID 2.16.840.1.101.3.4.3.24) before the 64-byte key
 SLHDSA_SPKI_PREFIX = bytes.fromhex("3050300b0609608648016503040318034100")
 SLHDSA_PUBKEY_BYTES = 64
@@ -288,37 +281,24 @@ def verify_file(spki, manifest, sig):
 
 
 def cmd_sign(a):
-    if a.slhdsa:
-        need_slhdsa_openssl()
-        out = a.out or a.manifest + ".slhdsa"
-        with KeyFile(a) as key:
-            pub = slhdsa_pubkey_of(key)
-            openssl(["pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", a.manifest, "-out", out])
-        if os.path.getsize(out) != SLHDSA_SIG_BYTES:
-            os.remove(out)
-            die("unexpected signature size (not %d bytes)" % SLHDSA_SIG_BYTES)
-        if not verify_file(SLHDSA_SPKI_PREFIX + pub, a.manifest, out):
-            os.remove(out)
-            die("the new signature does not verify with the key's public half")
-        print("signed (SLH-DSA-SHA2-256s): %s" % out)
-        return
-    out = a.out or a.manifest + ".sig"
+    need_slhdsa_openssl()
+    out = a.out or a.manifest + ".slhdsa"
     with KeyFile(a) as key:
+        pub = slhdsa_pubkey_of(key)
         openssl(["pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", a.manifest, "-out", out])
-    if os.path.getsize(out) != 64:
-        die("unexpected signature size")
-    print("signed (Ed25519): %s" % out)
+    if os.path.getsize(out) != SLHDSA_SIG_BYTES:
+        os.remove(out)
+        die("unexpected signature size (not %d bytes)" % SLHDSA_SIG_BYTES)
+    if not verify_file(SLHDSA_SPKI_PREFIX + pub, a.manifest, out):
+        os.remove(out)
+        die("the new signature does not verify with the key's public half")
+    print("signed (SLH-DSA-SHA2-256s): %s" % out)
 
 
 def cmd_pubkey(a):
-    if a.slhdsa:
-        need_slhdsa_openssl()
-        with KeyFile(a) as key:
-            print(slhdsa_pubkey_of(key).hex())
-        return
+    need_slhdsa_openssl()
     with KeyFile(a) as key:
-        der = openssl(["pkey", "-in", key, "-pubout", "-outform", "DER"])
-    print(der[-32:].hex())
+        print(slhdsa_pubkey_of(key).hex())
 
 
 def parse_hex(text, nbytes):
@@ -328,20 +308,13 @@ def parse_hex(text, nbytes):
 
 
 def cmd_verify(a):
-    if a.slhdsa:
-        need_slhdsa_openssl()
-        if not a.pubkey:
-            die("verify --slhdsa needs --pubkey (128 hex digits)")
-        pub = parse_hex(a.pubkey, SLHDSA_PUBKEY_BYTES)
-        if os.path.getsize(a.sig) != SLHDSA_SIG_BYTES:
-            die("signature does NOT match (%s is not %d bytes)" % (a.sig, SLHDSA_SIG_BYTES))
-        spki = SLHDSA_SPKI_PREFIX + pub
-    else:
-        # SubjectPublicKeyInfo for Ed25519 + the raw key
-        spki = bytes.fromhex("302a300506032b6570032100") + parse_hex(a.pubkey or ED25519_LEGACY_PUBKEY, 32)
-    if not verify_file(spki, a.manifest, a.sig):
+    need_slhdsa_openssl()
+    pub = parse_hex(a.pubkey, SLHDSA_PUBKEY_BYTES)
+    if os.path.getsize(a.sig) != SLHDSA_SIG_BYTES:
+        die("signature does NOT match (%s is not %d bytes)" % (a.sig, SLHDSA_SIG_BYTES))
+    if not verify_file(SLHDSA_SPKI_PREFIX + pub, a.manifest, a.sig):
         die("signature does NOT match")
-    print("signature OK (%s)" % ("SLH-DSA-SHA2-256s" if a.slhdsa else "Ed25519"))
+    print("signature OK (SLH-DSA-SHA2-256s)")
 
 
 def cmd_zip(a):
@@ -449,7 +422,8 @@ def project_version():
 
 
 def changelog_notes(version, repo=None, link=True, path=None):
-    """The release text for <version>: its CHANGELOG.md section without the heading, plus a full-changelog link."""
+    """The release text for <version>: its CHANGELOG.md section without the heading, a full-changelog link and the
+    hidden NO_AUTO_UPDATE_COMMENT."""
     path = path or CHANGELOG
     version = version[1:] if version.startswith("v") else version
     check_version(version)
@@ -474,12 +448,11 @@ def changelog_notes(version, repo=None, link=True, path=None):
         die("%s: %s; split it into shorter entries" % (path, "; ".join(errs)))
     if link:
         text += "\n\n[Full changelog](https://github.com/%s/blob/main/CHANGELOG.md)" % (repo or default_repo())
-    if not legacy_ed25519():
-        text += "\n\n" + NO_AUTO_UPDATE_COMMENT
-        if len((text + "\n").encode("utf-8")) > MAX_NOTES_BYTES:
-            die("the release text is over %d bytes: games before 2.3.0 would not read the hidden %s at its end"
-                % (MAX_NOTES_BYTES, NO_AUTO_UPDATE_COMMENT))
-    return text + "\n"
+    text += "\n\n" + NO_AUTO_UPDATE_COMMENT + "\n"
+    if len(text.encode("utf-8")) > MAX_NOTES_BYTES:
+        die("the release text is over %d bytes: games before 2.3.0 would not read the hidden %s at its end"
+            % (MAX_NOTES_BYTES, NO_AUTO_UPDATE_COMMENT))
+    return text
 
 
 def cmd_notes(a):
@@ -496,15 +469,6 @@ def cmd_check_changelog(a):
     print("CHANGELOG.md: ok (newest [%s])" % project_version())
 
 
-def legacy_ed25519():
-    """SBO_UPDATE_LEGACY_ED25519 in updater.cmake: True while releases also carry the Ed25519 manifest.json.sig"""
-    with open(UPDATER_CMAKE) as f:
-        m = re.search(r"^set\(SBO_UPDATE_LEGACY_ED25519 (ON|OFF)\)", f.read(), re.M)
-    if not m:
-        die("no set(SBO_UPDATE_LEGACY_ED25519 ON|OFF) in src/cl_dll/updater/updater.cmake")
-    return m.group(1) == "ON"
-
-
 def default_repo():
     with open(UPDATER_CMAKE) as f:
         m = re.search(r'set\(SBO_UPDATE_REPO "([^"]*)"', f.read())
@@ -515,16 +479,15 @@ def default_repo():
 
 def cmd_publish(a):
     repo = a.repo or default_repo()
-    legacy = legacy_ed25519()
-    signed = ("manifest.json", "manifest.json.slhdsa") + (("manifest.json.sig",) if legacy else ())
+    needed = ("manifest.json", "manifest.json.slhdsa", "SHA256SUMS")
     files = sorted(os.path.join(a.dir, f) for f in os.listdir(a.dir)
-                   if (f.startswith("sbo-") and f.endswith(".zip")) or f in signed + ("SHA256SUMS",))
+                   if (f.startswith("sbo-") and f.endswith(".zip")) or f in needed)
     names = [os.path.basename(f) for f in files]
-    missing = [n for n in signed + ("SHA256SUMS",) if n not in names]
+    missing = [n for n in needed if n not in names]
     if missing:
         die("%s has no %s" % (a.dir, ", ".join(missing)))
-    if not legacy and os.path.exists(os.path.join(a.dir, "manifest.json.sig")):
-        die("SBO_UPDATE_LEGACY_ED25519 is OFF, but %s holds manifest.json.sig: no release is signed with Ed25519 any more"
+    if os.path.exists(os.path.join(a.dir, "manifest.json.sig")):
+        die("%s holds manifest.json.sig, a signature of releases up to 2.3.1: releases carry only manifest.json.slhdsa"
             % a.dir)
     if os.path.getsize(os.path.join(a.dir, "manifest.json.slhdsa")) != SLHDSA_SIG_BYTES:
         die("manifest.json.slhdsa is not %d bytes" % SLHDSA_SIG_BYTES)
@@ -541,11 +504,10 @@ def cmd_publish(a):
         with tmp:
             tmp.write(changelog_notes(a.tag, repo))
         notes = tmp.name
-    if not legacy:
-        with open(notes, encoding="utf-8") as f:
-            if NO_AUTO_UPDATE_COMMENT not in f.read():
-                die("SBO_UPDATE_LEGACY_ED25519 is OFF: the release text must carry %s (updater_release.py notes adds it)"
-                    % NO_AUTO_UPDATE_COMMENT)    # a draft first (invisible to players and to releases/latest), every asset uploaded and checked, then published
+    with open(notes, encoding="utf-8") as f:
+        if NO_AUTO_UPDATE_COMMENT not in f.read():
+            die("the release text must carry %s (updater_release.py notes adds it)" % NO_AUTO_UPDATE_COMMENT)
+    # a draft first (invisible to players and to releases/latest), every asset uploaded and checked, then published
     # in one step: a release is never visible without its assets
     cmd = ["gh", "release", "create", a.tag, "--repo", repo, "--draft", "--title", a.title or m["version"],
            "--notes-file", notes] + (["--prerelease"] if a.prerelease else []) + files
@@ -581,13 +543,11 @@ def main():
         s = sub.add_parser(name)
         if name == "sign":
             s.add_argument("manifest"); s.add_argument("-o", "--out")
-        s.add_argument("--slhdsa", action="store_true", help="SLH-DSA-SHA2-256s (default: Ed25519)")
         g = s.add_mutually_exclusive_group(required=True)
         g.add_argument("--key"); g.add_argument("--key-env")
         s.set_defaults(fn=fn)
-    s = sub.add_parser("verify"); s.add_argument("manifest"); s.add_argument("sig"); s.add_argument("--pubkey")
-    s.add_argument("--slhdsa", action="store_true", help="SLH-DSA-SHA2-256s (default: Ed25519)")
-    s.set_defaults(fn=cmd_verify)
+    s = sub.add_parser("verify"); s.add_argument("manifest"); s.add_argument("sig")
+    s.add_argument("--pubkey", required=True); s.set_defaults(fn=cmd_verify)
     s = sub.add_parser("zip"); s.add_argument("folder"); s.add_argument("-o", "--out", required=True); s.set_defaults(fn=cmd_zip)
     s = sub.add_parser("publish"); s.add_argument("tag"); s.add_argument("dir")
     s.add_argument("--notes", help="release text file (default: the tag's section of CHANGELOG.md)")

@@ -1,5 +1,6 @@
 // SBO 2.0: a world screen layout (ui/scripts/screens/<name>.res) as the in-game world screen editor edits it
-// (vgui2/sbo_worldscreen_editor.cpp; docs/WORLD_SCREENS.md "Editor").
+// (cl_dll/vgui2/sbo_worldscreen_editor.cpp; docs/WORLD_SCREENS.md "Editor") and as the server reads the names of its
+// buttons (dlls/vgui_screen.cpp).
 //
 // The layout's text is the document: a change rewrites only the value it touches (or adds or removes that one
 // "key" "value" line, or a control's whole section), so comments, the order of the keys and keys the editor does not

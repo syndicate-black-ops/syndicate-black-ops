@@ -103,6 +103,34 @@ public:
 	// GL&D3D vs. Software renderer finishing functions
 	virtual void StudioRenderFinal_Software ( void );
 	virtual void StudioRenderFinal_Hardware ( void );
+	// SBO 2.3: the engine's StudioDrawPoints without the submodel's meshes that hide[] names
+	void StudioDrawPointsWithout ( mstudiomodel_t *model, const bool *hide );
+	// one of StudioRenderFullbright's passes: a body part without the meshes whose texture is hidden
+	void StudioDrawLightingPass ( int part, int body, unsigned int hidden, int skin );
+	// SBO 2.0: env_static baked vertex light (static_props_light.cpp): the colors the current env_static is drawn with
+	// (OpenGL) and the header with its textures; NULL: the engine draws it
+	const unsigned char *StudioBakedLight ( studiohdr_t **pptexhdr );
+	// draws it with these colors, each mesh by the flags of its texture; 0: not drawn, the engine draws it
+	int StudioDrawBakedProp ( void );
+	void StudioDrawBakedMesh ( const struct sps_mesh_t &m, const mstudiotexture_t *tex, const unsigned char *rgb );
+	// its meshes with one kind of light (SPS_LIGHT_*), drawn by the engine
+	void StudioDrawBakedMeshes ( studiohdr_t *texhdr, int light );
+	// its dynamic and entity lights, added by the engine in an additive pass
+	void StudioDrawBakedPropDynamic ( studiohdr_t *texhdr, bool elight );
+	// a submodel's vertices with the current bones, for StudioDrawBakedMesh
+	void StudioBakedVerts ( const mstudiomodel_t *submodel );
+	void StudioDrawStaticMesh ( const studiohdr_t *texhdr, int part, int index, bool engineLight );
+	// SBO 2.3: env_statics that stand still, drawn from OpenGL buffers (static_props_draw.cpp)
+	int StudioDrawStaticProps ( int flags );
+	studiohdr_t *StudioStaticPropPose ( cl_entity_t *ent );
+	int StudioMeasureStaticProp ( struct static_draw_t *d, const studiohdr_t *texhdr, int *triangles );
+	bool StudioBuildStaticProp ( struct static_draw_t *d );
+	void StudioColorStaticProp ( struct static_draw_t *d, const struct static_prop_gamma_t &gamma );
+	bool StudioAddLightStaticProp ( struct static_draw_t *d, const struct static_prop_gamma_t &gamma, int ambient, int shade );
+	bool StudioLightStaticProp ( struct static_draw_t *d, bool dynamic );
+	void StudioDrawStaticProp ( struct static_draw_t *d );
+	void StudioDrawStaticMirrors ( struct static_draw_t *d, unsigned int mirrors );
+	void StudioDrawStaticChrome ( struct static_draw_t *d, const struct sps_group_t *group, bool added );
 
 	// Player specific data
 	// Determine pitch and blending amounts for players
@@ -229,5 +257,9 @@ public:
 	// The mirrors StudioFindMirrors found (indices for Mirror_Get)
 	int				m_iMirrorList[ 32 ];
 };
+
+// The engine's light sample for an entity, from its info_light_origin when it has one; rotation: the engine's rotation
+// matrix, with the entity's origin
+void StudioDynamicLight_LightOrigin ( cl_entity_t *ent, alight_t *lighting, float (*rotation)[3][4] );
 
 #endif // STUDIOMODELRENDERER_H

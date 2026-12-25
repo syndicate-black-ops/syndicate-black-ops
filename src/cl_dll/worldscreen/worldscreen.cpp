@@ -7,7 +7,8 @@
 //   worldscreen_status     the screens, aim, and the GL findings (FBO support, render targets, engine GL state)
 //   worldscreen_debug 0    1: state changes, GL errors, engine GL state checks, 2: also every render / draw
 //   worldscreen_rate 10    texture updates per second (only while the screen can be seen, see below)
-//   worldscreen_update_dist 1024   no texture updates beyond this distance (the quad keeps its last image)
+//   worldscreen_update_dist 1024   no texture updates beyond this distance (the quad keeps its last image); a
+//                          vgui_screen's "updatedist" replaces it for that screen (> 0 units, -1 no limit)
 //
 // Placement (the server's vgui_screen, SBO Source's rule): the entity's origin is the lower-left corner seen from
 // the front, the screen faces along the entity's angles (forward vector), "width" runs to the viewer's right (the
@@ -31,18 +32,26 @@
 //
 // Visibility (worldscreen.h, 5.), per screen and view drawn: the quad is drawn, and counts as seen, only from its
 // front side, with a corner inside the engine's view frustum (triangle API WorldToScreen) and the screen's box in
-// the view's PVS (triangle API BoxInPVS). It is repainted only when seen within worldscreen_update_dist and not
+// the view's PVS (triangle API BoxInPVS). It is repainted only when seen within its update distance (the screen's
+// "updatedist", else worldscreen_update_dist; no limit for -1) and not
 // hidden by the world: point traces (world only) from the eye to the four corners and the center, at most
 // worldscreen_rate times a second; one clear trace is enough.
+//
+// Clicks (docs/WORLD_SCREENS.md, "Everybody sees the same screen"): a click on a button is played here at once and
+// goes to the server by the button's name ("vgui_screen_click"); the server sends it to every player, this one too.
+// worldscreen_clicks.h keeps this player's screen the same as the others' when clicks and the map's changes cross.
 //
 // SBO world: compiled with SBO's client include paths + sbo_compat.h. No Source SDK headers.
 //===============================================================//
 
 #include <vector> // before cl_util.h (min / max macros)
+#include "worldscreen_clicks.h"
+#include "worldscreen_cursors.h"
 
 #include "hud.h"
 #include "cl_util.h"
 #include "const.h"
+#include "demo_api.h"
 #include "event_api.h"
 #include "parsemsg.h"
 #include "pm_defs.h"
@@ -71,6 +80,7 @@ bool ServerMenu_HidesHud(); // vgui2/sbo_server_menu_bridge.cpp
 
 namespace
 {
+const char *const CURSOR_PICTURE = "ui/gfx/vgui/worldscreen_cursor.tga"; // the other players' arrows
 cvar_t *s_pDebug;
 cvar_t *s_pRate;
 cvar_t *s_pUpdateDist;
@@ -101,6 +111,10 @@ struct Screen
 	bool movie = false;            // WSCREEN_FLAG_MOVIE: shows a movie (worldscreen_video.cpp), no panel
 	int pixelWide = 0, pixelTall = 0;
 	float inputDist = 0;
+	int updateDist = 0;            // "updatedist": 0 worldscreen_update_dist, > 0 units, < 0 no limit
+	bool sharesClicks = false;     // the server knows the layout's buttons: clicks go to every player
+	bool preview = false;          // shows the editor's layout text instead of its file: clicks stay here
+	worldscreen::WaitingClicks waiting; // this player's clicks the server has not answered yet
 	float corners[4][3] = {};      // top-left, top-right, bottom-right, bottom-left
 	float center[3] = {};
 	float normal[3] = {};          // unit, front side
@@ -180,6 +194,28 @@ int s_iAimSlot = -1;              // the screen the view ray hits (front side, w
 int s_iAimX = -1, s_iAimY = -1;   // panel pixel (-1: a held click keeps a screen the ray left)
 int s_iPressSlot[2] = { -1, -1 }; // [0] attack, [1] attack2: the screen that got the press
 double s_flLastAimPrint = -1.0;
+
+// The other players who aim at a screen: an arrow each, found anew for every view from their entities
+struct OtherPlayer
+{
+	float angles[3] = {};         // his entity's angles, before his model is drawn (that changes them)
+	int message = -1;             // of the state they came with
+	worldscreen::PlayerEye eye;
+	double lastPrint = -1.0;
+};
+OtherPlayer s_Others[MAX_CLIENTS + 1];
+struct OtherCursor
+{
+	int slot;
+	float point[3];
+	float dist;                   // his eyes to that point
+};
+OtherCursor s_Cursors[MAX_CLIENTS];
+int s_iCursors = 0;
+bool s_bCursorPictureFailed = false;
+
+int s_iClickNumber = 0;           // this player's last click; goes on over map changes, as the server's record of it does
+wscreen_limit_t s_ClickLimit;
 
 float CvarValue(cvar_t *cv, float def)
 {
@@ -574,7 +610,7 @@ bool WorthRepaint(int slot, const float *eye)
 	Screen &s = s_Screens[slot];
 	float toEye[3];
 	Sub(eye, s.center, toEye);
-	const float maxDist = CvarValue(s_pUpdateDist, 1024);
+	const float maxDist = s.updateDist < 0 ? 0.0f : s.updateDist > 0 ? (float)s.updateDist : CvarValue(s_pUpdateDist, 1024);
 	if (maxDist > 0 && Dot(toEye, toEye) > maxDist * maxDist)
 		return false;
 
@@ -627,6 +663,171 @@ void SetAim(int slot, int px, int py)
 	}
 }
 
+// The nearest screen a player's view ray hits (only: that one or none, -1 any), with the panel pixel and the ray length
+int AimedScreen(const float *eye, const float *dir, int only, int &px, int &py, float &dist)
+{
+	int best = -1;
+	for (int i = 0; i < WORLDSCREEN_MAX; i++)
+	{
+		// display-only screens (spawnflag "Input Disabled") are never aimed at: no cursor, fire works as usual
+		if (!Usable(s_Screens[i]) || (s_Screens[i].flags & WSCREEN_FLAG_NOINPUT) || (only >= 0 && i != only))
+			continue;
+		int x, y;
+		float d;
+		if (TraceScreen(s_Screens[i], eye, dir, x, y, d) && (best < 0 || d < dist))
+		{
+			best = i;
+			px = x;
+			py = y;
+			dist = d;
+		}
+	}
+	return best;
+}
+
+// Where the other players aim: their eyes and angles against the screens, as for this player's own view (UpdateAim).
+void FindOtherCursors()
+{
+	s_iCursors = 0;
+	cl_entity_t *local = gEngfuncs.GetLocalPlayer();
+	if (!local || gHUD.m_iIntermission)
+		return;
+	bool any = false;
+	for (int i = 0; i < WORLDSCREEN_MAX && !any; i++)
+		any = Usable(s_Screens[i]) && !(s_Screens[i].flags & (WSCREEN_FLAG_NOINPUT | WSCREEN_FLAG_NOCURSOR));
+	if (!any)
+		return;
+
+	static cvar_t *pInterp = gEngfuncs.pfnGetCvarPointer("ex_interp");
+	const double now = gEngfuncs.GetClientTime();
+	for (int i = 1; i <= gEngfuncs.GetMaxClients() && i <= MAX_CLIENTS; i++)
+	{
+		OtherPlayer &p = s_Others[i];
+		const cl_entity_t *e = gEngfuncs.GetEntityByIndex(i);
+		// in this frame's entities, alive (the dead and spectators don't walk, swim, climb or fly)
+		if (!e || i == local->index || !e->player || p.message != e->curstate.messagenum ||
+		    e->curstate.messagenum != local->curstate.messagenum || (e->curstate.effects & EF_NODRAW) ||
+		    (e->curstate.movetype != MOVETYPE_WALK && e->curstate.movetype != MOVETYPE_FLY &&
+		        e->curstate.movetype != MOVETYPE_NOCLIP))
+			continue;
+
+		float angles[3];
+		worldscreen::ViewAngles(p.angles, angles);
+		vec3_t fwd, right, up;
+		gEngfuncs.pfnAngleVectors(angles, fwd, right, up);
+		const float eye[3] = { e->origin[0], e->origin[1],
+			worldscreen::EyeZ(p.eye, e->origin[2], e->curstate.usehull == 1, now, CvarValue(pInterp, 0.1f)) };
+		const float dir[3] = { fwd[0], fwd[1], fwd[2] };
+		int px, py;
+		float dist;
+		const int slot = AimedScreen(eye, dir, -1, px, py, dist);
+		if (slot < 0 || (s_Screens[slot].flags & WSCREEN_FLAG_NOCURSOR))
+			continue;
+		OtherCursor &c = s_Cursors[s_iCursors++];
+		c.slot = slot;
+		c.dist = dist;
+		for (int k = 0; k < 3; k++)
+			c.point[k] = eye[k] + dir[k] * dist;
+
+		if (worldscreen::DebugLevel() > 0 && (p.lastPrint < 0 || now < p.lastPrint || now - p.lastPrint >= 0.5))
+		{
+			p.lastPrint = now;
+			worldscreen::Printf("worldscreen: player %d aims at screen %d (entity %d) panel (%d, %d)\n", i, slot,
+			    s_Screens[slot].entindex, px, py);
+		}
+	}
+}
+
+// The arrows of the other players on this screen, over what was drawn of it
+void DrawOtherCursors(int slot, const Screen &s)
+{
+	bool any = false;
+	for (int i = 0; i < s_iCursors && !any; i++)
+		any = s_Cursors[i].slot == slot;
+	if (!any)
+		return;
+
+	if (!wsgl::HasCursorPicture())
+	{
+		if (s_bCursorPictureFailed)
+			return;
+		int size = 0, wide = 0, tall = 0;
+		std::vector<unsigned char> rgba;
+		unsigned char *file = gEngfuncs.COM_LoadFile((char *)CURSOR_PICTURE, 5, &size);
+		const bool ok = worldscreen::ReadCursorPicture(file, size, worldscreen::CURSOR_OPACITY, rgba, wide, tall);
+		if (file)
+			gEngfuncs.COM_FreeFile(file);
+		s_bCursorPictureFailed = !ok || !wsgl::SetCursorPicture(rgba.data(), wide, tall);
+		if (s_bCursorPictureFailed)
+		{
+			worldscreen::DebugPrintf("worldscreen: %s not found, or not a TGA with 32 bits a pixel: no arrows of other "
+			                         "players\n", CURSOR_PICTURE);
+			return;
+		}
+	}
+
+	static std::vector<float> xyz, uv;
+	for (int i = 0; i < s_iCursors; i++)
+	{
+		const OtherCursor &c = s_Cursors[i];
+		if (c.slot != slot)
+			continue;
+
+		const float *poly = &s.corners[0][0], *normal = s.normal;
+		int count = 4;
+		float axes[2][3]; // the panel's right and down
+		if (s.bound)
+		{
+			// the face he aims at, and its texture's axes in the face's plane
+			float p[3];
+			PointToLocal(s, c.point, p);
+			const BoundFace *face = nullptr;
+			for (const BoundFace &f : s.faces)
+			{
+				if (fabsf(Dot(p, f.normal) - f.dist) <= 0.1f && InsidePolygon(f, p, 0.1f))
+				{
+					face = &f;
+					break;
+				}
+			}
+			if (!face)
+				continue;
+			poly = face->world.data();
+			count = (int)face->world.size() / 3;
+			normal = face->worldNormal;
+			for (int a = 0; a < 2; a++)
+			{
+				const float out = Dot(face->vecs[a], face->normal);
+				for (int k = 0; k < 3; k++)
+				{
+					axes[a][k] = 0;
+					for (int j = 0; j < 3; j++)
+						axes[a][k] += s.carAxes[j][k] * (face->vecs[a][j] - face->normal[j] * out);
+				}
+			}
+		}
+		else
+		{
+			Sub(s.corners[1], s.corners[0], axes[0]);
+			Sub(s.corners[3], s.corners[0], axes[1]);
+		}
+		bool flat = true;
+		for (int a = 0; a < 2; a++)
+		{
+			const float len = sqrtf(Dot(axes[a], axes[a]));
+			flat = flat && len > 1e-6f;
+			for (int k = 0; k < 3; k++)
+				axes[a][k] /= flat ? len : 1.0f;
+		}
+		if (!flat || !worldscreen::CutCursor(poly, count, c.point, axes[0], axes[1],
+		                 c.dist * worldscreen::CURSOR_VIEW_SIZE, xyz, uv))
+			continue;
+		for (size_t k = 0; k < xyz.size(); k++)
+			xyz[k] += normal[k % 3] * worldscreen::CURSOR_LIFT;
+		wsgl::DrawCursor(xyz.data(), uv.data(), (int)uv.size() / 2);
+	}
+}
+
 // The view of this frame: which screen does the player aim at?
 void UpdateAim()
 {
@@ -639,23 +840,9 @@ void UpdateAim()
 	const float eye[3] = { v_origin[0], v_origin[1], v_origin[2] };
 	const float dir[3] = { fwd[0], fwd[1], fwd[2] };
 
-	int best = -1, bx = -1, by = -1;
-	float bestDist = 0;
-	for (int i = 0; i < WORLDSCREEN_MAX; i++)
-	{
-		// display-only screens (spawnflag "Input Disabled") are never aimed at: no cursor, fire works as usual
-		if (!canAim || !Usable(s_Screens[i]) || (s_Screens[i].flags & WSCREEN_FLAG_NOINPUT) || (held >= 0 && i != held))
-			continue;
-		int px, py;
-		float dist;
-		if (TraceScreen(s_Screens[i], eye, dir, px, py, dist) && (best < 0 || dist < bestDist))
-		{
-			best = i;
-			bx = px;
-			by = py;
-			bestDist = dist;
-		}
-	}
+	int bx = -1, by = -1;
+	float dist;
+	int best = canAim ? AimedScreen(eye, dir, held, bx, by, dist) : -1;
 	if (best < 0 && held >= 0 && Usable(s_Screens[held]))
 		best = held; // drag: the screen keeps the aim until the click is released, the cursor is off it
 	SetAim(best, bx, by);
@@ -752,6 +939,11 @@ void Define()
 		volume = READ_BYTE();
 		radius = READ_SHORT();
 	}
+	int updateDist = READ_LONG();
+	if (!READ_OK())
+		updateDist = 0; // a server without "updatedist": worldscreen_update_dist
+	const int clicks = READ_BYTE();
+	const bool sharesClicks = READ_OK() && clicks == 1; // a server without it: only this player sees their clicks
 	if (!WScreen_ValidName(panel, WSCREEN_MAX_PANELNAME, 0))
 		return;
 
@@ -779,6 +971,8 @@ void Define()
 	s.entindex = entindex;
 	s.flags = flags;
 	s.inputDist = (float)inputDist;
+	s.updateDist = updateDist;
+	s.sharesClicks = sharesClicks;
 	BuildCorners(s, origin, angles, width, height);
 	for (int i = 0; i < 3; i++)
 	{
@@ -815,6 +1009,8 @@ void Define()
 		if (s.movie)
 			wsvideo::Remove(slot);
 		s.movie = false;
+		s.preview = false;
+		s.waiting.Clear();
 		ReleaseSlot(slot);
 		strcpy(s.panel, panel);
 		s.hasPanel = s_bVGui2 && VGui2_WorldScreen_Create(slot, panel, s.pixelWide, s.pixelTall);
@@ -834,6 +1030,36 @@ void Define()
 		                    "angles %.0f %.0f %.0f, input distance %d, flags %d\n",
 		    slot, entindex, panel, s.pixelWide, s.pixelTall, width, height, origin[0], origin[1], origin[2], angles[0],
 		    angles[1], angles[2], inputDist, flags);
+}
+
+// A click the server sent: of a player, just now, or a kept one (player 0). Another player's: the button looks pressed.
+void OnClick(int slot, int player, int number, const char *button, double age)
+{
+	const double now = gEngfuncs.GetAbsoluteTime();
+	cl_entity_t *local = gEngfuncs.GetLocalPlayer();
+	const bool own = player > 0 && local && local->index == player && !gEngfuncs.pDemoAPI->IsPlayingback();
+	s_Screens[slot].waiting.OnClick(own, number, button, age, now, [&](const char *name, double seconds) {
+		return VGui2_WorldScreen_Click(slot, name, (float)seconds);
+	});
+	if (player > 0 && !own)
+		VGui2_WorldScreen_ShowPress(slot, button);
+}
+
+// The panel as its layout has it; the server sends what is kept after it (WSCREEN_OP_RESET)
+void OnReset(int slot, int number)
+{
+	Screen &s = s_Screens[slot];
+	if (!s.preview)
+	{
+		ReleaseSlot(slot);
+		s.hasPanel = VGui2_WorldScreen_Create(slot, s.panel, s.pixelWide, s.pixelTall);
+	}
+	s.waiting.OnReset(number, gEngfuncs.GetAbsoluteTime(), [&](const char *name, double seconds) {
+		return VGui2_WorldScreen_Click(slot, name, (float)seconds);
+	});
+	if (worldscreen::DebugLevel() > 0)
+		worldscreen::Printf("worldscreen: screen %d starts over, clicks up to %d answered, %d waiting\n", slot, number,
+		    (int)s.waiting.Count());
 }
 
 int MsgFunc_WScreen(const char *, int iSize, void *pbuf)
@@ -890,14 +1116,48 @@ int MsgFunc_WScreen(const char *, int iSize, void *pbuf)
 		char control[WSCREEN_MAX_CONTROLNAME];
 		strncpy(control, READ_STRING(), sizeof(control) - 1);
 		control[sizeof(control) - 1] = 0;
-		const char *value = READ_STRING();
+		char value[WSCREEN_MAX_VALUE];
+		strncpy(value, READ_STRING(), sizeof(value) - 1);
+		value[sizeof(value) - 1] = 0;
+		int age = 0;
+		if (controlOp == WSCREEN_CONTROL_ANIMATION)
+		{
+			age = READ_SHORT() & 0xFFFF;
+			if (!READ_OK())
+				age = 0; // just now
+		}
 		// an animation: "control" is its state group (may be empty), the value the sequence name
 		const bool ok = controlOp == WSCREEN_CONTROL_ANIMATION
 		                    ? (!control[0] || WScreen_ValidName(control, WSCREEN_MAX_CONTROLNAME, 0)) &&
 		                          WScreen_ValidName(value, WSCREEN_MAX_CONTROLNAME, 0)
 		                    : WScreen_ValidName(control, WSCREEN_MAX_CONTROLNAME, 0);
 		if (slot >= 0 && s_Screens[slot].hasPanel && ok)
-			VGui2_WorldScreen_Control(slot, controlOp, control, value);
+		{
+			VGui2_WorldScreen_Control(slot, controlOp, control, value, (float)age / WSCREEN_AGE_PER_SECOND);
+			s_Screens[slot].waiting.OnChange(gEngfuncs.GetAbsoluteTime(), [&](const char *name, double seconds) {
+				return VGui2_WorldScreen_Click(slot, name, (float)seconds);
+			});
+		}
+	}
+	else if (op == WSCREEN_OP_CLICK)
+	{
+		const int player = READ_BYTE();
+		const int number = READ_BYTE();
+		char button[WSCREEN_MAX_CONTROLNAME];
+		strncpy(button, READ_STRING(), sizeof(button) - 1);
+		button[sizeof(button) - 1] = 0;
+		int age = READ_SHORT() & 0xFFFF;
+		if (!READ_OK())
+			age = 0; // just now
+		if (slot >= 0 && s_Screens[slot].hasPanel && !s_Screens[slot].movie &&
+		    WScreen_ValidName(button, WSCREEN_MAX_CONTROLNAME, 0))
+			OnClick(slot, player, number, button, (double)age / WSCREEN_AGE_PER_SECOND);
+	}
+	else if (op == WSCREEN_OP_RESET)
+	{
+		const int number = READ_BYTE();
+		if (slot >= 0 && s_Screens[slot].hasPanel && !s_Screens[slot].movie)
+			OnReset(slot, number);
 	}
 	return 1;
 }
@@ -970,6 +1230,34 @@ bool ClaimRepaint(int slot, bool hasContent, double lastRender)
 		return false; // kept for screens that waited longer
 	s_iRepaintsLeft--;
 	r.pending = false;
+	return true;
+}
+
+bool SendClick(int slot, const char *button, bool plays)
+{
+	if (slot < 0 || slot >= WORLDSCREEN_MAX || !Usable(s_Screens[slot]))
+		return false;
+	Screen &s = s_Screens[slot];
+	if (gEngfuncs.pDemoAPI->IsPlayingback())
+		return false; // the demo's screens show what was on them then
+	if (!s.sharesClicks || s.preview || slot == s_iLocalSlot || !WScreen_ValidName(button, WSCREEN_MAX_CONTROLNAME, 0))
+		return true; // only this player sees it (the server's console has the reason)
+	if ((plays && s.waiting.Full()) ||
+	    !WScreen_Allow(&s_ClickLimit, gEngfuncs.GetClientTime(), 1.0f, WSCREEN_CLICK_RATE, WSCREEN_CLICK_BURST))
+	{
+		if (DebugLevel() > 0)
+			Printf("worldscreen: click on \"%s\" not sent: too many clicks\n", button);
+		return !plays; // nobody is to see it then; a button that only has commands for the server still sends them
+	}
+
+	s_iClickNumber = NextClickNumber(s_iClickNumber);
+	char cmd[128];
+	snprintf(cmd, sizeof(cmd), "vgui_screen_click %d \"%s\" %d", s.entindex, button, s_iClickNumber);
+	if (DebugLevel() > 0)
+		Printf("worldscreen: %s\n", cmd);
+	gEngfuncs.pfnServerCmd(cmd);
+	if (plays)
+		s.waiting.Add(s_iClickNumber, button, gEngfuncs.GetAbsoluteTime());
 	return true;
 }
 
@@ -1175,6 +1463,8 @@ bool EditorPreview(int slot, const char *layoutText)
 	if (ok)
 	{
 		s.hasPanel = true;
+		s.preview = layoutText && *layoutText;
+		s.waiting.Clear();
 		s.pixelWide = w;
 		s.pixelTall = t;
 	}
@@ -1225,7 +1515,24 @@ void WorldScreen_Reset()
 	s_iLocalSlot = -1; // the editor's screen goes with the map
 	wsvideo::RemoveAll();
 	s_bWarnedFull = false;
+	s_bCursorPictureFailed = false;
+	for (OtherPlayer &p : s_Others)
+		p = OtherPlayer();
+	s_iCursors = 0;
 	wsbsp::Reset();
+}
+
+void WorldScreen_Shutdown()
+{
+	wsvideo::Shutdown();
+}
+
+void WorldScreen_AddPlayer(int entindex, const float *angles, int message)
+{
+	if (entindex < 1 || entindex > MAX_CLIENTS)
+		return;
+	memcpy(s_Others[entindex].angles, angles, sizeof(s_Others[entindex].angles));
+	s_Others[entindex].message = message;
 }
 
 bool WorldScreen_Attack(int button, bool down)
@@ -1311,6 +1618,11 @@ void WorldScreen_DrawWorld()
 		s_bDrawnThisFrame = true;
 	}
 
+	// nothing of the 3D world on the spectator's overview map, full screen or inset: no screen is drawn on it, painted
+	// or decoded for it. The screens are placed above all the same: a movie's sound comes from there
+	if (gHUD.m_Spectator.m_bOverviewDrawPass)
+		return;
+
 	bool any = false;
 	for (int i = 0; i < WORLDSCREEN_MAX && !any; i++)
 		any = Usable(s_Screens[i]) || (s_Screens[i].bound && s_Screens[i].present);
@@ -1328,8 +1640,9 @@ void WorldScreen_DrawWorld()
 		return;
 	}
 
-	// This view (main view, spectator inset or overview): each screen skipped from behind, outside the frustum or
+	// This view (main view or a spectator's camera inset): each screen skipped from behind, outside the frustum or
 	// the PVS. The VGUI2 panels render during the engine's VGUI2 paint, after this 3D pass, and only if seen here.
+	FindOtherCursors();
 	const float eye[3] = { v_origin[0], v_origin[1], v_origin[2] };
 	int movieSlots[WORLDSCREEN_MAX], movieCount = 0;
 	float movieDist[WORLDSCREEN_MAX];
@@ -1355,7 +1668,7 @@ void WorldScreen_DrawWorld()
 			s.seen = true;
 		if (!s.bound)
 		{
-			if (s.movie && !wsgl::HasContent(i))
+			if (s.movie && !wsgl::HasContent(wsgl::TextureSlot(i)))
 			{
 				// a movie screen without a picture yet (not among the nearest decoded): black
 				static const float uv[8] = { 0, 0, 1, 0, 1, 1, 0, 1 };
@@ -1364,6 +1677,8 @@ void WorldScreen_DrawWorld()
 				continue;
 			}
 			wsgl::DrawWorldQuad(i, s.corners); // nothing without content yet
+			if (wsgl::HasContent(i))
+				DrawOtherCursors(i, s);
 			continue;
 		}
 		static std::vector<wsgl::WorldPolygon> polys;
@@ -1371,11 +1686,13 @@ void WorldScreen_DrawWorld()
 		for (const BoundFace &f : s.faces)
 			polys.push_back({ f.world.data(), f.uv.data(), (int)f.local.size() / 3, f.repeat });
 		wsgl::DrawWorldPolygons(i, polys.data(), (int)polys.size(), off);
+		if (!off && wsgl::HasContent(i))
+			DrawOtherCursors(i, s);
 	}
 
-	// the nearest WORLDSCREEN_MAX_MOVIE_DECODES movie screens seen get their next picture (shown from the next frame
-	// on); farther ones keep their last picture and catch up with their clock when they are among the nearest again
-	for (int n = 0; n < movieCount && n < WORLDSCREEN_MAX_MOVIE_DECODES; n++)
+	// the movie screens seen, nearest first, get their next picture (decoded on the decode threads, shown from a later
+	// frame on; without a decode thread only the nearest WORLDSCREEN_MAX_MOVIE_DECODES a frame)
+	for (int n = 0; n < movieCount; n++)
 	{
 		int best = n;
 		for (int k = n + 1; k < movieCount; k++)
@@ -1389,8 +1706,8 @@ void WorldScreen_DrawWorld()
 		movieDist[best] = movieDist[n];
 		movieSlots[n] = slot;
 		movieDist[n] = dist;
-		wsvideo::UpdatePicture(slot);
 	}
+	wsvideo::UpdatePictures(movieSlots, movieCount, WORLDSCREEN_MAX_MOVIE_DECODES);
 }
 
 bool WorldScreen_IsScreenFace(int entindex, const float *point)

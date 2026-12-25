@@ -51,7 +51,7 @@ def case_for(key, c):
         apache(t, keys)
         t.wait(0.5)
         t.mark('quiet')
-        t.wait(1.5)
+        t.wait(1.75)                        # the 1.5 s checked below and one long frame (0.25 s at most)
         t.mark('go')
         if c in (1, 10, 11):
             t.flags('player1', '-FL_NOTARGET')

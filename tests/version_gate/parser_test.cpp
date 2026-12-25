@@ -21,15 +21,15 @@ static void Expect( const char *version, bool want )
 int main()
 {
 	// let in
-	Expect( "2.1.0", true );
-	Expect( "2.1.0+1a2b3c4d", true );
-	Expect( "2.1.0+dirty@HEAD-1a2b3c4d", true );
-	Expect( "2.1.0-test.3", true );
-	Expect( "2.1.1", true );
-	Expect( "2.2.0", true );
+	Expect( "2.4.0", true );
+	Expect( "2.4.0+1a2b3c4d", true );
+	Expect( "2.4.0+dirty@HEAD-1a2b3c4d", true );
+	Expect( "2.4.0-test.3", true );
+	Expect( "2.4.1", true );
+	Expect( "2.5.0", true );
 	Expect( "3.0.0", true );
 	Expect( "10.0.0", true );
-	Expect( "02.01.00", true );
+	Expect( "02.04.00", true );
 
 	// refuse
 	Expect( nullptr, false );
@@ -42,6 +42,10 @@ int main()
 	Expect( "2.0.0+0f5efe27", false );
 	Expect( "2.0.1-test.3", false );
 	Expect( "2.0.99", false );
+	Expect( "2.1.0", false );
+	Expect( "2.3.1", false );
+	Expect( "2.3.2+dirty@HEAD-1a2b3c4d", false );
+	Expect( "2.3.99", false );
 	Expect( "2", false );
 	Expect( "2.0", false );
 	Expect( "2.0.", false );

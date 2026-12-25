@@ -17,6 +17,19 @@
 
 #include <string.h>
 
+// SSE2 for the picture conversion on x86 (every CPU the game runs on has it); the 32-bit builds (Linux and Windows)
+// are not compiled for SSE2, so the function asks for it itself and realigns its stack (the engine's main thread
+// may call with a 4-byte aligned stack)
+#if defined( _M_IX86 ) || defined( _M_X64 ) || defined( __i386__ ) || defined( __x86_64__ )
+#include <emmintrin.h>
+#define VIDEO_SSE2 1
+#if defined( __GNUC__ ) || defined( __clang__ )
+#define VIDEO_SSE2_FN __attribute__(( target( "sse2" ), force_align_arg_pointer ))
+#else
+#define VIDEO_SSE2_FN
+#endif
+#endif
+
 #define STB_VORBIS_HEADER_ONLY
 #define STB_VORBIS_NO_STDIO
 #include "stb_vorbis.c"
@@ -432,7 +445,9 @@ namespace
 struct YuvTables
 {
 	int y[256], u1[256], u2[256], v1[256], v2[256];
-	unsigned char clamp[1024];	// index value + 384 (the sums stay within -384 .. 639 after >> 8)
+	// index (sum >> 8) + 384: for every Y, U and V the sums stay within -384 .. 639 after >> 8 (B: Y + U1 at most
+	// (239 * 298 + 128 + 516 * 127) >> 8 = 534, at least (-16 * 298 + 128 - 516 * 128) >> 8 = -277), so no check
+	unsigned char clamp[1024];
 	YuvTables()
 	{
 		for ( int i = 0; i < 256; i++ )
@@ -452,17 +467,68 @@ struct YuvTables
 };
 const YuvTables s_Yuv;
 
-inline unsigned char Clamp8( int sum )
+// one pixel: luma term c, chroma terms r / g / b; written as R G B A
+inline void PutPixel( unsigned char *o, const unsigned char *cl, int c, int r, int g, int b )
 {
-	int i = ( sum >> 8 ) + 384;
-	if ( i < 0 )
-		i = 0;
-	else if ( i > 1023 )
-		i = 1023;
-	return s_Yuv.clamp[i];
+	o[0] = cl[( c + r ) >> 8];
+	o[1] = cl[( c + g ) >> 8];
+	o[2] = cl[( c + b ) >> 8];
+	o[3] = 255;
 }
 }
 
+#if VIDEO_SSE2
+// 8 pixels at a time of a row with one chroma sample per two pixels (4:2:0, 4:2:2), starting on a chroma sample:
+// the same integer sums as the tables (R = (Y - 16) * 298 + (V - 128) * 409 + 128, G = ... - (U - 128) * 100 -
+// (V - 128) * 208, B = ... + (U - 128) * 516, each >> 8 and clamped to 0..255), so the same pixels bit for bit.
+// Returns the pixels done (a multiple of 8, at most count).
+VIDEO_SSE2_FN static int ConvertRow420SSE2( const unsigned char *yrow, const unsigned char *urow,
+	const unsigned char *vrow, unsigned char *o, int count )
+{
+	const __m128i zero = _mm_setzero_si128();
+	const __m128i y16 = _mm_set1_epi16( 16 ), c128 = _mm_set1_epi16( 128 ), round = _mm_set1_epi32( 128 );
+	const __m128i kR = _mm_setr_epi16( 298, 409, 298, 409, 298, 409, 298, 409 );		// (Y, V)
+	const __m128i kG1 = _mm_setr_epi16( 298, -100, 298, -100, 298, -100, 298, -100 );	// (Y, U)
+	const __m128i kG2 = _mm_setr_epi16( -208, 0, -208, 0, -208, 0, -208, 0 );			// (V, 0)
+	const __m128i kB = _mm_setr_epi16( 298, 516, 298, 516, 298, 516, 298, 516 );		// (Y, U)
+	const __m128i alpha = _mm_set1_epi8( (char)0xFF );
+	int x = 0;
+	for ( ; x + 8 <= count; x += 8 )
+	{
+		int u4, v4;
+		memcpy( &u4, urow + ( x >> 1 ), 4 );
+		memcpy( &v4, vrow + ( x >> 1 ), 4 );
+		const __m128i yv = _mm_sub_epi16( _mm_unpacklo_epi8( _mm_loadl_epi64( (const __m128i *)( yrow + x ) ), zero ), y16 );
+		__m128i uv = _mm_sub_epi16( _mm_unpacklo_epi8( _mm_cvtsi32_si128( u4 ), zero ), c128 );
+		__m128i vv = _mm_sub_epi16( _mm_unpacklo_epi8( _mm_cvtsi32_si128( v4 ), zero ), c128 );
+		uv = _mm_unpacklo_epi16( uv, uv );	// each chroma sample for its two pixels
+		vv = _mm_unpacklo_epi16( vv, vv );
+
+		const __m128i yvLo = _mm_unpacklo_epi16( yv, vv ), yvHi = _mm_unpackhi_epi16( yv, vv );
+		const __m128i yuLo = _mm_unpacklo_epi16( yv, uv ), yuHi = _mm_unpackhi_epi16( yv, uv );
+		const __m128i v0Lo = _mm_unpacklo_epi16( vv, zero ), v0Hi = _mm_unpackhi_epi16( vv, zero );
+
+		const __m128i r = _mm_packs_epi32(
+			_mm_srai_epi32( _mm_add_epi32( _mm_madd_epi16( yvLo, kR ), round ), 8 ),
+			_mm_srai_epi32( _mm_add_epi32( _mm_madd_epi16( yvHi, kR ), round ), 8 ) );
+		const __m128i g = _mm_packs_epi32(
+			_mm_srai_epi32( _mm_add_epi32( _mm_add_epi32( _mm_madd_epi16( yuLo, kG1 ), _mm_madd_epi16( v0Lo, kG2 ) ), round ), 8 ),
+			_mm_srai_epi32( _mm_add_epi32( _mm_add_epi32( _mm_madd_epi16( yuHi, kG1 ), _mm_madd_epi16( v0Hi, kG2 ) ), round ), 8 ) );
+		const __m128i b = _mm_packs_epi32(
+			_mm_srai_epi32( _mm_add_epi32( _mm_madd_epi16( yuLo, kB ), round ), 8 ),
+			_mm_srai_epi32( _mm_add_epi32( _mm_madd_epi16( yuHi, kB ), round ), 8 ) );
+
+		const __m128i r8 = _mm_packus_epi16( r, r ), g8 = _mm_packus_epi16( g, g ), b8 = _mm_packus_epi16( b, b );
+		const __m128i rg = _mm_unpacklo_epi8( r8, g8 ), ba = _mm_unpacklo_epi8( b8, alpha );
+		_mm_storeu_si128( (__m128i *)( o + x * 4 ), _mm_unpacklo_epi16( rg, ba ) );
+		_mm_storeu_si128( (__m128i *)( o + x * 4 + 16 ), _mm_unpackhi_epi16( rg, ba ) );
+	}
+	return x;
+}
+#endif
+
+// Y'CbCr to RGBA, one row at a time; the chroma terms of a sample are computed once for the pixels that share it
+// (two in 4:2:0 and 4:2:2), with SSE2 8 pixels at a time; no per-pixel range checks.
 void CVideoDecoder::ConvertFrame( void )
 {
 	VideoDecoderState *s = m_pState;
@@ -482,26 +548,48 @@ void CVideoDecoder::ConvertFrame( void )
 	if ( width <= 0 )
 		return;
 
+	const unsigned char *cl = s_Yuv.clamp + 384;
+	const int px0 = (int)ti.pic_x;
 	unsigned char *out = &m_RGBA[0];
 	for ( int y = 0; y < m_iHeight; y++ )
 	{
 		const int fy = y + (int)ti.pic_y;
 		if ( fy >= yp->height || ( fy >> ys ) >= up->height || ( fy >> ys ) >= vp->height )
 			break;
-		const unsigned char *yrow = yp->data + (ptrdiff_t)fy * yp->stride + ti.pic_x;
+		const unsigned char *yrow = yp->data + (ptrdiff_t)fy * yp->stride + px0;
 		const unsigned char *urow = up->data + (ptrdiff_t)( fy >> ys ) * up->stride;
 		const unsigned char *vrow = vp->data + (ptrdiff_t)( fy >> ys ) * vp->stride;
 		const int row = m_bBottomUp ? m_iHeight - 1 - y : y;
 		unsigned char *o = out + (size_t)row * m_iWidth * 4;
-		for ( int x = 0; x < width; x++ )
+		int x = 0;
+		if ( xs && ( px0 & 1 ) )
 		{
-			const int cx = ( x + (int)ti.pic_x ) >> xs;
-			const int c = s_Yuv.y[yrow[x]];
-			const int u = urow[cx], v = vrow[cx];
-			o[0] = Clamp8( c + s_Yuv.v1[v] );
-			o[1] = Clamp8( c - s_Yuv.u2[u] - s_Yuv.v2[v] );
-			o[2] = Clamp8( c + s_Yuv.u1[u] );
-			o[3] = 255;
+			// an odd picture offset: the first pixel shares its chroma sample with a column left of the picture
+			const int cx = px0 >> 1, u = urow[cx], v = vrow[cx];
+			PutPixel( o, cl, s_Yuv.y[yrow[0]], s_Yuv.v1[v], -s_Yuv.u2[u] - s_Yuv.v2[v], s_Yuv.u1[u] );
+			o += 4;
+			x = 1;
+		}
+		if ( xs )
+		{
+#if VIDEO_SSE2
+			// x + px0 is even here: the row's chroma starts at ( x + px0 ) >> 1
+			x += ConvertRow420SSE2( yrow + x, urow + ( ( x + px0 ) >> 1 ), vrow + ( ( x + px0 ) >> 1 ), o, width - x );
+			o = out + (size_t)row * m_iWidth * 4 + (size_t)x * 4;
+#endif
+			for ( ; x + 1 < width; x += 2 )
+			{
+				const int cx = ( x + px0 ) >> 1, u = urow[cx], v = vrow[cx];
+				const int r = s_Yuv.v1[v], g = -s_Yuv.u2[u] - s_Yuv.v2[v], b = s_Yuv.u1[u];
+				PutPixel( o, cl, s_Yuv.y[yrow[x]], r, g, b );
+				PutPixel( o + 4, cl, s_Yuv.y[yrow[x + 1]], r, g, b );
+				o += 8;
+			}
+		}
+		for ( ; x < width; x++ )
+		{
+			const int cx = ( x + px0 ) >> xs, u = urow[cx], v = vrow[cx];
+			PutPixel( o, cl, s_Yuv.y[yrow[x]], s_Yuv.v1[v], -s_Yuv.u2[u] - s_Yuv.v2[v], s_Yuv.u1[u] );
 			o += 4;
 		}
 	}

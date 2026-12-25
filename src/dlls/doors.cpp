@@ -109,8 +109,9 @@ public:
 
 	// SBO 2.0, from Featureful (halflife-featureful dlls/doors.cpp CBaseDoor, Half-Life 1 SDK license; Sven Co-op's
 	// key): "Obey Trigger Mode" (m_iObeyTriggerMode) for func_door and func_door_rotating. 0 (default): every use type
-	// activates the door when it stands still, as in Half-Life. 1: On opens, Off closes (Toggle activates), only when
-	// it stands still. 2: also while it moves (On reverses a closing door, Off an opening one; Toggle always reverses).
+	// activates the door when it stands still, as in Half-Life. 1: On opens, Off closes (Toggle and a player's +use
+	// activate), only when it stands still. 2: also while it moves (On reverses a closing door, Off an opening one; Toggle
+	// and +use always reverse). +use sends USE_SET, handled as Toggle (Featureful 38a32a78).
 	short	m_iObeyTriggerMode;
 
 	// SBO 2.0, from Featureful (CBaseDoor, Half-Life 1 SDK license; no map sets these keys): "Fire On" targets when
@@ -681,12 +682,12 @@ void CBaseDoor::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE use
 	// SBO 2.0 (Featureful): "Obey Trigger Mode"
 	if ( m_iObeyTriggerMode == 1 )
 	{
-		shouldActivate = atEndPosition && ( useType == USE_TOGGLE || ( m_toggle_state == TS_AT_BOTTOM && useType == USE_ON )
+		shouldActivate = atEndPosition && ( ( useType != USE_OFF && useType != USE_ON ) || ( m_toggle_state == TS_AT_BOTTOM && useType == USE_ON )
 			|| ( m_toggle_state == TS_AT_TOP && useType == USE_OFF ) );
 	}
 	else if ( m_iObeyTriggerMode == 2 )
 	{
-		if ( useType == USE_TOGGLE )
+		if ( useType != USE_OFF && useType != USE_ON )
 			shouldActivate = TRUE;
 		else if ( atEndPosition )
 			shouldActivate = ( m_toggle_state == TS_AT_BOTTOM && useType == USE_ON ) || ( m_toggle_state == TS_AT_TOP && useType == USE_OFF );

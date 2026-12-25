@@ -103,7 +103,7 @@ public:
 	string_t m_iszChildTarget;		// "childtarget": child target (path_corner to walk to)
 	string_t m_iszChildTriggerTarget;	// "childtriggertarget": child TriggerTarget
 	int		 m_iChildTriggerCondition;	// "childtriggercondition": child TriggerCondition
-	string_t m_iszChildFf;			// "Ff": given to the child's own KeyValue (grunts, assassins, turrets)
+	string_t m_iszChildFf;			// "Ff": given to the child's own KeyValue (grunts, barneys, assassins, turrets)
 
 	// SBO 2.0, from Featureful: "spawnorigin" [LP] where the child appears (empty: here), "face_position" [LP] the
 	// point it faces ("*player": the nearest player in play); computed for the activator of the last trigger

@@ -11,7 +11,8 @@
 //   SHORT  order: the mapper's list position (0 = none: after the numbered ones, in the order they became active)
 //   SHORT  sequence: when it became active (1, 2, ... in the map's order of events; 0 = never active, e.g. completed
 //          at map start)
-//   BYTE   counter value, BYTE counter target (target 0 = no counter; a group: its parts done, its parts)
+//   BYTE   counter value, BYTE counter target (target 0 = no counter; a group: its parts done, its parts;
+//          a part that waits hidden, flag 4, isn't counted)
 //   BYTE   the group's slot (a part: "partof"), OBJECTIVE_NO_PARENT: none
 //   STRING text: the objective's text, or "#NAME" for the titles.txt message NAME (at most OBJECTIVE_MAX_TEXT - 1 bytes)
 //=========================================================

@@ -53,6 +53,11 @@ void EndRender();
 bool UploadPicture(int slot, const unsigned char *rgba, int wide, int tall);
 //! A render of the slot has finished at least once since its target was created.
 bool HasContent(int slot);
+//! A movie screen showing the same picture as another one: the slot is drawn with fromSlot's texture (while that one
+//! has content) until its own next UploadPicture; fromSlot -1: its own again.
+void ShowTextureOf(int slot, int fromSlot);
+//! The slot whose texture slot is drawn with (ShowTextureOf), else slot.
+int TextureSlot(int slot);
 
 //! worldscreen_debug: records GL state from inside a VGUI2 Paint() while rendering into the FBO, for
 //! worldscreen_status.
@@ -77,6 +82,15 @@ struct WorldPolygon
 //! DrawWorldQuad. blank, or no content rendered yet: untextured black (an inactive bound screen: its faces are
 //! invisible in the game, so something must be drawn there).
 void DrawWorldPolygons(int slot, const WorldPolygon *polys, int count, bool blank);
+
+//! The arrow of the other players (worldscreen_cursors.h): its picture, wide x tall RGBA pixels, top row first, into a
+//! texture of its own. HasCursorPicture is false until then, and again in a new GL context. SetCursorPicture: false
+//! without a GL context.
+bool HasCursorPicture();
+bool SetCursorPicture(const unsigned char *rgba, int wide, int tall);
+//! 3D pass, after its screen: one arrow, a flat polygon in world coordinates (count corners, xyz 3 floats and uv 2
+//! floats each, v down from the picture's top row), blended, depth tested. Everything it changes is put back.
+void DrawCursor(const float *xyz, const float *uv, int count);
 
 //! worldscreen_debug: prints and clears pending GL errors (where = context string); returns the number of errors.
 int CheckErrors(const char *where);

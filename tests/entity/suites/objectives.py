@@ -1,7 +1,7 @@
 """trigger_objective (docs/OBJECTIVES.md): groups (partof), the states and how a trigger moves them on, the counter, the target, the
 master, the flags Silent, the start states, order and the activation sequence in the Objective message, the long text,
 and what a client that (re)initializes its HUD gets (fullupdate: a clear, then every shown objective). The round
-reset (flag 2) is in objectives_round, the 32 per map limit in objectives_limit. Every change goes to all clients
+reset (flag 2) is in objectives_round, flag 4 in objectives_hidden, the 32 per map limit in objectives_limit. Every change goes to all clients
 (MSG_ALL): the expectations match the objective by its text."""
 
 from etest import Suite

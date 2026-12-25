@@ -30,6 +30,7 @@
 #include "server_menu_preview.h"	// SBO 2.0: server menus' model preview
 #include "view.h"	// SoHL env_sky: EnvSky_IsSkyEntity
 #include "static_props.h"	// SBO 2.1: env_static "In the 3D sky" (StaticProps_IsSkyProp)
+#include "static_props_draw.h"	// SBO 2.3: env_static drawn from buffers
 #include "colorcorrection.h"	// SBO 2.0: color_correction
 #include "pm_shared.h"	// SBO 2.1: OBS_IN_EYE (the cloaked view model)
 
@@ -138,11 +139,18 @@ int R_StudioDrawModel( int flags )
 {
 	cl_entity_t *pEnt = IEngineStudio.GetCurrentEntity();
 
+	// SBO 2.3: the env_statics that stand still, one entity for all of them; it knows the sky room's from the others
+	if ( StaticPropsDraw_IsList( pEnt ) )
+		return g_StudioRenderer.StudioDrawStaticProps( flags );
+
 	// SoHL 1.8 (StudioDrawModel: only kRenderFxEntInPVS models while the sky is drawn): in the env_sky sky room pass
 	// only the models in the sky room (view.cpp EnvSky_AddEntity), none of those around the view (see
 	// R_StudioDrawPlayer), nor the view model; and the view does not draw the sky room's (they are in the sky)
 	// SBO 2.1: env_static props flagged "In the 3D sky" count as sky room models (static_props.cpp)
 	if ( gHUD.m_bSkyDrawPass != ( EnvSky_IsSkyEntity( pEnt ) || StaticProps_IsSkyProp( pEnt ) ) )
+		return 0;
+	// SBO 2.3: and an env_static only in the view that shows it, not in both of a frame (a spectator's inset)
+	if ( StaticProps_IsHidden( pEnt ) )
 		return 0;
 
 	// SBO 2.0: server menus' model preview (server_menu_preview.h): its entity, and no view model in front of it

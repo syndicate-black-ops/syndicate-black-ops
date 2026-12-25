@@ -2,7 +2,7 @@
 // Panel names are the layout's controls; times in seconds: Animate <control> <variable> <value> <interpolator>
 // <start> <duration>, SetVisible <control> <0|1> <start>, RunEvent / StopEvent <sequence> <start>.
 
-// The tabs: buttons with the command "anim:page_status" / "anim:page_log", on this player's screen only.
+// The tabs: buttons with the command "anim:page_status" / "anim:page_log", for every player.
 event page_status
 {
 	SetVisible LogCover 0 0.0
@@ -23,7 +23,7 @@ event page_log
 }
 
 // The states the map plays (vgui_control_proxy mode 5, state groups door / alarm / lights: a player who joins
-// later gets the latest of each, played from its start).
+// later gets the latest of each, as far as it is by then).
 event door_lock
 {
 	Animate DoorState FgColor "255 70 70 255" Linear 0.0 0.3

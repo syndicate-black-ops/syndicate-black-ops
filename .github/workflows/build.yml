@@ -12,7 +12,6 @@
 #   SBO_UPDATE_REPO           owner/name whose releases the game's updater reads
 #   SBO_UPDATE_SLHDSA_PUBKEY  SLH-DSA-SHA2-256s public key (128 hex digits) that the game accepts for manifest.json
 #   SBO_UPDATE_PRERELEASES    ON: the updater also offers pre-releases
-# (release.yml also reads SBO_UPDATE_PUBKEY: the Ed25519 public key a test repository's games before 2.3.0 carry)
 name: build
 
 on:

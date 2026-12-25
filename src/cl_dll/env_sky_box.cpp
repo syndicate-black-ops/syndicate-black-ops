@@ -1,9 +1,11 @@
 //=========================================================
-// SBO 2.1 env_sky: the map's 2D skybox on the env_sky faces while the 3D sky is off. docs/ENV_SKY.md.
+// SBO 2.1 env_sky: the map's 2D skybox on the env_sky faces while no sky room is drawn. docs/ENV_SKY.md.
 //
 // The compilers turn env_sky brushes into sky without faces, so the view has nothing there of its own: while the 3D
 // sky is on, the sky room drawn before the view (view.cpp V_SkyViewStart) shows through. With it off (triggered Off,
-// removed, every env_sky "Start off") nothing was drawn there and the last frame stayed on screen (hall of mirrors).
+// removed, every env_sky "Start off"), or without its pass in a demo or on the software renderer (view.cpp
+// EnvSky_HasPass), nothing would be drawn there and the last frame would stay on screen (hall of mirrors; black on the
+// software renderer).
 // The engine draws its skybox only around the polygons of `sky` faces, so the client draws the same skybox here, the
 // way the engine does (Quake 2 / Half-Life GL R_DrawSkyBox: the six gfx/env/<skyname><rt|bk|lf|ft|up|dn>.tga images
 // on a cube centered on the eye, with the engine's face order and orientation), on every pixel of the view that is
@@ -12,7 +14,7 @@
 // engine's alternating depth ranges). No fog, as on the engine's skybox. Maps without env_sky never get here.
 //
 // The GL functions are looked up in the current context as cl_dll/worldtext_gl.cpp does (no GL header or import
-// library); the textures are made with overlay_gl.cpp.
+// library); the textures are made with overlay_gl.cpp. The software renderer has its own drawing of the cube (SoftSky*).
 //
 // SBO 2.1 sky fog (EnvSkyBox_DrawSkyFog): while the env_sky that is on has a sky fog, the 2D skybox behind its sky
 // room is fogged too, as if it stood ENVSKY_SKYBOX_FOG_DIST sky-room units away: a cube around the sky camera in the
@@ -30,9 +32,12 @@
 
 #include "hud.h"
 #include "cl_util.h"
+#include "view.h"
 #include "const.h"
 #include "com_model.h"
+#include "studio.h"
 #include "r_studioint.h"
+#include "triangleapi.h"
 #include "pm_defs.h"
 #include "pm_movevars.h"
 #include "env_sky_box.h"
@@ -96,6 +101,7 @@ static struct
 	void		( SGL_APIENTRY *Vertex3f )( SGLfloat x, SGLfloat y, SGLfloat z );
 	void		( SGL_APIENTRY *Color4f )( SGLfloat r, SGLfloat g, SGLfloat b, SGLfloat a );
 	void		( SGL_APIENTRY *BlendFunc )( SGLenum sfactor, SGLenum dfactor );
+	void		( SGL_APIENTRY *ColorMask )( SGLboolean r, SGLboolean g, SGLboolean b, SGLboolean a );
 } qgl;
 
 static void	*s_pContext = NULL;		// the context the pointers and textures belong to
@@ -169,10 +175,32 @@ static bool Available( void )
 			Resolve( qgl.TexCoord2f, "glTexCoord2f" ) &&
 			Resolve( qgl.Vertex3f, "glVertex3f" ) &&
 			Resolve( qgl.Color4f, "glColor4f" ) &&
-			Resolve( qgl.BlendFunc, "glBlendFunc" );
+			Resolve( qgl.BlendFunc, "glBlendFunc" ) &&
+			Resolve( qgl.ColorMask, "glColorMask" );
 	}
 
 	return s_bAvailable;
+}
+
+// one of the images of the sky s_szSkyName, scaled down to iMaxSide
+static bool ReadSkyImage( int i, int iMaxSide, std::vector<uint8_t> &rgba, int &wide, int &tall )
+{
+	char path[ 96 ];
+	snprintf( path, sizeof( path ), "gfx/env/%s%s.tga", s_szSkyName, s_szSuffix[ i ] );
+
+	int len = 0;
+	byte *data = gEngfuncs.COM_LoadFile( path, 5, &len );
+	if ( !data )
+	{
+		gEngfuncs.Con_DPrintf( "env_sky: can't open \"%s\"\n", path );
+		return false;
+	}
+
+	const bool ok = len > 0 && sbo_image::DecodeTgaScaled( data, (size_t)len, iMaxSide, iMaxSide, rgba, wide, tall );
+	gEngfuncs.COM_FreeFile( data );
+	if ( !ok )
+		gEngfuncs.Con_DPrintf( "env_sky: \"%s\" is not a 24 or 32 bit .tga\n", path );
+	return ok;
 }
 
 // the six images of the sky the map names (the engine's default "desert" without a name), once per name
@@ -193,64 +221,266 @@ static bool LoadSky( const char *name )
 	int iLoaded = 0;
 	for ( int i = 0; i < 6; i++ )
 	{
-		char path[ 96 ];
-		snprintf( path, sizeof( path ), "gfx/env/%s%s.tga", s_szSkyName, s_szSuffix[ i ] );
-
-		int len = 0;
-		byte *data = gEngfuncs.COM_LoadFile( path, 5, &len );
-		if ( !data )
-		{
-			gEngfuncs.Con_DPrintf( "env_sky: can't open \"%s\"\n", path );
-			continue;
-		}
-
 		std::vector<uint8_t> rgba;
 		int wide = 0, tall = 0;
-		const bool ok = len > 0 && sbo_image::DecodeTgaScaled( data, (size_t)len, SKYBOX_MAX_SIDE, SKYBOX_MAX_SIDE,
-			rgba, wide, tall );
-		gEngfuncs.COM_FreeFile( data );
-
-		if ( ok )
+		if ( ReadSkyImage( i, SKYBOX_MAX_SIDE, rgba, wide, tall ) )
 			s_iTexture[ i ] = OverlayGL_CreateTexture( rgba.data(), wide, tall );
 		if ( s_iTexture[ i ] )
 			iLoaded++;
-		else
-			gEngfuncs.Con_DPrintf( "env_sky: \"%s\" is not a 24 or 32 bit .tga\n", path );
 	}
 
 	return iLoaded > 0;
 }
 
-// a corner of a cube side, as the engine's MakeSkyVec makes it
-static void SkyVertex( float s, float t, int axis, const float *origin )
+// a point of a cube side, as the engine's MakeSkyVec makes it
+static void SkyPoint( float s, float t, int axis, float dist, float *v )
 {
-	const float b[ 3 ] = { s * SKYBOX_DIST, t * SKYBOX_DIST, SKYBOX_DIST };
-	float v[ 3 ];
+	const float b[ 3 ] = { s * dist, t * dist, dist };
 
 	for ( int j = 0; j < 3; j++ )
 	{
 		const int k = s_iStToVec[ axis ][ j ];
-		v[ j ] = ( k < 0 ? -b[ -k - 1 ] : b[ k - 1 ] ) + origin[ j ];
+		v[ j ] = k < 0 ? -b[ -k - 1 ] : b[ k - 1 ];
 	}
+}
+
+// a corner of a cube side
+static void SkyVertex( float s, float t, int axis, const float *origin )
+{
+	float v[ 3 ];
+	SkyPoint( s, t, axis, SKYBOX_DIST, v );
+	VectorAdd( v, origin, v );
 
 	// texture coordinates: the image's top row at t -1 (the engine's 1 - t after the 0..1 range)
 	qgl.TexCoord2f( ( s + 1.0f ) * 0.5f, 1.0f - ( t + 1.0f ) * 0.5f );
 	qgl.Vertex3f( v[ 0 ], v[ 1 ], v[ 2 ] );
 }
 
-void EnvSkyBox_Draw( void )
+// The software renderer: its engine draws one view per frame, so there is no 3D sky, and its own skybox only as far as
+// the `sky` faces in view reach. The client draws the same six images with the triangle API, which takes 8-bit
+// pictures there: each side is cut into tiles with 256 colors of their own, kept as the textures of a studio model in the
+// client's memory, and StudioSetupSkin makes a tile the current picture. The cube stands beyond everything the engine
+// draws with depth, so only the empty pixels (the background) take it.
+#define SOFTSKY_SIDE		256			// a side's width in texels (another size is resampled), as the engine's
+#define SOFTSKY_TILES		8			// tiles per side and direction
+#define SOFTSKY_TILE		( SOFTSKY_SIDE / SOFTSKY_TILES )
+#define SOFTSKY_QUADS		2			// squares per tile and direction (the texture mapping is affine)
+#define SOFTSKY_PAD			2			// the neighbors' texels around a tile
+#define SOFTSKY_WIDE		( SOFTSKY_TILE + 2 * SOFTSKY_PAD )
+#define SOFTSKY_COUNT		( 6 * SOFTSKY_TILES * SOFTSKY_TILES )
+#define SOFTSKY_DIST		131072.0f	// the cube's half size: a depth of 0 in the engine's 16-bit depth buffer
+
+struct softsky_tile_t
 {
-	// only on a map with an env_sky (the server sends its state with every HUD initialisation) while it is off, in a
-	// view of the world (not the sky room, not the spectator's overview map)
-	if ( !gHUD.m_bEnvSkyMap || gHUD.m_iSkyMode == SKY_ON || gHUD.m_bSkyDrawPass
-		|| gHUD.m_Spectator.m_bOverviewDrawPass || !HUD_IsHardware() || !pmove || !pmove->movevars )
+	byte			pixels[ SOFTSKY_WIDE * SOFTSKY_WIDE ];
+	unsigned short	palette[ 256 ][ 4 ];	// red, green, blue, unused: as the engine keeps a studio texture's
+};
+
+struct softsky_t
+{
+	studiohdr_t			header;
+	mstudiotexture_t	texture[ SOFTSKY_COUNT ];
+	softsky_tile_t		tile[ SOFTSKY_COUNT ];
+};
+
+static softsky_t	*s_pSoftSky = NULL;
+static bool			s_bSoftSide[ 6 ];		// by suffix; false: that image is missing
+
+// A tile's colors: the screen's own steps (5 6 5 bits) when 256 are enough for it, else the finest coarser ones
+static void SoftSkyTile( const byte *texels, softsky_tile_t &tile )
+{
+	static const int s_iDrop[][ 3 ] = { { 3, 2, 3 }, { 3, 3, 3 }, { 4, 3, 4 }, { 4, 4, 4 }, { 5, 4, 5 }, { 5, 5, 6 } };
+	static short s_iColor[ 65536 ];
+	const int iTexels = SOFTSKY_WIDE * SOFTSKY_WIDE;
+
+	for ( const int *drop : s_iDrop )
+	{
+		int sum[ 256 ][ 4 ];
+		int iColors = 0, i;
+		memset( sum, 0, sizeof( sum ) );
+		memset( s_iColor, -1, sizeof( s_iColor ) );
+
+		for ( i = 0; i < iTexels; i++ )
+		{
+			const byte *c = texels + i * 4;
+			const int key = ( c[ 0 ] >> drop[ 0 ] ) << 11 | ( c[ 1 ] >> drop[ 1 ] ) << 5 | c[ 2 ] >> drop[ 2 ];
+
+			if ( s_iColor[ key ] < 0 )
+			{
+				if ( iColors == 256 )
+					break;
+				s_iColor[ key ] = iColors++;
+			}
+
+			int *s = sum[ s_iColor[ key ] ];
+			for ( int j = 0; j < 3; j++ )
+				s[ j ] += c[ j ] >> s_iDrop[ 0 ][ j ];	// cut to the screen's steps, as the engine cuts its own skybox
+			s[ 3 ]++;
+			tile.pixels[ i ] = (byte)s_iColor[ key ];
+		}
+
+		if ( i < iTexels )
+			continue;
+
+		memset( tile.palette, 0, sizeof( tile.palette ) );
+		for ( i = 0; i < iColors; i++ )
+		{
+			for ( int j = 0; j < 3; j++ )
+			{
+				const int step = ( sum[ i ][ j ] + sum[ i ][ 3 ] / 2 ) / sum[ i ][ 3 ];
+				tile.palette[ i ][ j ] = (unsigned short)( ( step * 2 + 1 ) << s_iDrop[ 0 ][ j ] >> 1 );	// its middle
+			}
+		}
+		return;
+	}
+}
+
+static bool SoftSkyLoad( const char *name )
+{
+	int iLoaded = 0;
+
+	if ( !s_pSoftSky )
+		s_pSoftSky = new softsky_t;
+	else if ( !strcmp( name, s_szSkyName ) )
+		return s_bLoaded;
+
+	strncpy( s_szSkyName, name, sizeof( s_szSkyName ) - 1 );
+	s_szSkyName[ sizeof( s_szSkyName ) - 1 ] = '\0';
+
+	memset( &s_pSoftSky->header, 0, sizeof( s_pSoftSky->header ) );
+	memset( s_pSoftSky->texture, 0, sizeof( s_pSoftSky->texture ) );
+	s_pSoftSky->header.length = sizeof( softsky_t );
+	s_pSoftSky->header.numtextures = SOFTSKY_COUNT;
+	s_pSoftSky->header.textureindex = offsetof( softsky_t, texture );
+
+	for ( int i = 0; i < 6; i++ )
+	{
+		std::vector<uint8_t> rgba;
+		int wide = 0, tall = 0;
+		s_bSoftSide[ i ] = ReadSkyImage( i, SOFTSKY_SIDE, rgba, wide, tall );
+		if ( !s_bSoftSide[ i ] )
+			continue;
+		iLoaded++;
+
+		for ( int n = 0; n < SOFTSKY_TILES * SOFTSKY_TILES; n++ )
+		{
+			const int index = i * SOFTSKY_TILES * SOFTSKY_TILES + n;
+			byte texels[ SOFTSKY_WIDE * SOFTSKY_WIDE * 4 ];
+			byte *out = texels;
+
+			for ( int y = 0; y < SOFTSKY_WIDE; y++ )
+			{
+				for ( int x = 0; x < SOFTSKY_WIDE; x++, out += 4 )
+				{
+					int px = n % SOFTSKY_TILES * SOFTSKY_TILE + x - SOFTSKY_PAD;
+					int py = n / SOFTSKY_TILES * SOFTSKY_TILE + y - SOFTSKY_PAD;
+					px = max( 0, min( px, SOFTSKY_SIDE - 1 ) ) * wide / SOFTSKY_SIDE;
+					py = max( 0, min( py, SOFTSKY_SIDE - 1 ) ) * tall / SOFTSKY_SIDE;
+					memcpy( out, &rgba[ ( py * wide + px ) * 4 ], 4 );
+				}
+			}
+			SoftSkyTile( texels, s_pSoftSky->tile[ index ] );
+
+			mstudiotexture_t &texture = s_pSoftSky->texture[ index ];
+			strcpy( texture.name, "sky" );
+			texture.width = SOFTSKY_WIDE;
+			texture.height = SOFTSKY_WIDE;
+			texture.index = offsetof( softsky_t, tile ) + index * sizeof( softsky_tile_t );
+		}
+	}
+
+	s_bLoaded = iLoaded > 0;
+	return s_bLoaded;
+}
+
+static void SoftSkyDraw( const char *name )
+{
+	if ( !IEngineStudio.StudioSetupSkin || !SoftSkyLoad( name ) )
 		return;
 
-	if ( !Available() )
+	float origin[ 3 ], up[ 3 ], right[ 3 ], forward[ 3 ];
+	IEngineStudio.GetViewInfo( origin, up, right, forward );
+
+	triangleapi_t *tri = gEngfuncs.pTriAPI;
+	IEngineStudio.SetForceFaceFlags( 0 );
+	// under water the engine fogs the finished view by depth, but not the background and its own skybox, which have
+	// none: the blended mode writes no depth (at full alpha, one step of the screen's 5 6 5 bits darker)
+	const int iContents = gEngfuncs.PM_PointContents( origin, NULL );
+	const bool bUnderwater = pmove->waterlevel > 2 || iContents == CONTENTS_WATER || iContents == CONTENTS_SLIME ||
+		iContents == CONTENTS_LAVA;
+	tri->RenderMode( bUnderwater ? kRenderTransTexture : kRenderNormal );
+	tri->CullFace( TRI_NONE );
+	tri->Color4f( 1.0f, 1.0f, 1.0f, 1.0f );
+
+	const int iPoints = SOFTSKY_TILES * SOFTSKY_QUADS;	// squares per side and direction
+	for ( int i = 0; i < 6; i++ )
+	{
+		const int side = s_iSkyTexOrder[ i ];
+		if ( !s_bSoftSide[ side ] )
+			continue;
+
+		// the side's grid; a point beside or behind the view is left out with its squares
+		float point[ iPoints + 1 ][ iPoints + 1 ][ 3 ];
+		bool front[ iPoints + 1 ][ iPoints + 1 ];
+		for ( int y = 0; y <= iPoints; y++ )
+		{
+			for ( int x = 0; x <= iPoints; x++ )
+			{
+				float *p = point[ y ][ x ];
+				SkyPoint( x * 2.0f / iPoints - 1.0f, 1.0f - y * 2.0f / iPoints, i, SOFTSKY_DIST, p );
+				front[ y ][ x ] = DotProduct( p, forward ) > SOFTSKY_DIST * 0.05f;
+				VectorAdd( p, origin, p );
+			}
+		}
+
+		for ( int n = 0; n < SOFTSKY_TILES * SOFTSKY_TILES; n++ )
+		{
+			IEngineStudio.StudioSetupSkin( &s_pSoftSky->header, side * SOFTSKY_TILES * SOFTSKY_TILES + n );
+			tri->Begin( TRI_TRIANGLES );
+			tri->Brightness( 1.0f );
+
+			for ( int q = 0; q < SOFTSKY_QUADS * SOFTSKY_QUADS; q++ )
+			{
+				static const int s_iCorner[ 6 ][ 2 ] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 0 }, { 1, 1 }, { 0, 1 } };
+				const int qx = q % SOFTSKY_QUADS, qy = q / SOFTSKY_QUADS;
+				const int x = n % SOFTSKY_TILES * SOFTSKY_QUADS + qx, y = n / SOFTSKY_TILES * SOFTSKY_QUADS + qy;
+
+				if ( !front[ y ][ x ] || !front[ y ][ x + 1 ] || !front[ y + 1 ][ x ] || !front[ y + 1 ][ x + 1 ] )
+					continue;
+
+				for ( const int *c : s_iCorner )
+				{
+					const float flTexels = (float)( SOFTSKY_TILE / SOFTSKY_QUADS );
+					tri->TexCoord2f( ( ( qx + c[ 0 ] ) * flTexels + SOFTSKY_PAD ) / ( SOFTSKY_WIDE - 1 ),
+						( ( qy + c[ 1 ] ) * flTexels + SOFTSKY_PAD ) / ( SOFTSKY_WIDE - 1 ) );
+					tri->Vertex3fv( point[ y + c[ 1 ] ][ x + c[ 0 ] ] );
+				}
+			}
+			tri->End();
+		}
+	}
+
+	tri->RenderMode( kRenderNormal );
+	tri->CullFace( TRI_FRONT );
+}
+
+void EnvSkyBox_Draw( void )
+{
+	// only on a map with an env_sky (the server sends its state with every HUD initialisation) while no sky room is drawn
+	// (it is off, a demo is recorded or played, or the software renderer: view.cpp EnvSky_HasPass), in a view of the
+	// world (not the sky room, not the spectator's overview map)
+	if ( !gHUD.m_bEnvSkyMap || EnvSky_HasPass() || gHUD.m_bSkyDrawPass
+		|| gHUD.m_Spectator.m_bOverviewDrawPass || !pmove || !pmove->movevars )
 		return;
 
 	const char *name = pmove->movevars->skyName[ 0 ] ? pmove->movevars->skyName : "desert";
-	if ( !LoadSky( name ) )
+	if ( !HUD_IsHardware() )
+	{
+		SoftSkyDraw( name );
+		return;
+	}
+
+	if ( !Available() || !LoadSky( name ) )
 		return;
 
 	float origin[ 3 ], up[ 3 ], right[ 3 ], forward[ 3 ];
@@ -417,4 +647,22 @@ void EnvSkyBox_DrawSkyFog( void )
 		qgl.Disable( SGL_DEPTH_TEST );
 	qgl.DepthMask( depthMask );
 	qgl.DepthRange( depthRange[ 0 ], depthRange[ 1 ] );
+}
+
+// SBO 2.3: the end of the sky pass draws nothing. After HUD_DrawTransparentTriangles the engine draws its beams and
+// particles (and the view model) for the pass; in the sky pass those are the play area's, seen from the sky camera.
+// The color writes go off from there until the view's own pass starts (view.cpp V_SkyViewDone); its depth buffer is
+// cleared before it draws, so the depth written meanwhile does not matter.
+static bool s_bSkyPassMasked = false;
+
+void EnvSkyBox_MaskSkyPassEnd( bool bMask )
+{
+	if ( bMask == s_bSkyPassMasked )
+		return;
+
+	if ( bMask && ( !HUD_IsHardware() || !Available() ) )
+		return;
+
+	s_bSkyPassMasked = bMask;
+	qgl.ColorMask( !bMask, !bMask, !bMask, !bMask );
 }

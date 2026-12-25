@@ -106,6 +106,13 @@ int CSw::GetItemInfo(ItemInfo *p)
 
 void CSw::ItemPostFrame( void )
 {
+	// SBO 2.4: the zoom ended from outside (a trigger_camera took the view)
+	if ( m_iZoomState != 2 && m_pPlayer->pev->fov == 0 )
+	{
+		m_iZoomState = 2;
+		m_fInZoom = 0;
+	}
+
 	if ( m_pPlayer->pev->button & IN_JUMP )
 	{
 		m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.01;
@@ -212,6 +219,12 @@ void CSw::PrimaryAttack()
 
 void CSw::SecondaryAttack( void )
 {
+#ifndef CLIENT_DLL
+	// SBO 2.4 (Featureful b64db37b): no zoom while a trigger_camera has the view
+	if ( m_pPlayer->m_hViewEntity != NULL )
+		return;
+#endif
+
 	switch ( m_iZoomState )
 	{
 	case 1:

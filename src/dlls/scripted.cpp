@@ -409,7 +409,7 @@ BOOL CCineMonster :: AcceptsMonster( CBaseMonster *pTarget, int interruptLevel, 
 		return FALSE;
 	if ( pTarget->m_pCine && pTarget->m_pCine != this && m_iPriority == SCRIPT_PRIORITY_OVERRIDE )
 	{
-		if ( !pTarget->IsAlive() || pTarget->m_MonsterState == MONSTERSTATE_PRONE )
+		if ( !pTarget->IsAlive() || pTarget->HasMemory( bits_MEMORY_KILLED ) || pTarget->m_MonsterState == MONSTERSTATE_PRONE )
 			return FALSE;
 	}
 	else if ( !pTarget->CanPlaySequence( FCanOverrideState(), interruptLevel ) )

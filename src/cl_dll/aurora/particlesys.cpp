@@ -357,6 +357,8 @@ ParticleSystem::ParticleSystem( int iId, const char *szFilename, const char *szF
 	m_bOneShot = false;
 	m_flStopTime = 0;
 	m_bVisible = false;
+	m_bSky = m_bInSkyPass = false;
+	m_flSkyTime = m_flMapTime = -1;
 
 	m_pAllParticles = NULL;
 	m_iAllocated = 0;
@@ -972,6 +974,13 @@ bool ParticleSystem::GetEmitter( Vector &origin, Vector &angles )
 	return true;
 }
 
+bool ParticleSystem::EmitterInPVS( void )
+{
+	Vector origin, angles;
+	return GetEmitter( origin, angles )
+		&& ( !gEngfuncs.pTriAPI->BoxInPVS || gEngfuncs.pTriAPI->BoxInPVS( origin, origin ) != 0 );
+}
+
 void ParticleSystem::StartOneShot( float flNow )
 {
 	// the script's top-level "lifetime" first (PrimeXT: the time the emitter runs; its main type's own lifetime
@@ -1006,7 +1015,7 @@ void ParticleSystem::CheckKillCondition( void )
 	}
 }
 
-bool ParticleSystem::UpdateSystem( float frametime )
+bool ParticleSystem::UpdateSystem( float frametime, bool bShown )
 {
 	Vector vecOld = m_vecEmitter;
 	m_bHasEmitter = GetEmitter( m_vecEmitter, m_vecEmitterAngles );
@@ -1018,7 +1027,7 @@ bool ParticleSystem::UpdateSystem( float frametime )
 		m_bOn = false;
 
 	// visible: placed (a followed target is in this frame) and the emitter or the particles are in the PVS
-	m_bVisible = m_bHasEmitter;
+	m_bVisible = m_bHasEmitter && bShown;
 	if ( m_bVisible && gEngfuncs.pTriAPI->BoxInPVS )
 	{
 		Vector mins = m_vecEmitter - Vector( 16, 16, 16 );

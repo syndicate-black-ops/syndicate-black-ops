@@ -90,6 +90,8 @@ public:
 	// then in the order they became active; parts the same under their group.
 	int		CompactLines( Line *out, int maxLines, int &more ) const;
 	int		FullLines( Line *out, int maxLines, int &more ) const;
+	// the full list has a line that the compact panel leaves out, or that is fading out there (completed)
+	bool	FullShowsMore( void ) const;
 	// a compact line's opacity, 0 .. 1 (completed lines fade out)
 	float	RowAlpha( int slot ) const;
 

@@ -1183,4 +1183,5 @@ void DLLEXPORT HUD_Shutdown( void )
 
 	CL_UnloadParticleMan();	// cs16-client: weather particles
 	Video_Shutdown();	// SBO 2.0: game_playvideo: its sound device and file
+	WorldScreen_Shutdown();	// SBO 2.0: world screens: the movie decode thread
 }

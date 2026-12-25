@@ -11,10 +11,6 @@ set(SBO_UPDATE_REPO "syndicate-black-ops/syndicate-black-ops" CACHE STRING
 set(SBO_UPDATE_SLHDSA_PUBKEY "161144846072384f548884edd479442104fd86bb615d4d4d6458a87e3ecdb91164d228b51c08d39a5188b71952829e049cfb5f05794674ddd92e51396835cce0" CACHE STRING
     "SLH-DSA-SHA2-256s public key (128 hex digits) that signs the releases' manifest.json; empty: notice only, no install")
 option(SBO_UPDATE_PRERELEASES "The updater also offers GitHub pre-releases (test builds only)" OFF)
-# Release tooling only (not built into the game): ON = every release also carries manifest.json.sig, the Ed25519
-# signature older games check, and the release fails without the Ed25519 key; OFF = no Ed25519 signature, and the
-# release text carries the hidden marker that makes older games say "install it by hand".
-set(SBO_UPDATE_LEGACY_ED25519 ON)
 
 if(NOT SBO_UPDATE_SLHDSA_PUBKEY STREQUAL "" AND NOT SBO_UPDATE_SLHDSA_PUBKEY MATCHES "^[0-9a-fA-F]+$")
   message(FATAL_ERROR "SBO_UPDATE_SLHDSA_PUBKEY is not hex")

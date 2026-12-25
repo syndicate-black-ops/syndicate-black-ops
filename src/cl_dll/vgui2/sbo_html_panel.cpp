@@ -152,7 +152,8 @@ bool CSboHtmlPanel::OpenLocalFile(const char *path)
 
 void CSboHtmlPanel::Clear()
 {
-	OpenURL("", nullptr);
+	// not "": Steam ignores it, and the old page went on behind the closed window with its sound and its animations
+	OpenURL("about:blank", nullptr);
 	RemoveTempFile();
 }
 

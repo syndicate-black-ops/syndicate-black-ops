@@ -335,13 +335,16 @@ static void MW_Trace( void )
 	gEngfuncs.Con_Printf( "%s\n", line );
 }
 
-// the main view of each frame while test_cl_mw_trace runs (the camera the player sees from)
-void MoveWith_TraceView( const float *simorg, const float *vieworg )
+// the frame's poses as they are drawn (every child and rider placed) and its main view (the camera the player sees from)
+// while test_cl_mw_trace runs
+void MoveWith_TraceView( const float *simorg, const float *vieworg, const float *viewangles )
 {
 	if ( s_iNumTrace < 2 )
 		return;
-	gEngfuncs.Con_Printf( "MWV %.4f sim %.2f %.2f %.2f view %.2f %.2f %.2f R %.4f\n", gEngfuncs.GetClientTime(), simorg[0],
-		simorg[1], simorg[2], vieworg[0], vieworg[1], vieworg[2], gEngfuncs.GetAbsoluteTime() );
+	MW_Trace();
+	gEngfuncs.Con_Printf( "MWV %.4f sim %.2f %.2f %.2f view %.2f %.2f %.2f ang %.2f %.2f %.2f R %.4f\n", gEngfuncs.GetClientTime(), simorg[0],
+		simorg[1], simorg[2], vieworg[0], vieworg[1], vieworg[2], viewangles[0], viewangles[1], viewangles[2],
+		gEngfuncs.GetAbsoluteTime() );
 }
 
 // where the studio renderer draws the last traced entity, from its model transform ("MWD <time> <index> <drawn origin>
@@ -379,10 +382,6 @@ void MoveWith_CreateEntities( void )
 		memset( s_iPlacedPass, 0, sizeof( s_iPlacedPass ) );
 		s_iPass = 1;
 	}
-
-#ifdef SBO_TEST_COMMANDS
-	MW_Trace();	// the frame's poses: every child on its parent's drawn pose
-#endif
 }
 
 //=========================================================
@@ -425,7 +424,8 @@ static bool MW_ParentPose( physent_t *list, int count, cl_entity_t *ent, int dep
 static void MW_PhysentPose( physent_t *list, int count, int slot, int depth, float *origin, float *angles )
 {
 	physent_t *pe = &list[ slot ];
-	cl_entity_t *ent = ( pe->info > 0 && pe->info < MW_CL_MAX_ENTITIES && !pe->player ) ? gEngfuncs.GetEntityByIndex( pe->info ) : NULL;
+	// a player is told by his index (MW_IsChild): pe->player stays set in a slot a player had before
+	cl_entity_t *ent = ( pe->info > 0 && pe->info < MW_CL_MAX_ENTITIES ) ? gEngfuncs.GetEntityByIndex( pe->info ) : NULL;
 
 	if ( s_iPatchedStamp[ slot ] != s_iStamp && MW_IsChild( ent ) && depth <= MW_CL_MAX_CHAIN )
 	{

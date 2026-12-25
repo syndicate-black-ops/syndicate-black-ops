@@ -275,6 +275,16 @@ protected:
 };
 
 //-----------------------------------------------------------------------------
+// Marks in sbomenus.vdf, beside the windows' places: things the client does once per game folder
+//-----------------------------------------------------------------------------
+namespace sboui
+{
+bool HasSavedMark(const char *name);
+//! false if the file could not be written: the mark won't be there at the next start
+bool SaveMark(const char *name);
+} // namespace sboui
+
+//-----------------------------------------------------------------------------
 // The window
 //-----------------------------------------------------------------------------
 class CSboWindow : public vgui2::Frame

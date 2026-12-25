@@ -159,6 +159,24 @@ def movie_sound_flags(t):
     t.console('test_player remove latejoin')
 
 
+@S.test('vgui_screen updatedist: sent in the DEFINE (empty 0 = the client\'s worldscreen_update_dist, units, -1 no '
+        'limit, other negatives -1)', players=1, doc='WORLD_SCREENS.md#keys',
+        covers=('vgui_screen', 'vgui_screen.moviefilename', 'vgui_screen.updatedist'))
+def screen_updatedist(t):
+    movie_screen(t, 'ud0', moviefilename='mv_ud0.ogv')
+    movie_screen(t, 'ud4096', moviefilename='mv_ud4096.ogv', updatedist='4096')
+    movie_screen(t, 'udinf', moviefilename='mv_udinf.ogv', updatedist='-1')
+    movie_screen(t, 'udneg', moviefilename='mv_udneg.ogv', updatedist='-50')
+    t.wait(0.2)
+    t.mark('join')
+    t.console('test_player add latejoin')
+    t.wait(1.0)
+    for movie, dist in (('mv_ud0.ogv', 0), ('mv_ud4096.ogv', 4096), ('mv_udinf.ogv', -1), ('mv_udneg.ogv', -1)):
+        t.expect.msg('WScreen', fields={'op': WS_DEFINE, 'movie': movie, 'updatedist': dist}, after='join',
+                     within=(0, 0.9), min=1)
+    t.console('test_player remove latejoin')
+
+
 @S.test('vgui_screen movie: a name outside video/ or not .ogv removes the screen (nothing sent or precached)',
         players=1, doc=WSDOC, covers=('vgui_screen', 'vgui_screen.moviefilename'))
 def movie_bad_name(t):

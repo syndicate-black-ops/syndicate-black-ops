@@ -302,6 +302,7 @@
       "game_team_master:2": "Any team: works only under the teamplay rules (the SBO modes have no teams: GetTeamIndex -1, multiplay_gamerules.cpp); not offered, as in the Half-Life FGD",
       "func_pushable:4096": "Not solid: CPushable::Spawn always makes it SOLID_BBOX; only its push toggle (CPushable::Use) reads the bit, and a not-solid pushable cannot be touched or pushed (func_break.cpp)",
       "func_monsterclip:2": "Use Angles: CFuncWall::Spawn keeps the map's angles; func_monsterclip offers no angles, so there is nothing to keep (bmodels.cpp)",
+      "func_playerclip:2": "Use Angles: CFuncWall::Spawn keeps the map's angles; func_playerclip offers no angles, so there is nothing to keep (bmodels.cpp)",
       "func_snowvolume:128": "rain-only client effects (no wind puffs, splashes, ripples: RainData::WindPuffsAllowed / SplashesAllowed / RipplesAllowed, cl_dll/environment.cpp); the server only forwards the bits (CWeatherBase::Send)",
       "func_snowvolume:64": "rain-only client effects (no wind puffs, splashes, ripples: RainData::WindPuffsAllowed / SplashesAllowed / RipplesAllowed, cl_dll/environment.cpp); the server only forwards the bits (CWeatherBase::Send)",
       "func_snowvolume:32": "rain-only client effects (no wind puffs, splashes, ripples: RainData::WindPuffsAllowed / SplashesAllowed / RipplesAllowed, cl_dll/environment.cpp); the server only forwards the bits (CWeatherBase::Send)",

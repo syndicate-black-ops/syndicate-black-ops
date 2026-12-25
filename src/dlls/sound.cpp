@@ -27,6 +27,7 @@
 #include "client_sendqueue.h"
 #include "map_music_shared.h"	// game_shared
 #include "cheat_commands.h"	// SBO 2.1: Cheat_SoundPrecached (ambient_generic "message" changed at run time)
+#include "entity_leafs.h"	// SBO 2.3: EntityLeafs_MapLoaded
 
 
 static char *memfgets( byte *pMemFile, int fileSize, int &filePos, char *pBuffer, int bufferSize );
@@ -2736,6 +2737,7 @@ int TEXTURETYPE_PrecacheLevel()
 	path[ sizeof( path ) - 1 ] = 0;
 
 	byte *data = LOAD_FILE_FOR_ME( path, &length );
+	EntityLeafs_MapLoaded( data, length );	// SBO 2.3: the map's BSP tree (entity_leafs.cpp)
 	if ( data )
 	{
 		textures = MAT_ForEachBspTexture( data, length, TEXTURETYPE_MarkUsed, used );

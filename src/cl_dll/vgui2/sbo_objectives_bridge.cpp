@@ -1,13 +1,15 @@
 //========= SBO VGUI2: trigger_objective HUD list =========//
 //
 // Purpose: SBO side of the objective list (hud_objectives.cpp): a titles.txt message's text for an objective named
-//          "#NAME". Its own file, so the list doesn't touch the other bridge files.
+//          "#NAME", and whether a spectator's inset view is open. Its own file, so the list doesn't touch the other
+//          bridge files.
 //
 // SBO world: compiled with SBO's client include paths (SDK 2.3) + sbo_compat.h. No Source SDK headers.
 //=================================================================//
 
 #include "hud.h"
 #include "cl_util.h"
+#include "vgui2_api.h"
 
 namespace sbo
 {
@@ -36,5 +38,13 @@ bool ObjectiveTitlesText(const char *name, char *out, int outSize)
 		n--;
 	out[n] = '\0';
 	return true;
+}
+
+// The spectator's inset view (spec_pip, any mode) is on the screen: V_CalcSpectatorRefdef's conditions. The view of a
+// Game Master's players window takes its place and is somewhere else.
+bool SpectatorInsetOpen()
+{
+	int target, x, y, w, h;
+	return g_iUser1 && gHUD.m_Spectator.InsetMode() != INSET_OFF && !VGui2_GmPip(target, x, y, w, h);
 }
 } // namespace sbo

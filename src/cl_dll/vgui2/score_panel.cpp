@@ -17,7 +17,7 @@
 //   * a mute button at the right end of each row (CMuteButtonImage, column "mute"): left-click toggles the voice mute (BHL: the
 //     right-click menu only; SBO's VGUI1 ScorePanel muted on a click on the row)
 //   * badges after some players' names (BADGES, by SteamID64: the developer icon, animated ones from a frame sheet;
-//     ui/gfx TGAs: client files, not precached), with a tooltip and a link the click opens (PostChildPaint; Aura-CL's
+//     ui/gfx TGAs: client files, not precached), with a tooltip and a link the click opens (PaintBadge, PostChildPaint; Aura-CL's
 //     developer emblem does the same with its own column)
 //=================================================================//
 
@@ -196,15 +196,18 @@ int BadgeGap(int size)
 }
 
 #ifdef SBO_TEST_COMMANDS
-// test_cl_devicon <client> [score] (test builds only): shows the developer's badge (BADGES[0]) on that client's row (the
-// client under test is not the developer); "score": after the score instead of the name (to compare the placements). 0: off.
+// test_cl_devicon <client> [score | client] (test builds only): shows the developer's badge (BADGES[0]) on that client's
+// row (the client under test is not the developer); "score": after the score instead of the name (to compare the
+// placements); a second client: the animated badge (BADGES[1]) on his row. 0: off.
 int s_iTestDevClient = 0;
+int s_iTestAnimatedClient = 0;
 bool s_bTestDevIconAfterScore = false;
 
 void TestDevIcon_f()
 {
 	s_iTestDevClient = sbo::Cmd_Argc() > 1 ? atoi(sbo::Cmd_Argv(1)) : 0;
 	s_bTestDevIconAfterScore = sbo::Cmd_Argc() > 2 && !Q_stricmp(sbo::Cmd_Argv(2), "score");
+	s_iTestAnimatedClient = sbo::Cmd_Argc() > 2 ? atoi(sbo::Cmd_Argv(2)) : 0;
 	if (CScorePanel::Get())
 		CScorePanel::Get()->UpdateOnPlayerInfo(0);
 }
@@ -214,14 +217,23 @@ void TestDevIcon_f()
 // SBO: a player's name cell. BHL uses a COLUMN_COLORED text column, but the SDK's TextImage::SetColorCodedText only
 // knows ^0..^9 with a table of ten colours. "^xRGB" / "^#RRGGBB" codes take any colour, so the name column is an image column
 // (like the avatars) and the image is the same TextImage the list would have made, with the colour changes added
-// here: same font, size, truncation ("...") and drawing code.
+// here: same font, size, truncation ("...") and drawing code. The player's badge is drawn with it: it belongs to the
+// row, so the list cuts it off with the row and what is drawn over the rows (the open objective list) covers it.
 //-----------------------------------------------------------------------------
 class CPlayerNameImage : public vgui2::TextImage
 {
 public:
-	CPlayerNameImage()
+	explicit CPlayerNameImage(int client)
 	    : vgui2::TextImage("")
+	    , m_iClient(client)
 	{
+	}
+
+	virtual void Paint() override
+	{
+		vgui2::TextImage::Paint();
+		if (CScorePanel::Get())
+			CScorePanel::Get()->PaintBadge(m_iClient);
 	}
 
 	//! text: UTF-8; bColorCodes: parse ^0..^9 / ^xRGB / ^#RRGGBB (hud_colortext 1), else the text is shown as given
@@ -263,6 +275,9 @@ public:
 
 		SetText(out, false);
 	}
+
+private:
+	int m_iClient;
 };
 
 //-----------------------------------------------------------------------------
@@ -501,7 +516,7 @@ CScorePanel::CScorePanel(vgui2::Panel *pParent)
 
 	// SBO: the name cells (CPlayerNameImage), after the avatars: index MAX_PLAYERS + client
 	for (int i = 1; i <= MAX_PLAYERS; i++)
-		m_pImageList->SetImageAtIndex(MAX_PLAYERS + i, new CPlayerNameImage());
+		m_pImageList->SetImageAtIndex(MAX_PLAYERS + i, new CPlayerNameImage(i));
 
 	// SBO: the mute buttons (CMuteButtonImage): index 2 * MAX_PLAYERS + client
 	for (int i = 1; i <= MAX_PLAYERS; i++)
@@ -633,14 +648,17 @@ void CScorePanel::OnThink()
 	if (m_iIgnoreMuteClickThinks > 0)
 		m_iIgnoreMuteClickThinks--;
 
-	SetMuteHoverClient(IsMouseInputEnabled() && !m_pPlayerMenu->IsVisible() ? GetMuteButtonClientAtCursor() : 0);
+	// the rows take no mouse while the objective list is open over them (SetObjectivesOpen): no hover marks either
+	const bool bRowsHaveMouse = IsMouseInputEnabled() && m_pPlayerList->IsMouseInputEnabled() && !m_pPlayerMenu->IsVisible();
+	SetMuteHoverClient(bRowsHaveMouse ? GetMuteButtonClientAtCursor() : 0);
 
-	// SBO: the badge under the cursor: its tooltip (PostChildPaint) and its link (OnItemLeftClick)
+	// SBO: the badge under the cursor: its tooltip (PostChildPaint) and its link (OnItemLeftClick); not one of a row
+	// scrolled out of the list
 	int badgeHover = 0;
-	if (IsMouseInputEnabled() && !m_pPlayerMenu->IsVisible())
+	int mx, my;
+	vgui2::input()->GetCursorPos(mx, my);
+	if (bRowsHaveMouse && m_pPlayerList->IsWithin(mx, my))
 	{
-		int mx, my;
-		vgui2::input()->GetCursorPos(mx, my);
 		ScreenToLocal(mx, my);
 		for (int i = 1; i <= MAX_PLAYERS && badgeHover == 0; i++)
 		{
@@ -728,38 +746,6 @@ void CScorePanel::PostChildPaint()
 		}
 	}
 
-	const double now = vgui2::system()->GetCurrentTime();
-	int sizeIndex;
-	BadgeDrawSize(GetBadgeSlot(), GetBadgeCap(), sizeIndex);
-	for (int i = 1; i <= MAX_PLAYERS; i++)
-	{
-		const int badge = GetBadge(i);
-		int x, y, wide, tall;
-		if (badge < 0 || !GetBadgeBounds(i, x, y, wide, tall))
-			continue;
-		const int texture = BadgeTexture(badge, sizeIndex);
-		if (texture == -1)
-			continue;
-
-		vgui2::surface()->DrawSetTexture(texture);
-		vgui2::surface()->DrawSetColor(Color(255, 255, 255, 255));
-		const ScoreBadge &b = BADGES[badge];
-		if (b.frames <= 1)
-		{
-			vgui2::surface()->DrawTexturedRect(x, y, x + wide, y + tall);
-			continue;
-		}
-
-		// the frame for this moment, its cell in the sheet
-		const int frame = (int)((long long)(now * 1000.0 / std::max(b.frameMs, 1)) % b.frames);
-		const int rows = (b.frames + BADGE_SHEET_COLUMNS - 1) / BADGE_SHEET_COLUMNS;
-		const float s0 = (float)(frame % BADGE_SHEET_COLUMNS) / BADGE_SHEET_COLUMNS, s1 = s0 + 1.0f / BADGE_SHEET_COLUMNS;
-		const float t0 = (float)(frame / BADGE_SHEET_COLUMNS) / rows, t1 = t0 + 1.0f / rows;
-		vgui2::VGuiVertex v[4] = { vgui2::VGuiVertex(x, y, s0, t0), vgui2::VGuiVertex(x + wide, y, s1, t0),
-			vgui2::VGuiVertex(x + wide, y + tall, s1, t1), vgui2::VGuiVertex(x, y + tall, s0, t1) };
-		vgui2::surface()->DrawTexturedPolygon(v, 4);
-	}
-
 	const int hover = m_iBadgeHoverClient;
 	const int badge = GetBadge(hover);
 	int x, y, wide, tall;
@@ -790,6 +776,47 @@ void CScorePanel::PostChildPaint()
 	vgui2::surface()->DrawPrintText(tip, (int)wcslen(tip));
 }
 
+void CScorePanel::PaintBadge(int client)
+{
+	const int badge = GetBadge(client);
+	int x, y, size;
+	if (badge < 0 || !GetBadgeRowBounds(client, x, y, size))
+		return;
+
+	int sizeIndex;
+	BadgeDrawSize(GetBadgeSlot(), GetBadgeCap(), sizeIndex);
+	const int texture = BadgeTexture(badge, sizeIndex);
+	if (texture == -1)
+		return;
+
+	vgui2::surface()->DrawSetTexture(texture);
+	vgui2::surface()->DrawSetColor(Color(255, 255, 255, 255));
+	const ScoreBadge &b = BADGES[badge];
+	if (b.frames <= 1)
+	{
+		vgui2::surface()->DrawTexturedRect(x, y, x + size, y + size);
+		return;
+	}
+
+	// the engine cuts rectangles off at the list's edges, but not polygons: the part of the badge inside the list
+	int itemX, itemY, itemWide, itemTall;
+	m_pPlayerList->GetItemBounds(m_PlayerData[client].nItemID, itemX, itemY, itemWide, itemTall);
+	const int top = std::max(y, -itemY), bottom = std::min(y + size, m_pPlayerList->GetTall() - itemY);
+	if (top >= bottom)
+		return;
+
+	// the frame for this moment, its cell in the sheet
+	const double now = vgui2::system()->GetCurrentTime();
+	const int frame = (int)((long long)(now * 1000.0 / std::max(b.frameMs, 1)) % b.frames);
+	const int rows = (b.frames + BADGE_SHEET_COLUMNS - 1) / BADGE_SHEET_COLUMNS;
+	const float s0 = (float)(frame % BADGE_SHEET_COLUMNS) / BADGE_SHEET_COLUMNS, s1 = s0 + 1.0f / BADGE_SHEET_COLUMNS;
+	const int row = frame / BADGE_SHEET_COLUMNS;
+	const float t0 = (row + (float)(top - y) / size) / rows, t1 = (row + (float)(bottom - y) / size) / rows;
+	vgui2::VGuiVertex v[4] = { vgui2::VGuiVertex(x, top, s0, t0), vgui2::VGuiVertex(x + size, top, s1, t0),
+		vgui2::VGuiVertex(x + size, bottom, s1, t1), vgui2::VGuiVertex(x, bottom, s0, t1) };
+	vgui2::surface()->DrawTexturedPolygon(v, 4);
+}
+
 int CScorePanel::GetBadge(int client)
 {
 	if (client <= 0 || client > MAX_PLAYERS || !m_Players[client].connected)
@@ -798,6 +825,8 @@ int CScorePanel::GetBadge(int client)
 #ifdef SBO_TEST_COMMANDS
 	if (client == s_iTestDevClient)
 		return 0;
+	if (client == s_iTestAnimatedClient)
+		return 1;
 #endif
 
 	const uint64 steamID64 = GetValidSteamID64(m_Players[client]);
@@ -841,7 +870,7 @@ int CScorePanel::GetBadgeReserve(int client)
 	return size + 2 * BadgeGap(size);
 }
 
-bool CScorePanel::GetBadgeBounds(int client, int &x, int &y, int &wide, int &tall)
+bool CScorePanel::GetBadgeRowBounds(int client, int &x, int &y, int &size)
 {
 	const PlayerData &pd = m_PlayerData[client];
 	if (!pd.bIsConnected || pd.nItemID == -1 || !m_pPlayerList->IsItemIDValid(pd.nItemID))
@@ -852,7 +881,7 @@ bool CScorePanel::GetBadgeBounds(int client, int &x, int &y, int &wide, int &tal
 		return false;
 
 	int sizeIndex;
-	const int size = BadgeDrawSize(GetBadgeSlot(), GetBadgeCap(), sizeIndex);
+	size = BadgeDrawSize(GetBadgeSlot(), GetBadgeCap(), sizeIndex);
 
 	// the end of the cell's content: the name image (as wide as the name, "..." included)
 	int cellX, cellY, cellWide, cellTall;
@@ -880,10 +909,22 @@ bool CScorePanel::GetBadgeBounds(int client, int &x, int &y, int &wide, int &tal
 		contentEnd = cellX + nameWide;
 	}
 
-	int listX, listY;
+	x = contentEnd + BadgeGap(size);
+	y = (itemTall - size) / 2;
+	return true;
+}
+
+bool CScorePanel::GetBadgeBounds(int client, int &x, int &y, int &wide, int &tall)
+{
+	int size;
+	if (!GetBadgeRowBounds(client, x, y, size))
+		return false;
+
+	int listX, listY, itemX, itemY, itemWide, itemTall;
 	m_pPlayerList->GetPos(listX, listY);
-	x = listX + itemX + contentEnd + BadgeGap(size);
-	y = listY + itemY + (itemTall - size) / 2;
+	m_pPlayerList->GetItemBounds(m_PlayerData[client].nItemID, itemX, itemY, itemWide, itemTall);
+	x += listX + itemX;
+	y += listY + itemY;
 	wide = tall = size;
 	return true;
 }
@@ -1789,7 +1830,7 @@ void CScorePanel::UpdateClientInfo(int client)
 	pName->SetFont(GetNameFont());
 	pName->SetColor(rowColor);
 	pName->SetName(szName, bColorCodes);
-	// SBO: a name with a badge leaves room for the badge after it (PostChildPaint)
+	// SBO: a name with a badge leaves room for the badge after it (PaintBadge)
 	pName->ResizeImageToContentMaxWidth(m_pPlayerList->GetColumnWidthBySection(pd.nTeamID, NAME_COLUMN)
 	    - GetBadgeReserve(client));
 	m_pPlayerList->SetItemBgColor(pd.nItemID, GetPlayerBgColor(client));

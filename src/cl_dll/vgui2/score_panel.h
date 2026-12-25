@@ -87,8 +87,12 @@ public:
 	virtual void ApplySchemeSettings(vgui2::IScheme *pScheme) override;
 	virtual void OnThink() override;
 	virtual void OnCommand(const char *command) override;
-	virtual void PostChildPaint() override; //!< SBO: the badges and their tooltip, on top of the rows
+	virtual void PostChildPaint() override; //!< SBO: the objective line and its open list, a badge's tooltip, on top of the rows
 	virtual void OnMousePressed(vgui2::MouseCode code) override; //!< SBO 2.0: a click on the objective line
+
+	//! SBO: the player's badge, if he has one, after his name; the row's name cell calls it while it is painted (row
+	//! coordinates)
+	void PaintBadge(int client);
 
 	// Messages
 	MESSAGE_FUNC_INT(OnItemContextMenu, "ItemContextMenu", itemID);
@@ -334,9 +338,12 @@ private:
 	int GetBadgeCap();
 
 	/**
-	 * SBO: where the player's badge is drawn, in this panel's coordinates: after the name (test builds:
-	 * test_cl_devicon may put it after the score). False when the player has no visible row.
+	 * SBO: where the player's badge is drawn in his row: after the name (test builds: test_cl_devicon may put it
+	 * after the score). False when the player has no row.
 	 */
+	bool GetBadgeRowBounds(int client, int &x, int &y, int &size);
+
+	//! SBO: the same in this panel's coordinates (the cursor on it, its tooltip).
 	bool GetBadgeBounds(int client, int &x, int &y, int &wide, int &tall);
 
 	/**

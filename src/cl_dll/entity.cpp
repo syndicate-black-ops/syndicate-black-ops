@@ -33,6 +33,7 @@
 #include "server_menu_preview.h"	// SBO 2.0: server menus' model preview
 #include "view.h"	// SoHL env_sky: the sky room's entities
 #include "mover_prediction.h"	// SBO 2.0: mover prediction
+#include "worldscreen/worldscreen.h"	// SBO 2.4: the other players' arrows on world screens
 
 #define DLLEXPORT __declspec( dllexport )
 
@@ -76,6 +77,10 @@ int DLLEXPORT HUD_AddEntity( int type, struct cl_entity_s *ent, const char *mode
 	default:
 		break;
 	}
+
+	// SBO 2.4: his arrow on the world screen he aims at
+	if ( type == ET_PLAYER )
+		WorldScreen_AddPlayer( ent->index, ent->angles, ent->curstate.messagenum );
 
 	// SBO 2.0 mover prediction: a mover the local player rides is drawn under his feet (before movewith places the
 	// children on it)
@@ -129,6 +134,9 @@ void DLLEXPORT HUD_TxferLocalOverrides( struct entity_state_s *state, const stru
 
 	// Fire prevention
 	state->iuser4 = client->iuser4;
+
+	// SBO 2.4: watching in first person: the client data has the watched player's eye height
+	V_WatchedEyeHeight( client->iuser1 == OBS_IN_EYE ? client->iuser2 : 0, state->msg_time, client->view_ofs[2] );
 }
 
 /*
@@ -756,6 +764,10 @@ void DLLEXPORT HUD_TempEntUpdate (
 	int			i;
 	TEMPENTITY	*pTemp, *pnext, *pprev;
 	float		freq, gravity, gravitySlow, life, fastFreq;
+
+	// SBO 2.3 env_sky: the active list, for the sky pass (view.cpp EnvSky_HidePlayArea); the last frame's moved
+	// temp entities are back where they were before they move on
+	EnvSky_SetTempEnts( ppTempEntActive );
 
 	// cs16-client: gravity and view angles for the particle manager (weather). Featureful c5ffdd7e: the angles of the
 	// view (a trigger_camera's), not the player's

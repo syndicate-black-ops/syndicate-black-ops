@@ -225,8 +225,10 @@ public:
 // SoHL env_sky (effects.cpp): the map's 3D sky for a player whose HUD is initialised (CBasePlayer::UpdateClientData)
 class CBasePlayer;
 void EnvSky_SendState( CBasePlayer *pPlayer );
-// the entities in the sky room of the env_sky that is on go to every player (client.cpp AddToFullPack)
-bool EnvSky_IsSkyEntity( int e, const edict_t *ent );
-void EnvSky_ClearEntities( void );	// ServerDeactivate: none on the next map until its env_sky lists them
+// the entities in the sky room of the sky a player sees go to him whatever his PVS (client.cpp AddToFullPack)
+bool EnvSky_IsSkyEntity( int e, const edict_t *ent, const edict_t *host );
+void EnvSky_ClearEntities( void );	// ServerDeactivate: none on the next map until its env_sky lists them; no player skies
+void EnvSky_PlayerSpawn( int iPlayer, const Vector &vecView );	// SBO 2.3: every spawn: the sky of this place, no sky of his own
+void EnvSky_UpdateView( int iPlayer, const Vector &vecView, int iTarget );	// SBO 2.3: the sky of this view point ("zones") and of the watched player
 
 #endif		//EFFECTS_H

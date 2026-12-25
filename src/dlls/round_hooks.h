@@ -55,4 +55,8 @@ void RoundHooks_MissionEnd( BOOL bFailed );
 // FALSE for anything that isn't a player.
 BOOL Logic_IsPlayerInPlay( CBaseEntity *pEntity );
 
+// A player who takes part in the game or watches it: in play, dead, waiting for the next round, or a spectator. Not
+// one who is still in the join menus, a Game Master or an HLTV proxy. FALSE for anything that isn't a player.
+BOOL Logic_IsPlayerInGame( CBaseEntity *pEntity );
+
 #endif // ROUND_HOOKS_H

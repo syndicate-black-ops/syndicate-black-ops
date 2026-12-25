@@ -43,6 +43,7 @@
 #include	"customentity.h"
 #include	"player.h"
 #include	"sbo_monster.h"
+#include	"guide_entities.h"
 
 extern cvar_t junioracmar;
 
@@ -117,6 +118,7 @@ enum
 	TASK_GRUNT_FACE_TOSS_DIR = LAST_COMMON_TASK + 1,
 	TASK_GRUNT_SPEAK_SENTENCE,
 	TASK_GRUNT_CHECK_FIRE,
+	TASK_GRUNT_MAKE_SPACE_FOR_REPEL,	// SBO 2.4 (Featureful ce06f1a0)
 };
 
 //=========================================================
@@ -1341,6 +1343,11 @@ void CHGrunt :: StartTask ( Task_t *pTask )
 		SpeakSentence();
 		TaskComplete();
 		break;
+
+	case TASK_GRUNT_MAKE_SPACE_FOR_REPEL:
+		GuideRepel_MakeSpace( this );
+		TaskComplete();
+		break;
 	
 	case TASK_WALK_PATH:
 	case TASK_RUN_PATH:
@@ -2004,8 +2011,10 @@ Schedule_t	slGruntRangeAttack2[] =
 Task_t	tlGruntRepel[] =
 {
 	{ TASK_STOP_MOVING,			(float)0		},
+	{ TASK_GRUNT_MAKE_SPACE_FOR_REPEL,	(float)0	},
 	{ TASK_FACE_IDEAL,			(float)0		},
 	{ TASK_PLAY_SEQUENCE,		(float)ACT_GLIDE 	},
+	{ TASK_GRUNT_MAKE_SPACE_FOR_REPEL,	(float)0	},
 };
 
 Schedule_t	slGruntRepel[] =
@@ -2033,8 +2042,10 @@ Schedule_t	slGruntRepel[] =
 Task_t	tlGruntRepelAttack[] =
 {
 	{ TASK_STOP_MOVING,			(float)0		},
+	{ TASK_GRUNT_MAKE_SPACE_FOR_REPEL,	(float)0	},
 	{ TASK_FACE_ENEMY,			(float)0		},
 	{ TASK_PLAY_SEQUENCE,		(float)ACT_FLY 	},
+	{ TASK_GRUNT_MAKE_SPACE_FOR_REPEL,	(float)0	},
 };
 
 Schedule_t	slGruntRepelAttack[] =
@@ -2640,11 +2651,37 @@ class CHGruntRepel : public CBaseMonster
 public:
 	void Spawn( void );
 	void Precache( void );
+	void KeyValue( KeyValueData *pkvd );
 	void EXPORT RepelUse ( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
 	int m_iSpriteTexture;	// Don't save, precache
+
+	// SBO 2.4 (Featureful 523652d0): "Spawn position" [LP] or "@name" (GuideRepel_Place); no map sets the key
+	string_t m_iszPlacePosition;
+
+	virtual int		Save( CSave &save );
+	virtual int		Restore( CRestore &restore );
+	static	TYPEDESCRIPTION m_SaveData[];
 };
 
 LINK_ENTITY_TO_CLASS( monster_grunt_repel, CHGruntRepel );
+
+TYPEDESCRIPTION	CHGruntRepel::m_SaveData[] =
+{
+	DEFINE_FIELD( CHGruntRepel, m_iszPlacePosition, FIELD_STRING ),
+};
+
+IMPLEMENT_SAVERESTORE( CHGruntRepel, CBaseMonster );
+
+void CHGruntRepel::KeyValue( KeyValueData *pkvd )
+{
+	if ( FStrEq( pkvd->szKeyName, "spawnorigin" ) )
+	{
+		m_iszPlacePosition = pkvd->szValue[0] ? ALLOC_STRING( pkvd->szValue ) : iStringNull;
+		pkvd->fHandled = TRUE;
+	}
+	else
+		CBaseMonster::KeyValue( pkvd );
+}
 
 void CHGruntRepel::Spawn( void )
 {
@@ -2662,14 +2699,25 @@ void CHGruntRepel::Precache( void )
 
 void CHGruntRepel::RepelUse ( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
 {
+	// SBO 2.4 (Featureful 523652d0): "Spawn position"; without the key it is here
+	Vector vecPosition = pev->origin;
+	Vector vecAngles = pev->angles;
+	if ( !GuideRepel_Place( this, m_iszPlacePosition, pActivator, vecPosition, vecAngles ) )
+		return;
+
 	TraceResult tr;
-	UTIL_TraceLine( pev->origin, pev->origin + Vector( 0, 0, -4096.0), dont_ignore_monsters, ENT(pev), &tr);
+	UTIL_TraceLine( vecPosition, vecPosition + Vector( 0, 0, -4096.0), dont_ignore_monsters, ENT(pev), &tr);
 	/*
 	if ( tr.pHit && Instance( tr.pHit )->pev->solid != SOLID_BSP) 
 		return NULL;
 	*/
 
-	CBaseEntity *pEntity = Create( "monster_human_grunt", pev->origin, pev->angles );
+	CBaseEntity *pEntity = Create( "monster_human_grunt", vecPosition, vecAngles );
+	if ( !pEntity )
+	{
+		UTIL_Remove( this );
+		return;
+	}
 	CBaseMonster *pGrunt = pEntity->MyMonsterPointer( );
 	pGrunt->pev->movetype = MOVETYPE_FLY;
 	pGrunt->pev->velocity = Vector( 0, 0, RANDOM_FLOAT( -196, -128 ) );
@@ -2678,13 +2726,14 @@ void CHGruntRepel::RepelUse ( CBaseEntity *pActivator, CBaseEntity *pCaller, USE
 	pGrunt->m_vecLastPosition = tr.vecEndPos;
 
 	CBeam *pBeam = CBeam::BeamCreate( "sprites/rope.spr", 10 );
-	pBeam->PointEntInit( pev->origin + Vector(0,0,112), pGrunt->entindex() );
+	pBeam->PointEntInit( vecPosition + Vector(0,0,112), pGrunt->entindex() );
 	pBeam->SetFlags( BEAM_FSOLID );
 	pBeam->SetColor( 255, 255, 255 );
 	pBeam->SetThink( &CHGruntRepel::SUB_Remove );
 	pBeam->pev->nextthink = gpGlobals->time + -4096.0 * tr.flFraction / pGrunt->pev->velocity.z + 0.5;
 
-	UTIL_Remove( this );
+	if ( !FBitSet( pev->spawnflags, SF_REPEL_REPEATABLE ) )
+		UTIL_Remove( this );
 }
 
 

@@ -17,8 +17,10 @@
 #include <vgui_controls/Controls.h>
 
 #include "sbo_bridge.h"
+#include "sbo_default_keys.h"
 #include "sbo_key_bindings.h"
 #include "sbo_menus.h"
+#include "sbo_settings_window.h"
 #include "vgui2_api.h"
 
 namespace
@@ -34,35 +36,6 @@ void AppendWide(wchar_t *out, size_t &o, size_t outChars, const wchar_t *value)
 bool IsCommandChar(wchar_t c)
 {
 	return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9') || c == L'_';
-}
-
-// Does the binding run the command? 'command' has no '+'/'-'. A binding's leading '+' is skipped (the engine binds
-// "+reload", the key's release runs "-reload"). wholeBinding: only "+reload" itself; otherwise any command of a
-// multi-command binding ("+reload; say reloading") with any arguments ("impulse 201").
-bool BindingRunsCommand(const char *binding, const char *command, bool wholeBinding)
-{
-	const size_t len = strlen(command);
-	while (binding && *binding)
-	{
-		while (*binding == ' ' || *binding == '\t')
-			binding++;
-		if (*binding == '+')
-			binding++;
-
-		if (!Q_strnicmp(binding, command, (int)len))
-		{
-			const char next = binding[len];
-			if (!next || (!wholeBinding && (next == ' ' || next == '\t' || next == ';')))
-				return true;
-		}
-
-		if (wholeBinding)
-			return false;
-		binding = strchr(binding, ';');
-		if (binding)
-			binding++;
-	}
-	return false;
 }
 
 // kb_act.lst, command (lower case) -> description, read once
@@ -142,7 +115,6 @@ const char *FindKeyForCommand(const char *command)
 	if (!g_pGameUIFuncs)
 		return sbo::LookupKeyBinding(command);
 
-	const int NUM_ENGINE_KEYS = 256; // keys.c keybindings[256]
 	for (int pass = 0; pass < 2; pass++)
 	{
 		for (int keyNum = NUM_ENGINE_KEYS - 1; keyNum >= 0; keyNum--)
@@ -292,3 +264,26 @@ std::vector<std::pair<std::string, std::string>> ParseKeyListPairs(const std::st
 	return pairs;
 }
 } // namespace sboui
+
+void VGui2_GiveDefaultKeysOnce(bool ownConfig)
+{
+	const char *MARK = "defaultkeys";
+	if (!g_pGameUIFuncs || !g_pFullFileSystem || sboui::HasSavedMark(MARK))
+		return;
+
+	std::string commands;
+	if (ownConfig)
+	{
+		std::vector<std::string> bindings(sboui::NUM_ENGINE_KEYS);
+		for (int keyNum = 0; keyNum < sboui::NUM_ENGINE_KEYS; keyNum++)
+		{
+			const char *binding = g_pGameUIFuncs->Key_BindingForKey(keyNum);
+			bindings[keyNum] = binding ? binding : "";
+		}
+		commands = sboui::MissingDefaultKeys(bindings, false);
+	}
+
+	// the mark comes first: a game folder that can't be written to never gets the keys, instead of at every start
+	if (sboui::SaveMark(MARK) && !commands.empty())
+		sbo::ExecClientCmd(commands.c_str());
+}

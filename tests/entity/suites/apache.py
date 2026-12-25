@@ -69,11 +69,11 @@ def maker_child_flies(t):
     t.wait(0.1)
     t.snap('born', 'child', 'origin', 'nextthink', 'spawnflags')
     t.snap('born', 'spot', 'origin')
-    t.wait(1.0)
+    t.wait(2.0)                         # its first think comes 1 s after it spawned, in a frame of up to 0.25 s
     t.snap('later', 'child', 'origin', 'angles', 'nextthink')
     t.snap('later', 'spot', 'origin')
     t.expect.spawned('@monster_apache', count=1)
-    t.expect.distance('later', 'child', 'spot', 2, 2000, flat=False)    # it moved in its first second
+    t.expect.distance('later', 'child', 'spot', 2, 2000, flat=False)    # it moved in its first two seconds
 
 
 @S.test('a monstermaker apache with "Fire Rockets" in childspawnflags fires rockets', players=1, size=ROOM,

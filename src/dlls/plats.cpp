@@ -1852,6 +1852,79 @@ void CFuncTrackTrain :: Next( void )
 }
 
 
+/*
+=================
+CFuncTrackTrain::MoverCourse
+
+SBO 2.0 mover prediction (docs/MOVER_PREDICTION.md): what Next will do, for the clients. The train goes straight to the
+next path_track; once that is 0.1 s away it goes straight on to the one behind it, at the speed set there.
+  vecVelocity  to the next path_track. Not pev->velocity: in the frame it goes on to another track, that is between both
+  vecTurn      the turn along the track it is on now (pev->avelocity, but for that frame)
+  vecChange    where it goes on to the next track, or the end of the track
+  vecAfter     its velocity from there; zero: it stops
+FALSE: standing, running backwards, or moved by something else (a func_trackchange).
+=================
+*/
+BOOL CFuncTrackTrain::MoverCourse( Vector &vecVelocity, Vector &vecTurn, Vector &vecChange, Vector &vecAfter )
+{
+	vecTurn = pev->avelocity;
+	vecAfter = g_vecZero;
+
+	// the last piece, to the dead end (its speed is 0 already; a func_trackchange may turn it later)
+	if ( m_pfnThink == static_cast <void (CBaseEntity::*)(void)> ( &CFuncTrackTrain::DeadEnd ) && pev->avelocity == g_vecZero )
+	{
+		vecVelocity = pev->velocity;
+		vecChange = pev->origin + pev->velocity * ( pev->nextthink - pev->ltime );
+		return TRUE;
+	}
+
+	if ( pev->speed <= 0 || !m_ppath || m_pfnThink != static_cast <void (CBaseEntity::*)(void)> ( &CFuncTrackTrain::Next ) )
+		return FALSE;
+
+	CPathTrack *pTrack = m_ppath->ValidPath( m_ppath->GetNext(), TRUE );
+	if ( !pTrack )
+		return FALSE;
+
+	const Vector vecHeight( 0, 0, m_height );
+	vecChange = pTrack->pev->origin + vecHeight;
+
+	Vector vecDir = vecChange - pev->origin;
+	float flDist = vecDir.Length();
+	if ( flDist <= 0 )
+		return FALSE;
+	vecDir = vecDir * ( 1 / flDist );
+	vecVelocity = vecDir * pev->speed;
+
+	// the turn, as in Next
+	Vector vecFront = pev->origin - vecHeight;
+	m_ppath->LookAhead( &vecFront, MoverLength(), 0 );
+	Vector vecDelta = vecFront + vecHeight - pev->origin;
+	if ( vecDelta.x != 0 || vecDelta.y != 0 )
+	{
+		Vector vecAngles = UTIL_VecToAngles( vecDelta );
+		vecAngles.y += 180;
+		FixupAngles( vecAngles );
+		vecTurn.y = UTIL_AngleDistance( vecAngles.y, pev->angles.y ) * 10;
+		if ( !( pev->spawnflags & SF_TRACKTRAIN_NOPITCH ) )
+			vecTurn.x = UTIL_AngleDistance( vecAngles.x, pev->angles.x ) * 10;
+	}
+
+	CPathTrack *pAfter = pTrack->ValidPath( pTrack->GetNext(), TRUE );
+	if ( !pAfter )
+		return TRUE;	// the end of the track
+
+	vecChange = vecChange - vecDir * min( pev->speed * 0.1f, flDist );
+
+	float flSpeed = pev->speed;
+	if ( ( ( pev->spawnflags & SF_TRACKTRAIN_NOCONTROL ) || ( pTrack->pev->spawnflags & SF_PATH_DISABLE_TRAIN ) )
+		&& pTrack->pev->speed != 0 )
+		flSpeed = pTrack->pev->speed;
+
+	vecAfter = ( pAfter->pev->origin + vecHeight - vecChange ).Normalize() * flSpeed;
+	return TRUE;
+}
+
+
 void CFuncTrackTrain::DeadEnd( void )
 {
 	// Fire the dead-end target if there is one

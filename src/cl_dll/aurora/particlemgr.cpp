@@ -126,6 +126,8 @@ HSPRITE Aurora_LoadSprite( const char *szName )
 ParticleSystemManager::ParticleSystemManager( void )
 {
 	m_pFirstSystem = NULL;
+	m_bHasSkyPass = false;
+	m_flMapTime = -1;
 }
 
 ParticleSystemManager::~ParticleSystemManager( void )
@@ -220,15 +222,52 @@ void ParticleSystemManager::SortSystems( const Vector &vecView )
 	m_pFirstSystem = s_List[0];
 }
 
-void ParticleSystemManager::UpdateSystems( float frametime )
+// SBO 2.4 env_sky: a system whose emitter stands in a sky room runs and shows in that room's sky pass only, every other
+// one in the views of the map only. The emitter goes by the rule of the other sky entities (dlls/client.cpp
+// AddToFullPack; the server doesn't send an env_particle as an entity): it is in the PVS of the sky camera, and not in
+// that of the player's own view (he flies through the sky room: the system is around him). The emitter, not its
+// particles: smoke that drifts out of the sky room stays in the sky. A system once seen in a sky room is the sky's until
+// a view of the map sees its emitter: the other sky rooms' systems stand still, and so does this one with the sky off.
+bool ParticleSystemManager::UpdateSystems( float frametime, bool bSkyPass, bool bSkyEyeInRoom )
 {
+	const float flNow = gEngfuncs.GetClientTime();
+	bool bAnyVisible = false;
+
 	ParticleSystem *pSystem = m_pFirstSystem;
 	ParticleSystem *pLast = NULL;
 
 	while ( pSystem )
 	{
-		if ( pSystem->UpdateSystem( frametime ) )
+		bool bRun = true, bShown = true;
+		if ( bSkyPass )
 		{
+			if ( bSkyEyeInRoom )
+				pSystem->m_bInSkyPass = ( pSystem->m_flMapTime < 0 || pSystem->m_flMapTime != m_flMapTime )
+					&& pSystem->EmitterInPVS();
+			bRun = pSystem->m_bInSkyPass;
+			if ( bRun )
+			{
+				pSystem->m_bSky = true;
+				pSystem->m_flSkyTime = flNow;
+			}
+		}
+		else if ( m_bHasSkyPass )
+		{
+			if ( pSystem->EmitterInPVS() )
+			{
+				pSystem->m_flMapTime = flNow;
+				pSystem->m_bSky = false;
+			}
+			bShown = !pSystem->m_bSky;
+			bRun = bShown || pSystem->m_flSkyTime != flNow;	// it ran in this frame's sky pass
+		}
+
+		if ( !bRun )
+			pSystem->m_bVisible = false;
+
+		if ( !bRun || pSystem->UpdateSystem( frametime, bShown ) )
+		{
+			bAnyVisible = bAnyVisible || pSystem->m_bVisible;
 			pLast = pSystem;
 			pSystem = pSystem->m_pNextSystem;
 		}
@@ -243,6 +282,10 @@ void ParticleSystemManager::UpdateSystems( float frametime )
 			pSystem = pNext;
 		}
 	}
+
+	if ( !bSkyPass )
+		m_flMapTime = flNow;
+	return bAnyVisible;
 }
 
 void ParticleSystemManager::DrawSystems( const Vector &vecView, const Vector &forward, const Vector &right, const Vector &up )
@@ -383,6 +426,7 @@ void Aurora_Init( void )
 void Aurora_VidInit( void )
 {
 	g_ParticleSystems.ClearSystems();
+	g_ParticleSystems.m_bHasSkyPass = false;
 	s_Scripts.clear();
 	s_Sprites.clear();
 }
@@ -392,19 +436,47 @@ void Aurora_Reset( void )
 	g_ParticleSystems.ClearSystems();
 }
 
+// the time since the last call with this clock
+static float Aurora_FrameTime( float &flLastTime )
+{
+	const float flTime = gEngfuncs.GetClientTime();
+	const float flFrameTime = flTime - flLastTime;
+	flLastTime = flTime;
+
+	// the clock went back (new map, demo) or stood (paused, a second view in one frame): no step; a long frame is one
+	// tenth of a second
+	if ( flFrameTime < 0 )
+		return 0;
+	return flFrameTime > 0.1f ? 0.1f : flFrameTime;
+}
+
+void Aurora_DrawSkyFrame( const float *eye, bool bEyeInRoom )
+{
+	static float s_flLastTime = 0;
+	const float flFrameTime = Aurora_FrameTime( s_flLastTime );
+
+	g_ParticleSystems.m_bHasSkyPass = true;
+
+	if ( !g_ParticleSystems.m_pFirstSystem || !gEngfuncs.pTriAPI->BoxInPVS )
+		return;
+
+	if ( !g_ParticleSystems.UpdateSystems( flFrameTime, true, bEyeInRoom ) )
+		return;
+
+	// the sky pass is drawn with its view's angles
+	Vector vecAngles, forward, right, up;
+	HUD_GetEffectAngles( vecAngles );
+	AngleVectors( vecAngles, forward, right, up );
+	const Vector vecView( eye[0], eye[1], eye[2] );
+
+	g_ParticleSystems.SortSystems( vecView );
+	g_ParticleSystems.DrawSystems( vecView, forward, right, up );
+}
+
 void Aurora_DrawFrame( void )
 {
 	static float s_flLastTime = 0;
-
-	const float flTime = gEngfuncs.GetClientTime();
-	float flFrameTime = flTime - s_flLastTime;
-	s_flLastTime = flTime;
-
-	// the clock went back (new map, demo) or stood (paused): no step; a long frame is one tenth of a second
-	if ( flFrameTime < 0 )
-		flFrameTime = 0;
-	else if ( flFrameTime > 0.1f )
-		flFrameTime = 0.1f;
+	const float flFrameTime = Aurora_FrameTime( s_flLastTime );
 
 	AuroraEditor_Frame();	// the particle editor's preview (built and placed here: the view is known)
 

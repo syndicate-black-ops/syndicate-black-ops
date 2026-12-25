@@ -39,6 +39,10 @@ void CBaseMonster :: SetState ( MONSTERSTATE State )
 	}
 */
 	
+	// SBO 2.4.0: a killed monster only dies (MaintainSchedule)
+	if ( HasMemory( bits_MEMORY_KILLED ) && State != MONSTERSTATE_DEAD )
+		return;
+
 	switch( State )
 	{
 	

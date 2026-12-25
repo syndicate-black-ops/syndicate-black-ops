@@ -21,4 +21,14 @@ void GuideMonsterTargets_Reset( void );
 // is busy, or found no spot
 BOOL GuideMonster_MoveAwayFromSpot( CBaseMonster *pMonster, const Vector &vecSpot, float flMinDist, BOOL fRun );
 
+// guide_monsters.cpp: where a repel entity (monster_grunt_repel, monster_grunt_hunter_repel) lets its Fed down:
+// "spawnorigin" [LP], or "@name", a random entity of that name with its angles (Featureful 523652d0). vecPosition and
+// vecAngles are the repel entity's own before the call. FALSE: there is no such place now
+#define SF_REPEL_REPEATABLE		8	// works every time it is triggered, not only the first time
+BOOL GuideRepel_Place( CBaseEntity *pRepel, string_t iszPlace, CBaseEntity *pActivator, Vector &vecPosition, Vector &vecAngles );
+
+// guide_monsters.cpp: asks the monster under a Fed on a rope, down to 384 units, to run away from there (Featureful
+// ce06f1a0). The Fed asks when he starts to slide and again at the end of each round of his rope animation
+void GuideRepel_MakeSpace( CBaseMonster *pGrunt );
+
 #endif // GUIDE_ENTITIES_H

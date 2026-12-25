@@ -1,6 +1,6 @@
 //========= SBO VGUI2: the world screen editor =========//
 //
-// Purpose: see sbo_worldscreen_editor.h. The layout's text is a wslayout::Doc (worldscreen/worldscreen_layout_doc.h):
+// Purpose: see sbo_worldscreen_editor.h. The layout's text is a wslayout::Doc (game_shared/worldscreen_layout_doc.h):
 //          every change rewrites only what it touches, so comments and keys the editor does not show stay. The edit
 //          view is the layout built by the SDK's VGUI2 from that text (EditablePanel::LoadControlSettings with the
 //          text's KeyValues, as the game builds a screen from its file), at its real pixel size; selecting, moving and
@@ -32,7 +32,7 @@
 #include <vgui_controls/EditablePanel.h>
 
 #include "../worldscreen/worldscreen.h"
-#include "../worldscreen/worldscreen_layout_doc.h"
+#include "../../game_shared/worldscreen_layout_doc.h"
 #include "client_vgui.h"
 #include "client_viewport.h"
 #include "controls/sbo_list_controls.h"

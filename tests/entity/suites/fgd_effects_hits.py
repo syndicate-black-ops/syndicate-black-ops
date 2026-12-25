@@ -114,7 +114,7 @@ def laser_no_punch(t):
 
 
 @S.test('env_beam Random Strike (4): with Life 0.1 and Strike again time 2 it strikes at 0.1 + a random 0-2 s, so '
-        'more often in 6 s than the same beam without the flag (every 2.1 s: at most 3)', players=1, doc=DOC,
+        'more often in 20 s than the same beam without the flag (every 2.1 s: at most 10)', players=1, doc=DOC,
         covers=('env_beam:4',))
 def beam_random_strike(t):
     info(t, 's', (0, -100, 100))
@@ -124,6 +124,6 @@ def beam_random_strike(t):
                 texture='sprites/laserbeam.spr', life='0.1', StrikeTime='2', spawnflags=str(fl),
                 rendercolor='255 0 0' if n == 'rnd' else '0 255 0', names=('LightningStart', 'LightningEnd'))
     t.mark('go')
-    t.wait(6.0)
-    t.expect.msg(SVC, fields={'te': TE_BEAMPOINTS, 'color': [255, 0, 0]}, after='go', min=4)
-    t.expect.msg(SVC, fields={'te': TE_BEAMPOINTS, 'color': [0, 255, 0]}, after='go', max=3)
+    t.wait(20.0)        # long enough for chance: about 18 random strikes; 6 s gave fewer than 4 in up to 1 run in 12
+    t.expect.msg(SVC, fields={'te': TE_BEAMPOINTS, 'color': [255, 0, 0]}, after='go', min=11)
+    t.expect.msg(SVC, fields={'te': TE_BEAMPOINTS, 'color': [0, 255, 0]}, after='go', max=10)

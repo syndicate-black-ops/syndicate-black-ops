@@ -28,6 +28,10 @@
 #include "parsemsg.h"
 #include "mirror.h"	// SBO 2.0: env_mirror
 #include "entity_types.h"	// SoHL env_sky: ET_NORMAL (EnvSky_AddEntity)
+#include "r_efx.h"	// SBO 2.3 env_sky: TEMPENTITY (EnvSky_HidePlayArea)
+#include "env_sky_box.h"	// SBO 2.3 env_sky: EnvSkyBox_MaskSkyPassEnd
+#include "demo_api.h"	// SBO 2.3 env_sky: EnvSky_HasPass
+#include "static_props.h"	// SBO 2.3: env_static sky props (StaticProps_SkyPassDone)
 #include "view.h"
 #include <string.h>
 #include "colorcorrection.h"	// SBO 2.0: color_correction
@@ -496,6 +500,9 @@ typedef struct
 	int CurrentAngle;
 } viewinterp_t;
 
+// SBO 2.0 mover prediction: how far the mover under the player lifted him since the last view (0 for every other view)
+static float s_flFloorRise = 0;
+
 /*
 ==================
 V_CalcRefdef
@@ -728,6 +735,9 @@ void V_CalcNormalRefdef ( struct ref_params_s *pparams )
 			oldz = pparams->simorg[2];
 		VectorCopy( pparams->simorg, lastsimorg );
 	}
+
+	// SBO 2.0 mover prediction: what the lift under the player lifted him is his floor's motion, not a step
+	oldz += s_flFloorRise;
 
 	// smooth out stair step ups
 #if 1
@@ -1465,6 +1475,64 @@ int V_FindViewModelByWeaponModel(int weaponindex)
 
 /*
 ==================
+V_WatchedEyeHeight
+
+SBO 2.4: the watched player is drawn where he was ex_interp ago, his eye height is the newest one. At the end of a duck
+(and when he stands up) his place and his eye height change against each other by 18 units in the same update, so the
+height has to be of the moment he is drawn at, else the view hops. The last heights received, with their time.
+==================
+*/
+struct watched_height_t
+{
+	float time;
+	float height;
+};
+static watched_height_t s_watchedHeights[64];
+static int s_numWatchedHeights;	// the newest is at ( s_numWatchedHeights - 1 ) & 63
+static int s_watchedPlayer;
+
+void V_WatchedEyeHeight( int player, float time, float height )
+{
+	if ( player != s_watchedPlayer || ( s_numWatchedHeights > 0 && time <= s_watchedHeights[( s_numWatchedHeights - 1 ) & 63].time ) )
+	{
+		s_watchedPlayer = player;
+		s_numWatchedHeights = 0;
+	}
+	if ( !player )
+		return;
+
+	watched_height_t *h = &s_watchedHeights[s_numWatchedHeights++ & 63];
+	h->time = time;
+	h->height = height;
+}
+
+// between the two heights around that time, as the engine places the player; false: none received
+static bool V_WatchedEyeHeightAt( int player, float time, float &height )
+{
+	if ( player != s_watchedPlayer || s_numWatchedHeights <= 0 )
+		return false;
+
+	int newest = s_numWatchedHeights - 1;
+	int oldest = ( s_numWatchedHeights > 64 ) ? s_numWatchedHeights - 64 : 0;
+	const watched_height_t *after = &s_watchedHeights[newest & 63];
+	height = after->height;
+	for ( int i = newest; i >= oldest; i-- )
+	{
+		const watched_height_t *h = &s_watchedHeights[i & 63];
+		if ( h->time <= time )
+		{
+			if ( after->time > h->time )
+				height = h->height + ( after->height - h->height ) * ( time - h->time ) / ( after->time - h->time );
+			return true;
+		}
+		after = h;
+		height = h->height;
+	}
+	return true;
+}
+
+/*
+==================
 V_CalcSpectatorRefdef
 
 ==================
@@ -1567,6 +1635,21 @@ void V_CalcSpectatorRefdef ( struct ref_params_s * pparams )
 			// only get viewangles from entity
 			VectorCopy ( ent->angles, pparams->cl_viewangles );
 			pparams->cl_viewangles[PITCH]*=-3.0f;	// see CL_ProcessEntityUpdate()
+
+			// SBO 2.4: and the place, where the player is drawn this frame. simorg is the watcher's own place, a copy of
+			// where the server had the player: not the moment the lift under him is drawn at, so on a moving lift
+			// the view was off its floor and shook. Not while he is missing from the last packet (just switched to
+			// him), nor in a demo, which has its own view.
+			cl_entity_t	 * local = gEngfuncs.GetLocalPlayer();
+
+			if ( ent->player && local && ent->curstate.messagenum == local->curstate.messagenum
+				&& !gEngfuncs.pDemoAPI->IsPlayingback() )
+			{
+				VectorCopy ( ent->origin, pparams->simorg );
+
+				static cvar_t *pInterp = gEngfuncs.pfnGetCvarPointer( "ex_interp" );
+				V_WatchedEyeHeightAt( g_iUser2, pparams->time - ( pInterp ? pInterp->value : 0.1f ), pparams->viewheight[2] );
+			}
 		}
 	}
 	else
@@ -1699,7 +1782,8 @@ while the sky is on: first from the sky camera in the map's sky room (with the v
 the view itself. The engine calls V_CalcRefdef again while nextView is set and clears only the depth buffer between
 the two, so where the view has no face (the env_sky tool texture leaves none) the sky room drawn first stays on screen.
 The first pass draws the whole sky room PVS from its camera: the sky room's world and the entities in the sky room
-(EnvSky_AddEntity below), none of the client's own effects (gHUD.m_bSkyDrawPass). See docs/ENV_SKY.md.
+(EnvSky_AddEntity below), and of the client's own effects (gHUD.m_bSkyDrawPass) only the env_particle systems that
+stand in it. See docs/ENV_SKY.md.
 SBO 2.0: around every view that draws the world, not in V_CalcNormalRefdef only: first and third person,
 every spectator camera, the picture-in-picture inset, intermission. The view is worked out once, before the sky room
 is drawn, and set back as it was for its own pass (SoHL ran the first-person view code a second time).
@@ -1789,20 +1873,143 @@ static void EnvSky_HideEntities( const struct ref_params_s *pparams )
 	s_bSkyEntsHidden = true;
 }
 
+/*
+==================
+EnvSky_HidePlayArea / EnvSky_ShowPlayArea
+
+SBO 2.3: the sky pass draws the sky room only. The engine draws one list of entities and temp entities in both
+passes; the studio models around the view are left out by the model renderer (GameStudioModelRenderer.cpp), but
+sprites, brush entities and beams it draws itself, so a grenade's glow or an explosion near the view also showed in
+the sky, seen from the sky camera. For the sky pass they are moved far behind the sky camera with everything they
+attach to (temp entities, the attachments of the entities around the view) and put back after its entities are drawn
+(HUD_DrawTransparentTriangles). The engine's beams and particles come after that: they are hidden there (env_sky_box.cpp
+EnvSkyBox_MaskSkyPassEnd), but the engine also moves its trails (TE_BEAMFOLLOW) on to their entities in every pass, so
+the entities have to be in place, else a trail runs to the far place and back through the view.
+Not on a map compiled without VIS: there every entity is in every player's PVS, so the server marks none as the sky
+room's (dlls/client.cpp AddToFullPack), and taking away what is not marked would empty the sky.
+==================
+*/
+#define ENVSKY_MAX_PLAY_ENTITIES	1024	// the engine's visible entity list (512) and more
+#define ENVSKY_MAX_PLAY_MOVED		4096	// entities around the view and temp entities
+
+struct envsky_moved_t
+{
+	cl_entity_t	*ent;
+	vec3_t		origin;
+	vec3_t		angles;
+	vec3_t		attachment[ 4 ];
+	bool		whole;		// origin and angles moved (sprites, brush entities, beams); else only the attachments
+};
+
+static cl_entity_t *s_pPlayEnts[ ENVSKY_MAX_PLAY_ENTITIES ];	// this frame's entities that are not sky entities
+static int s_iPlayEnts = 0;
+static TEMPENTITY **s_ppTempEntActive = NULL;					// the engine's active temp entity list
+static envsky_moved_t s_Moved[ ENVSKY_MAX_PLAY_MOVED ];
+static int s_iMoved = 0;
+
+static void EnvSky_AddPlayEntity( int type, cl_entity_t *ent )
+{
+	if ( s_iPlayEnts < ENVSKY_MAX_PLAY_ENTITIES )
+		s_pPlayEnts[ s_iPlayEnts++ ] = ent;
+}
+
+static void EnvSky_Move( cl_entity_t *ent, bool whole, const vec3_t vecFar )
+{
+	if ( s_iMoved >= ENVSKY_MAX_PLAY_MOVED )
+		return;
+
+	envsky_moved_t &m = s_Moved[ s_iMoved++ ];
+	m.ent = ent;
+	m.whole = whole;
+	VectorCopy( ent->origin, m.origin );
+	VectorCopy( ent->angles, m.angles );
+	for ( int j = 0; j < 4; j++ )
+	{
+		VectorCopy( ent->attachment[ j ], m.attachment[ j ] );
+		VectorCopy( vecFar, ent->attachment[ j ] );
+	}
+
+	if ( whole )
+	{
+		VectorCopy( vecFar, ent->origin );
+		VectorCopy( vecFar, ent->angles );		// a beam's end point
+	}
+}
+
+static void EnvSky_HidePlayArea( const struct ref_params_s *pparams )
+{
+	EnvSky_ShowPlayArea();
+
+	const cl_entity_t *world = gEngfuncs.GetEntityByIndex( 0 );
+	if ( !world || !world->model || !world->model->visdata )
+		return;
+
+	vec3_t forward, vecFar;
+	AngleVectors( pparams->viewangles, forward, NULL, NULL );
+	VectorMA( pparams->vieworg, -65536.0f, forward, vecFar );
+
+	for ( int i = 0; i < s_iPlayEnts; i++ )
+	{
+		cl_entity_t *ent = s_pPlayEnts[ i ];
+		const bool whole = !ent->model || ent->model->type != mod_studio;
+		EnvSky_Move( ent, whole, vecFar );
+	}
+
+	for ( TEMPENTITY *p = s_ppTempEntActive ? *s_ppTempEntActive : NULL; p; p = p->next )
+		EnvSky_Move( &p->entity, true, vecFar );
+}
+
+void EnvSky_ShowPlayArea( void )
+{
+	for ( int i = s_iMoved - 1; i >= 0; i-- )
+	{
+		envsky_moved_t &m = s_Moved[ i ];
+		for ( int j = 0; j < 4; j++ )
+			VectorCopy( m.attachment[ j ], m.ent->attachment[ j ] );
+		if ( m.whole )
+		{
+			VectorCopy( m.origin, m.ent->origin );
+			VectorCopy( m.angles, m.ent->angles );
+		}
+	}
+	s_iMoved = 0;
+}
+
+// HUD_TempEntUpdate (entity.cpp), once per frame before the temp entities move
+void EnvSky_SetTempEnts( struct tempent_s **ppTempEntActive )
+{
+	EnvSky_ShowPlayArea();
+	s_ppTempEntActive = ppTempEntActive;
+}
+
+// the lists of a new frame start empty, with every entity back where it was
+static void EnvSky_NewFrame( void )
+{
+	EnvSky_ShowEntities();	// in case a view was not ended (HUD_DrawTransparentTriangles not called)
+	EnvSky_ShowPlayArea();	// in case a sky pass was not followed by its view
+	s_iSkyEnts = 0;
+	s_iPlayEnts = 0;
+	s_bSkyEntsNewFrame = false;
+}
+
 // HUD_AddEntity (entity.cpp), every entity of every frame
 void EnvSky_AddEntity( int type, struct cl_entity_s *ent )
 {
+	// the engine runs the temp entities (HUD_TempEntUpdate) after HUD_CreateEntities, when this frame's lists are
+	// complete: one in view must not start new ones. EnvSky_HidePlayArea finds them in the engine's active list.
+	if ( type == ET_TEMPENTITY )
+		return;
+
 	if ( s_bSkyEntsNewFrame )
-	{
-		EnvSky_ShowEntities();	// in case a view was not ended (HUD_DrawTransparentTriangles not called)
-		s_iSkyEnts = 0;
-		s_bSkyEntsNewFrame = false;
-	}
+		EnvSky_NewFrame();
 
 	const int index = ent->index;
 
 	if ( type != ET_NORMAL || index <= 0 || index >= MAX_EDICTS )
+	{
+		EnvSky_AddPlayEntity( type, ent );
 		return;
+	}
 
 	// the bit comes with each state from the server (messagenum); between two states curstate keeps it taken off
 	if ( ent->curstate.renderfx & kRenderFxSkyEntityBit )
@@ -1814,7 +2021,9 @@ void EnvSky_AddEntity( int type, struct cl_entity_s *ent )
 	else if ( ent->curstate.messagenum != s_iSkyEntityMsg[ index ] )
 		s_bSkyEntity[ index ] = false;
 
-	if ( s_bSkyEntity[ index ] && s_iSkyEnts < ENVSKY_MAX_ENTITIES )
+	if ( !s_bSkyEntity[ index ] )
+		EnvSky_AddPlayEntity( type, ent );
+	else if ( s_iSkyEnts < ENVSKY_MAX_ENTITIES )
 		s_pSkyEnts[ s_iSkyEnts++ ] = ent;
 }
 
@@ -1822,7 +2031,7 @@ void EnvSky_AddEntity( int type, struct cl_entity_s *ent )
 void EnvSky_CreateEntities( void )
 {
 	if ( s_bSkyEntsNewFrame )
-		s_iSkyEnts = 0;		// no entity this frame
+		EnvSky_NewFrame();		// no entity this frame
 
 	s_bSkyEntsNewFrame = true;
 }
@@ -1835,10 +2044,14 @@ bool EnvSky_IsSkyEntity( const struct cl_entity_s *ent )
 	return index > 0 && index < MAX_EDICTS && s_bSkyEntity[ index ] && ent == gEngfuncs.GetEntityByIndex( index );
 }
 
-// HUD_VidInit (hud.cpp): a new map
+// HUD_VidInit (hud.cpp): a new map. The engine has freed the last one's entities by now (CL_Disconnect), so what a sky
+// pass without its view left moved is forgotten, not put back
 void EnvSky_Reset( void )
 {
-	EnvSky_ShowEntities();
+	s_bSkyEntsHidden = false;
+	s_iMoved = 0;
+	s_iPlayEnts = 0;
+	s_ppTempEntActive = NULL;
 	memset( s_bSkyEntity, 0, sizeof( s_bSkyEntity ) );
 	memset( s_iSkyEntityMsg, 0, sizeof( s_iSkyEntityMsg ) );
 	s_iSkyEnts = 0;
@@ -1846,17 +2059,54 @@ void EnvSky_Reset( void )
 }
 static bool s_bSkyViewPending = false;	// the sky room is being drawn: the next call is the view itself
 static vec3_t s_vecSkyViewOrigin;		// that view's origin
+static vec3_t s_vecSkyEye;				// and the sky camera's eye for it
 static int s_iSkyViewNext = 0;			// and its nextView (1: the spectator's inset follows)
 
 void RenderFog( void );		// tri.cpp
 void RenderSkyFog( void );	// tri.cpp
 
+#ifdef SBO_TEST_COMMANDS
+// test_cl_skypass 0: no sky pass (the env_sky sky entities hidden too), for a timerefresh without it; 1: back on
+static bool s_bTestNoSkyPass = false;
+static void V_TestSkyPassCommand( void )
+{
+	if ( gEngfuncs.Cmd_Argc() > 1 )
+		s_bTestNoSkyPass = atoi( gEngfuncs.Cmd_Argv( 1 ) ) == 0;
+	gEngfuncs.Con_Printf( "test_cl_skypass %d\n", s_bTestNoSkyPass ? 0 : 1 );
+}
+#endif
+
+/*
+==================
+EnvSky_HasPass
+
+SBO 2.3: is the sky room drawn before each view of the world? While the 3D sky is on, but not where the frame has one view
+only, which must be the player's:
+- The software renderer: its V_RenderView calls V_CalcRefdef once per frame and does not look at nextView.
+- A demo. The engine writes one camera per frame into it, the one of the frame's first V_CalcRefdef call; on playback it
+  takes the camera from the demo and sets nextView to 0. So no sky pass while one is recorded or played. A viewer of an
+  HLTV proxy or of its demo (IsSpectateOnly) has one: there the client makes the view.
+Without the pass the view is drawn as with the 3D sky off (env_sky_box.cpp: the 2D skybox on the env_sky faces).
+==================
+*/
+bool EnvSky_HasPass( void )
+{
+	if ( gHUD.m_iSkyMode != SKY_ON || !HUD_IsHardware() || gEngfuncs.pDemoAPI->IsRecording() )
+		return false;
+
+	return !gEngfuncs.pDemoAPI->IsPlayingback() || gEngfuncs.IsSpectateOnly();
+}
+
 static void V_SkyViewStart( struct ref_params_s *pparams )
 {
+	bool bNoSkyPass = false;
+#ifdef SBO_TEST_COMMANDS
+	bNoSkyPass = s_bTestNoSkyPass;
+#endif
 	// the spectator's overview map draws no world
-	if ( gHUD.m_iSkyMode != SKY_ON || pparams->onlyClientDraw )
+	if ( !EnvSky_HasPass() || pparams->onlyClientDraw || bNoSkyPass )
 	{
-		EnvSky_HideEntities( pparams );	// no sky pass (the sky was just switched off): no sky entity either
+		EnvSky_HideEntities( pparams );	// no sky pass (or the sky was just switched off): no sky entity either
 		return;
 	}
 
@@ -1871,13 +2121,39 @@ static void V_SkyViewStart( struct ref_params_s *pparams )
 	else
 		VectorCopy( gHUD.m_vecSkyPos, pparams->vieworg );
 
+	VectorCopy( pparams->vieworg, s_vecSkyEye );
+
 	pparams->nextView = 1;
 	s_bSkyViewPending = true;
 	gHUD.m_bSkyDrawPass = true;
 
+	// SBO 2.3: nothing of the play area in the sky room
+	EnvSky_HidePlayArea( pparams );
+
 	// SoHL 1.8: no fog in the sky room, as on the skybox (the fog the Fog message sets leaves the skybox clear).
 	// SBO 2.1: or the env_sky's own fog (tri.cpp RenderSkyFog)
 	RenderSkyFog();
+}
+
+/*
+==================
+EnvSky_RoomEye
+
+SBO 2.4: the sky camera's eye in the sky pass being drawn, for what is found by the pass's PVS (env_particle,
+aurora/particlemgr.cpp). False on a map compiled without VIS: there every place is in the PVS, so nothing can be told
+to stand in the sky room (EnvSky_HidePlayArea). inRoom false: with a scale the eye moved into a wall of the sky room; the
+engine then draws without VIS.
+==================
+*/
+bool EnvSky_RoomEye( float *eye, bool &inRoom )
+{
+	const cl_entity_t *world = gEngfuncs.GetEntityByIndex( 0 );
+	if ( !world || !world->model || !world->model->visdata )
+		return false;
+
+	VectorCopy( s_vecSkyEye, eye );
+	inRoom = gEngfuncs.PM_PointContents( eye, NULL ) != CONTENTS_SOLID;
+	return true;
 }
 
 static bool V_SkyViewDone( struct ref_params_s *pparams )
@@ -1887,6 +2163,14 @@ static bool V_SkyViewDone( struct ref_params_s *pparams )
 
 	s_bSkyViewPending = false;
 	gHUD.m_bSkyDrawPass = false;
+
+	// SBO 2.3: the leaves the engine marked for the sky pass are still current: the sky props they hold
+	if ( s_iSkyViewNext == 0 )
+		StaticProps_SkyPassDone();
+
+	// SBO 2.3: the play area back for the view's pass (if the sky pass did not get to its end), and its colors drawn again
+	EnvSky_ShowPlayArea();
+	EnvSkyBox_MaskSkyPassEnd( false );
 
 	// the view's fog for its triangles and transparent entities (the engine turns it on after the world and models;
 	// those get it from the sky room's end, tri.cpp HUD_DrawTransparentTriangles)
@@ -2081,8 +2365,9 @@ void DLLEXPORT V_CalcRefdef( struct ref_params_s *pparams )
 	else if ( !pparams->paused )
 	{
 		// SBO 2.0 mover prediction: a rider's view moves with the mover he stands on as it is drawn
-		MoverPrediction_ViewOrigin( pparams->simorg );
+		MoverPrediction_ViewOrigin( pparams->simorg, &s_flFloorRise );
 		V_CalcNormalRefdef ( pparams );
+		s_flFloorRise = 0;
 	}
 
 	// SBO 2.0: the "ViewModel" message's render properties, over what the engine and the views above set
@@ -2101,11 +2386,13 @@ void DLLEXPORT V_CalcRefdef( struct ref_params_s *pparams )
 	}
 #ifdef SBO_TEST_COMMANDS
 	if ( bMainView )
-		MoveWith_TraceView( pparams->simorg, pparams->vieworg );	// test_cl_mw_trace: the view each frame
+		MoveWith_TraceView( pparams->simorg, pparams->vieworg, pparams->viewangles );	// test_cl_mw_trace: the view each frame
 #endif
 
 	// SBO 2.0: color_correction: the weights of the draws that follow come from this view's origin (not the sky room's)
 	ColorCorr_SetView( pparams->vieworg, gHUD.m_Spectator.m_bOverviewDrawPass, !bMainView );
+
+	StaticProps_SetView( pparams->vieworg, !bMainView );	// SBO 2.3: env_static
 
 	// SoHL env_sky: the sky room first, then this view
 	V_SkyViewStart( pparams );
@@ -2165,6 +2452,9 @@ V_Init
 */
 void V_Init (void)
 {
+#ifdef SBO_TEST_COMMANDS
+	gEngfuncs.pfnAddCommand( "test_cl_skypass", V_TestSkyPassCommand );
+#endif
 	gEngfuncs.pfnAddCommand ("centerview", V_StartPitchDrift );
 
 	scr_ofsx			= gEngfuncs.pfnRegisterVariable( "scr_ofsx","0", 0 );

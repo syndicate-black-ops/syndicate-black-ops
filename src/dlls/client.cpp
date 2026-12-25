@@ -51,6 +51,13 @@
 #include "render_fade.h"	// SBO 2.0
 #include "effects.h"	// SoHL env_sky: the sky room's entities (EnvSky_IsSkyEntity)
 
+// SBO 2.3 (env_static.cpp): env_model "zones"
+void EnvStatic_ServerActivate( void );
+void EnvStatic_SetView( int iPlayer, const Vector &vecView );
+bool EnvStatic_ZoneSend( int e, const edict_t *ent, const edict_t *host );
+void EnvStatic_ClearAllEntityZones( void );
+void EnvStatic_ClientPutInServer( int iPlayer );
+
 extern BOOL g_bAlwaysSend[ MAX_EDICTS ];	// SBO 2.0: env_model.cpp
 extern unsigned int g_iGlowViewers[ MAX_EDICTS ];	// SBO 2.1: env_entity_glow.cpp: players who see the entity glow
 static inline bool EntityGlow_SendsTo( int e, edict_t *host )
@@ -65,6 +72,8 @@ static inline bool EntityGlow_SendsTo( int e, edict_t *host )
 #include "client_info.h"	// SBO 2.0: per-player client info (version, engine, renderer) for the server log
 #include "gmmode.h"
 #include "inventory.h"	// SBO 2.0 inventory
+#include "entity_leafs.h"	// SBO 2.3: visibility of big brush entities
+#include "trains.h"
 
 #ifndef _WIN32
 #define _snprintf snprintf
@@ -698,6 +707,8 @@ void ClientPutInServer( edict_t *pEntity )
 	SboScoreboard_ClientPutInServer( pPlayer );	// chat-vgui2: not on the scoreboard until InitHUD
 
 	Tutor_ClientPutInServer( pPlayer );	// CS:CZ tutor window (before Spawn)
+
+	EnvStatic_ClientPutInServer( ENTINDEX( pEntity ) );	// SBO 2.3: env_model "zones": no last zone yet
 	MsgBox_ClientPutInServer( pPlayer );	// game_messagebox: no open boxes on a new connection / map
 	Overlay_ClientPutInServer( pPlayer );	// SBO 2.0: env_overlay: nothing shown on a new connection / map
 	Inventory_ClientPutInServer( pPlayer );	// SBO 2.0 inventory: a new client holds nothing
@@ -1053,6 +1064,10 @@ void ClientCommand( edict_t *pEntity )
 	{
 		VGuiScreen_ClientCommand( GetClassPtr((CBasePlayer *)pev) );
 	}
+	else if ( FStrEq(pcmd, "vgui_screen_click" ) )	// the click itself, for the other players' screens
+	{
+		VGuiScreen_ClientClick( GetClassPtr((CBasePlayer *)pev) );
+	}
 	else if ( MsgBox_BlocksWeaponCommand( GetClassPtr((CBasePlayer *)pev), pcmd ) )
 	{
 		// game_messagebox: no weapon change while a box is open
@@ -1385,6 +1400,7 @@ void ServerDeactivate( void )
 	memset( g_bAlwaysSend, 0, sizeof( g_bAlwaysSend ) );	// SBO 2.0: env_model "Always send" of the map
 	EntityGlow_ServerDeactivate();	// SBO 2.1: env_entity_glow: its share of "Always send"
 	EnvSky_ClearEntities();	// SBO 2.0: the entities of the map's 3D sky (effects.cpp)
+	EnvStatic_ClearAllEntityZones();	// SBO 2.3: env_model "zones" (env_static.cpp)
 	Semiclip_ServerDeactivate();	// SBO 2.0 semiclip
 	KillFeedIcons_Reset();	// SBO 2.0: plugins' killfeed icons (killfeed_icons.cpp): set again on the next map
 	MoveWith_ServerDeactivate();	// SBO 2.0 movewith
@@ -1404,6 +1420,8 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 
 	// SBO 2.0: env_particle measures its offset from its target before the target's Activate moves it (func_train)
 	EnvParticle_ServerActivate();
+
+	EnvStatic_ServerActivate();	// SBO 2.3: the "zones" of the props
 
 	// SBO 2.0 movewith: links from the editor positions, before Activate moves parents (func_train, func_tracktrain)
 	MoveWith_ServerActivate();
@@ -1518,6 +1536,7 @@ static BOOL MoverPrediction_IsBlocked( edict_t *pent )
 
 void StartFrame( void )
 {
+	g_ulFrameCount++;	// also in the intermission (client_sendqueue.cpp)
 	s_iMoverFrame++;	// SBO 2.0 mover prediction: blocked pushers are marked per frame
 
 	// SBO: a saved game was loaded (a one-player session, "maxplayers 1": load, quick load, or the engine's "reload"
@@ -1560,7 +1579,6 @@ void StartFrame( void )
 	Overlay_StartFrame();	// SBO 2.0: env_overlay: players leaving / entering play
 
 	gpGlobals->teamplay = teamplay.value;
-	g_ulFrameCount++;
 
 	// halflife-updated (halflife #11): push sv_allowbunnyhopping changes to every player's physinfo ("bj", pm_shared)
 	static bool s_bLastAllowBunnyHopping = false;
@@ -1869,6 +1887,15 @@ void SetupVisibility( edict_t *pViewEntity, edict_t *pClient, unsigned char **pv
 	}
 
 	org = pView->v.origin + pView->v.view_ofs;
+
+	// SBO 2.3: func_prop_zone, the "zones" of env_model and env_sky: what this client sees from: his eye, a camera
+	// (pViewEntity), a tracking spectator's target's eye, a roaming spectator's own
+	const bool bOwnEye = pClient->v.iuser1 == OBS_ROAMING || pClient->v.iuser1 == OBS_MAP_FREE;
+	const Vector vecView = bOwnEye ? pClient->v.origin + pClient->v.view_ofs : org;
+	EnvStatic_SetView( ENTINDEX( pClient ), vecView );
+	EnvSky_UpdateView( ENTINDEX( pClient ), vecView,
+		!bOwnEye && pView != pClient && ( pView->v.flags & FL_CLIENT ) ? ENTINDEX( pView ) : 0 );
+
 	if ( pView->v.flags & FL_DUCKING )
 	{
 		org = org + ( VEC_HULL_MIN - VEC_DUCK_HULL_MIN );
@@ -1904,17 +1931,33 @@ the time their commands will run on the server. Only in the state sent to the cl
 entity_state_t fields are otherwise unused for non-players (delta.lst encodes them for this):
   basevelocity  linear velocity
   startpos      angular velocity
-  impacttime    linear stop: the stop point (m_vecFinalDest) dotted with the direction of motion
-  starttime     angular stop (only without linear motion): the angle still to turn on the axis that turns fastest
+  fuser1        linear stop: the stop point (m_vecFinalDest) dotted with the direction of motion
+  fuser2        angular stop (only without linear motion): the angle still to turn on the axis that turns fastest
   iuser1        MOVER_STOP_LINEAR / MOVER_STOP_ANGULAR: which stop is valid; both: the turn ends at the linear stop
-A pusher the engine blocked this frame or the last sends nothing: it stands.
+A pusher the engine blocked this frame or the last sends nothing: it stands. So does one without a next think.
   endpos        velocity after the linear stop point, when the mover goes straight on (a func_train at a corner)
-starttime and impacttime are never both non-zero, so the engine's parametric movement (and Entity_Encode's origin
-skip for it) never applies. The values change only when a move starts or stops, so they cost bytes only then.
+A func_tracktrain (CFuncTrackTrain::MoverCourse) goes to its next path_track and straight on from there:
+  basevelocity  velocity to that path_track
+  startpos      its turn along the track it is on
+  fuser1        linear stop: where it goes on to the next track; endpos: its velocity from there (zero: it stops there)
+  fuser2        how far ahead on the track it points (its length)
+  iuser1        MOVER_STOP_LINEAR | MOVER_TRACK, and MOVER_TRACK_PITCH when it pitches along the track
+starttime and impacttime are never set. With both, the engine's parametric movement (and Entity_Encode's origin skip
+for it) would apply; with one of them, the client no longer stamps the entity's animtime when it moves (hw.so
+CL_ProcessPacket), so a pusher that shows a model (.mdl, .spr) is not interpolated: it stands still where it had its
+last stamp, and jumps. The values change only when a move starts or stops, so they cost bytes only then.
 =================
 */
 #define MOVER_STOP_LINEAR	1
 #define MOVER_STOP_ANGULAR	2
+#define MOVER_TRACK			4
+#define MOVER_TRACK_PITCH	8
+
+// a velocity as delta.lst sends it (1/8 units/s), so a stop point dotted with its direction means the same for both sides
+static Vector MoverPrediction_Sent( const Vector &vecVelocity )
+{
+	return Vector( floor( vecVelocity.x * 8 + 0.5f ) / 8, floor( vecVelocity.y * 8 + 0.5f ) / 8, floor( vecVelocity.z * 8 + 0.5f ) / 8 );
+}
 
 // also called by the test layer (sbo_test.cpp, test_snap ... mover)
 void MoverPrediction_FillState( struct entity_state_s *state, edict_t *ent )
@@ -1934,13 +1977,38 @@ void MoverPrediction_FillState( struct entity_state_s *state, edict_t *ent )
 	if ( MoverPrediction_IsBlocked( ent ) )
 		return;
 
+	// the engine moves a pusher only up to its next think (SV_Physics_Pusher). A func_tracktrain steered to speed 0
+	// stands without one, and keeps its last velocity
+	if ( ent->v.nextthink <= ent->v.ltime )
+		return;
+
 	// these fields mean the move now (whatever pev holds there), and never all of the engine's parametric set
 	state->basevelocity = ent->v.velocity;
 	state->startpos = ent->v.avelocity;
 	state->endpos = g_vecZero;
 	state->impacttime = 0;
 	state->starttime = 0;
+	state->fuser1 = 0;
+	state->fuser2 = 0;
 	state->iuser1 = 0;
+
+	CFuncTrackTrain *pTrain = CFuncTrackTrain::Instance( ent );
+	if ( pTrain )
+	{
+		Vector vecVelocity, vecTurn, vecChange, vecAfter;
+		if ( pTrain->MoverCourse( vecVelocity, vecTurn, vecChange, vecAfter ) )
+		{
+			state->basevelocity = MoverPrediction_Sent( vecVelocity );
+			state->startpos = vecTurn;
+			state->endpos = vecAfter;
+			state->fuser1 = DotProduct( vecChange, state->basevelocity.Normalize() );
+			state->fuser2 = pTrain->MoverLength();
+			state->iuser1 = MOVER_STOP_LINEAR | MOVER_TRACK;
+			if ( !( ent->v.spawnflags & SF_TRACKTRAIN_NOPITCH ) )
+				state->iuser1 |= MOVER_TRACK_PITCH;
+		}
+		return;
+	}
 
 	CBaseEntity *pEntity = CBaseEntity::Instance( ent );
 	CBaseToggle *pToggle = pEntity ? pEntity->MyTogglePointer() : NULL;
@@ -1950,7 +2018,7 @@ void MoverPrediction_FillState( struct entity_state_s *state, edict_t *ent )
 	if ( ent->v.velocity != g_vecZero && pToggle->m_pfnThink == static_cast <void (CBaseEntity::*)(void)> ( &CBaseToggle::LinearMoveDone ) )
 	{
 		// LinearMoveDone puts it exactly at m_vecFinalDest (an angular motion goes on: a func_train with avelocity)
-		state->impacttime = DotProduct( pToggle->m_vecFinalDest, ent->v.velocity.Normalize() );
+		state->fuser1 = DotProduct( pToggle->m_vecFinalDest, ent->v.velocity.Normalize() );
 		state->iuser1 = MOVER_STOP_LINEAR;
 		// a turn that ends at the linear stop (func_platrot, a turning func_train that stops at its corner)
 		if ( ent->v.avelocity != g_vecZero && pToggle->MoverTurnEndsAtStop() )
@@ -1971,7 +2039,7 @@ void MoverPrediction_FillState( struct entity_state_s *state, edict_t *ent )
 
 		// the angle still to turn on that axis (signed), not the stop angle: a turn of more than 360 degrees stops
 		// where it should
-		state->starttime = pToggle->m_vecFinalAngle[axis] - ent->v.angles[axis];
+		state->fuser2 = pToggle->m_vecFinalAngle[axis] - ent->v.angles[axis];
 		state->iuser1 = MOVER_STOP_ANGULAR;
 	}
 }
@@ -2016,6 +2084,11 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	if ( !GmMode_ShouldSend( e, host ) )
 		return 0;
 
+	// SBO 2.3: an env_model with "zones" goes only to players whose view is in one of its func_prop_zone areas
+	// (SetupVisibility; the spectator proxy gets it)
+	if ( !( host->v.flags & FL_PROXY ) && !EnvStatic_ZoneSend( e, ent, host ) )
+		return 0;
+
 	// Don't send spectators to other players
 	if ( ( ent->v.flags & FL_SPECTATOR ) && ( ent != host ) )
 	{
@@ -2032,9 +2105,10 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	if ( ent != host )
 	{
 		// SBO 2.0: env_model "Always send" (env_model.cpp g_bAlwaysSend; Featureful's EFLAG_ALWAYS_SEND)
-		if ( !ENGINE_CHECK_VISIBILITY( (const struct edict_s *)ent, pSet ) )
+		// SBO 2.3: a brush entity in more leaves than the engine keeps is tested with all of them (entity_leafs.cpp)
+		if ( !EntityLeafs_CheckVisibility( e, ent, pSet ) )
 		{
-			bSkyEntity = EnvSky_IsSkyEntity( e, ent );
+			bSkyEntity = EnvSky_IsSkyEntity( e, ent, host );
 
 			// SBO 2.1: env_entity_glow "Only the activator sees it": its targets go to its player whatever his PVS
 			if ( !bSkyEntity && !ScaledUpStudioModel( ent, player ) && !g_bAlwaysSend[ e ]
@@ -2042,7 +2116,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 				return 0;
 		}
 		else if ( !pSet )
-			bSkyEntity = EnvSky_IsSkyEntity( e, ent );
+			bSkyEntity = EnvSky_IsSkyEntity( e, ent, host );
 	}
 
 

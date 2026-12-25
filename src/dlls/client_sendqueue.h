@@ -45,6 +45,7 @@ struct sendqueue_state_t
 	int		sending;	// BOOL
 	int		cursor;
 	float	nextSend;	// nothing before this time
+	ULONG	frame;		// the server frame of the last round (g_ulFrameCount)
 };
 
 // registers a sender (a static object in the sender's .cpp)

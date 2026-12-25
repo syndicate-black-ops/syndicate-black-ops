@@ -19,7 +19,7 @@ public:
 	void AddSystem( ParticleSystem *pNewSystem );
 	ParticleSystem *FindSystem( int iId );
 	void RemoveSystem( ParticleSystem *pSystem );
-	void UpdateSystems( float frametime );
+	bool UpdateSystems( float frametime, bool bSkyPass = false, bool bSkyEyeInRoom = true );	// true: one is in view
 	void DrawSystems( const Vector &vecView, const Vector &forward, const Vector &right, const Vector &up );
 	void ClearSystems( void );
 	void SortSystems( const Vector &vecView );
@@ -27,6 +27,8 @@ public:
 	ParticleSystem *OldestOneShot( void );
 
 	ParticleSystem *m_pFirstSystem;
+	bool m_bHasSkyPass;		// SBO 2.4: this map has had a sky pass (env_sky)
+	float m_flMapTime;		// the client time of the last view of the map
 };
 
 extern ParticleSystemManager g_ParticleSystems;
@@ -35,3 +37,7 @@ void Aurora_Init( void );		// CHud::Init: hooks the message
 void Aurora_VidInit( void );	// CHud::VidInit: new map: no systems, scripts and sprites loaded again
 void Aurora_Reset( void );		// InitHUD (new server or map): no systems until the server sends them
 void Aurora_DrawFrame( void );	// HUD_DrawTransparentTriangles: update and draw, once a frame
+
+// SBO 2.4 env_sky: the same in the sky pass, for the systems that stand in its sky room. eye: the sky camera's;
+// bEyeInRoom: it is in open space (with a scale it can move into a wall, where the engine's PVS is the whole map)
+void Aurora_DrawSkyFrame( const float *eye, bool bEyeInRoom );

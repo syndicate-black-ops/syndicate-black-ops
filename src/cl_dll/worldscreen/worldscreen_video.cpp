@@ -4,9 +4,14 @@
 // has played (DEFINE), or the time the screen became active (STATE). Looping movies wrap at their length (the last
 // Theora page's frame number); a movie that does not loop keeps its last frame and goes silent at its end.
 //
-// Picture: decoded only for screens a 3D view sees, at most once a frame per screen. When the clock is more than
-// SEEK_GAP ahead of the decoded frame (the screen was not looked at, a late joiner, a loop wrap), the decoder seeks
-// to the keyframe before the clock and decodes from there (CVideoDecoder::SeekTo).
+// Picture: decoded only for screens a 3D view sees, at most once a frame per screen, by worker threads (the main
+// thread only uploads finished pictures, so the frame rate does not depend on how many screens play). A screen's
+// decode is a job: posted in one frame, its picture uploaded in a later one (at most WORLDSCREEN_MAX_MOVIE_UPLOADS a
+// frame, longest waiting first; the next job only after the upload); meanwhile the screen keeps its last picture.
+// Screens that show the same file at the same frame share one decode: the one whose decoder is nearest that frame
+// decodes, the others are drawn with its texture. When the clock is more than SEEK_GAP ahead of the decoded frame
+// (the screen was not looked at, a late joiner, a loop wrap), the decoder seeks to the keyframe before the clock and
+// decodes from there (CVideoDecoder::SeekTo). Without a worker thread the job runs at once.
 //
 // Sound: one SDL2 device for every movie screen (video/video_audio.cpp: VideoAudio_OpenDevice), 44100 Hz stereo,
 // kept MIX_AHEAD seconds ahead. Each audible screen adds its Vorbis sound (the video's track or its sound file),
@@ -21,6 +26,12 @@
 
 #include <vector> // before cl_util.h (min / max macros)
 #include <string>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
 #include "video/video_decoder.h"
 
 #include "hud.h"
@@ -68,13 +79,39 @@ struct Movie
 	int volume = 10;
 	int radius = 1250;
 	double duration = 0;
-	double pictureTime = -1;       // clock position of the decoded picture (-1: none yet)
+	double pictureTime = -1;       // clock position the decoder was last sent to (-1: none yet, seek first)
 	bool changed = false;          // a new picture not uploaded yet
-	int lastFrame = -1;            // the frame counter it was decoded in
+	int lastFrame = -1;            // the frame counter it was updated in
+	int picFrame = -1;             // the movie frame the decoder's picture is (-1: none, or stale after a seek)
+	int texFrame = -1;             // the movie frame the slot's texture shows (-1: none)
+	int uploadFrame = -1;          // the frame counter of its last upload (-1: none yet)
+	double jobTarget = 0;          // the job: decode up to this clock position, seeking first if jobSeek
+	bool jobSeek = false;
 	bool audioSynced = false;      // the sound follows the clock (false: seek before mixing it again)
 	int decodes = 0, seeks = 0, audioSeeks = 0; // status
 };
 Movie s_Movies[WORLDSCREEN_MAX];
+
+// A slot's decode job. Main thread: IDLE -> QUEUED (post); the worker: QUEUED -> RUNNING -> DONE; main thread: DONE
+// -> IDLE (takes the result). While QUEUED or RUNNING only the worker touches the slot's decoder picture state
+// (dec's Theora side, changed, picFrame, decodes, seeks); the sound side of the decoder stays on the main thread.
+enum { JOB_IDLE, JOB_QUEUED, JOB_RUNNING, JOB_DONE };
+std::atomic<int> s_Job[WORLDSCREEN_MAX];
+
+// The decode workers: MAX_WORKERS threads on a processor with 8 or more threads, else one (the engine, its sound and
+// the system keep the others), started with the first job, stopped by Shutdown (HUD_Shutdown). Allocated and never
+// freed before the join, so nothing is destroyed under a waiting thread when the library unloads.
+const int MAX_WORKERS = 2;
+struct Worker
+{
+	std::mutex lock;
+	std::condition_variable wake;
+	std::deque<int> queue;
+	bool quit = false;
+	std::thread threads[MAX_WORKERS];
+};
+Worker *s_pWorker = nullptr;
+bool s_bNoWorker = false;          // no thread could start: jobs run on the main thread
 
 int s_iFrame = 0;                  // WorldScreen_Frame counter (one picture update per screen per frame)
 unsigned int s_iDevice = 0;        // the mixer's SDL2 device
@@ -147,6 +184,137 @@ double Position(const Movie &m, bool &ended)
 	return t;
 }
 
+// The job of a slot (worker thread, or the main thread without one)
+void RunJob(int slot)
+{
+	Movie &m = s_Movies[slot];
+	if (m.jobSeek)
+	{
+		m.dec->SeekTo(m.jobTarget);
+		m.seeks++;
+		m.picFrame = -1; // the picture is from before the seek until a frame from the keyframe on is decoded
+	}
+	const int before = m.dec->FramesDecoded();
+	if (m.dec->DecodeToTime(m.jobTarget, DECODE_PER_FRAME))
+	{
+		m.changed = true;
+		m.decodes++;
+		m.picFrame = m.dec->FramesDecoded() - 1;
+	}
+	else if (m.picFrame >= 0 && m.dec->FramesDecoded() != before)
+		m.picFrame = m.dec->FramesDecoded() - 1; // repeated (or broken) frames: the same picture
+}
+
+void WorkerMain(Worker *w)
+{
+	for (;;)
+	{
+		int slot;
+		{
+			std::unique_lock<std::mutex> l(w->lock);
+			w->wake.wait(l, [w] { return w->quit || !w->queue.empty(); });
+			if (w->quit)
+				return;
+			slot = w->queue.front();
+			w->queue.pop_front();
+		}
+		s_Job[slot].store(JOB_RUNNING, std::memory_order_relaxed);
+		RunJob(slot);
+		s_Job[slot].store(JOB_DONE, std::memory_order_release);
+	}
+}
+
+// Main thread: the slot's job runs (on the worker, or at once without one)
+void PostJob(int slot, double target, bool seek)
+{
+	Movie &m = s_Movies[slot];
+	m.jobTarget = target;
+	m.jobSeek = seek;
+	if (!s_pWorker && !s_bNoWorker)
+	{
+		Worker *w = new Worker;
+		const unsigned int cpus = std::thread::hardware_concurrency();
+		const int want = cpus >= 8 ? MAX_WORKERS : 1;
+		int started = 0;
+		try
+		{
+			for (; started < want; started++)
+				w->threads[started] = std::thread(WorkerMain, w);
+		}
+		catch (...)
+		{
+		}
+		if (started > 0)
+		{
+			s_pWorker = w;
+			worldscreen::DebugPrintf("worldscreen: %d movie decode thread(s)\n", started);
+		}
+		else
+		{
+			delete w;
+			s_bNoWorker = true;
+			worldscreen::DebugPrintf("worldscreen: no decode thread: movie pictures are decoded on the main thread\n");
+		}
+	}
+	if (!s_pWorker)
+	{
+		RunJob(slot);
+		s_Job[slot].store(JOB_DONE, std::memory_order_relaxed);
+		return;
+	}
+	s_Job[slot].store(JOB_QUEUED, std::memory_order_relaxed);
+	{
+		std::lock_guard<std::mutex> l(s_pWorker->lock);
+		s_pWorker->queue.push_back(slot);
+	}
+	s_pWorker->wake.notify_one();
+}
+
+// Main thread: the slot's job is over (DONE becomes IDLE); before its decoder is changed or deleted
+void WaitIdle(int slot)
+{
+	for (int j = s_Job[slot].load(std::memory_order_acquire); j == JOB_QUEUED || j == JOB_RUNNING;
+	     j = s_Job[slot].load(std::memory_order_acquire))
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	s_Job[slot].store(JOB_IDLE, std::memory_order_relaxed);
+}
+
+// Main thread: the job is not queued or running (a DONE result is taken: IDLE)
+bool Idle(int slot)
+{
+	const int j = s_Job[slot].load(std::memory_order_acquire);
+	if (j == JOB_DONE)
+		s_Job[slot].store(JOB_IDLE, std::memory_order_relaxed);
+	return j == JOB_DONE || j == JOB_IDLE;
+}
+
+// The movie frame shown at clock position t
+int FrameAt(const Movie &m, double t)
+{
+	const double f = t * m.dec->FrameRate();
+	return f > 0 ? (int)f : 0;
+}
+
+// The clock position a screen's picture should show now (a movie that ended: its last frame)
+double Target(const Movie &m)
+{
+	bool ended;
+	const double t = Position(m, ended);
+	return ended ? t - 0.5 / m.dec->FrameRate() : t;
+}
+
+// Main thread, the slot's job idle: its decoder's picture into its texture
+void Upload(int slot)
+{
+	Movie &m = s_Movies[slot];
+	if (wsgl::UploadPicture(slot, m.dec->RGBA(), m.dec->Width(), m.dec->Height()))
+	{
+		m.texFrame = m.picFrame;
+		m.changed = false;
+	}
+	m.uploadFrame = s_iFrame;
+}
+
 float VolumeCvar()
 {
 	float v = gEngfuncs.pfnGetCvarFloat("volume");
@@ -172,6 +340,7 @@ bool Define(int slot, const char *movie, float elapsed, int flags, int volume, i
 	}
 
 	// a DEFINE again for the same movie (fullupdate): keep the decoder, take the new clock and settings
+	WaitIdle(slot);
 	if (!(m.used && m.dec && !strcmp(m.name, path)))
 	{
 		Remove(slot);
@@ -197,6 +366,7 @@ bool Define(int slot, const char *movie, float elapsed, int flags, int volume, i
 		m.duration = dec->Duration();
 		m.pictureTime = -1;
 		m.changed = false;
+		m.picFrame = m.texFrame = -1;
 		m.decodes = m.seeks = m.audioSeeks = 0;
 	}
 	m.flags = flags;
@@ -223,7 +393,7 @@ void SetFlags(int slot, int flags)
 	if (!wasActive && (flags & WSCREEN_FLAG_ACTIVE))
 	{
 		m.start = gEngfuncs.GetClientTime(); // started (again): from the beginning
-		m.pictureTime = -1;
+		m.pictureTime = -1; // the next job seeks (a running one only reads its own target)
 		m.audioSynced = false;
 		worldscreen::DebugPrintf("worldscreen: screen %d starts %s\n", slot, m.name);
 	}
@@ -233,10 +403,16 @@ void Remove(int slot)
 {
 	if (slot < 0 || slot >= WORLDSCREEN_MAX)
 		return;
+	WaitIdle(slot);
 	Movie &m = s_Movies[slot];
+	const bool wasMovie = m.used;
 	delete m.dec;
 	ReleaseFile(m.file);
 	m = Movie();
+	// its texture goes, and so does every screen's link to it (ShowTextureOf), so the next map's screen in this
+	// slot starts black instead of drawing another screen's picture
+	if (wasMovie)
+		wsgl::ResetTarget(slot);
 }
 
 void RemoveAll()
@@ -255,38 +431,148 @@ bool IsMovie(int slot)
 	return slot >= 0 && slot < WORLDSCREEN_MAX && s_Movies[slot].used;
 }
 
-void UpdatePicture(int slot)
+// Two screens show the same pictures: the same file, both looping or both not, started within half a video frame of
+// each other. Screens started together get their start from separate messages (the seconds played, received at
+// different client times), so their starts differ by a few milliseconds; comparing frame numbers instead split such
+// a screen off its group whenever a frame boundary fell between the two starts, and each split cost a keyframe seek.
+bool SameGroup(const Movie &a, const Movie &b)
 {
-	if (slot < 0 || slot >= WORLDSCREEN_MAX)
-		return;
-	Movie &m = s_Movies[slot];
-	if (!Active(m))
-		return;
+	if (a.file != b.file || (a.flags & WSCREEN_FLAG_LOOP) != (b.flags & WSCREEN_FLAG_LOOP))
+		return false;
+	const double rate = a.dec->FrameRate();
+	return rate > 0 && fabs(a.start - b.start) < 0.5 / rate;
+}
 
-	if (m.lastFrame != s_iFrame)
+void UpdatePictures(const int *slots, int count, int maxDecodes)
+{
+	// this frame's screens (each once a frame, also when several 3D views see it), their frame and job state
+	int list[WORLDSCREEN_MAX], frame[WORLDSCREEN_MAX], n = 0;
+	bool idle[WORLDSCREEN_MAX];
+	for (int i = 0; i < count && n < WORLDSCREEN_MAX; i++)
 	{
+		const int slot = slots[i];
+		if (slot < 0 || slot >= WORLDSCREEN_MAX || !Active(s_Movies[slot]) || s_Movies[slot].lastFrame == s_iFrame)
+			continue;
+		Movie &m = s_Movies[slot];
 		m.lastFrame = s_iFrame;
-		bool ended;
-		const double t = Position(m, ended);
-		const double target = ended ? t - 0.5 / m.dec->FrameRate() : t;
-		// behind by more than SEEK_GAP, or the clock went back (loop wrap, restart): from the keyframe before it
-		if (m.pictureTime < 0 || target < m.pictureTime || target - m.pictureTime > SEEK_GAP || m.dec->IsFinished())
-		{
-			m.dec->SeekTo(target);
-			m.seeks++;
-		}
-		if (m.dec->DecodeToTime(target, DECODE_PER_FRAME))
-		{
-			m.changed = true;
-			m.decodes++;
-		}
-		m.pictureTime = target;
+		if (!wsgl::HasContent(slot))
+			m.texFrame = -1; // the texture lost its picture (new GL context) or never had one
+		list[n] = slot;
+		frame[n] = FrameAt(m, Target(m));
+		idle[n] = Idle(slot);
+		n++;
 	}
 
-	if ((m.changed || !wsgl::HasContent(slot)) && m.dec->RGBA() && m.decodes > 0)
+	// screens showing the same file from the same start (SameGroup) are one group; per group (in list order: nearest
+	// first) one screen decodes: one with a job running, else the one whose picture is nearest the frame, else the
+	// nearest
+	bool done[WORLDSCREEN_MAX] = {};
+	int leaders[WORLDSCREEN_MAX], nLeaders = 0;
+	for (int i = 0; i < n; i++)
 	{
-		if (wsgl::UploadPicture(slot, m.dec->RGBA(), m.dec->Width(), m.dec->Height()))
-			m.changed = false;
+		if (done[i])
+			continue;
+		const Movie &first = s_Movies[list[i]];
+		int lead = -1;
+		for (int k = i; k < n; k++)
+		{
+			const Movie &m = s_Movies[list[k]];
+			if (done[k] || !SameGroup(m, first))
+				continue;
+			if (!idle[k])
+			{
+				lead = k;
+				break;
+			}
+			if (m.picFrame >= 0 && m.picFrame <= frame[k] &&
+			    (lead < 0 || s_Movies[list[lead]].picFrame < m.picFrame))
+				lead = k;
+		}
+		if (lead < 0)
+			lead = i;
+		Movie &l = s_Movies[list[lead]];
+
+		// the others of the group are drawn with the leader's texture (no upload of their own); their own decoders
+		// fall behind: they seek if they have to decode again
+		for (int k = i; k < n; k++)
+		{
+			Movie &m = s_Movies[list[k]];
+			if (k == lead || done[k] || !SameGroup(m, first))
+				continue;
+			done[k] = true;
+			if (idle[k] && l.texFrame >= 0 && wsgl::TextureSlot(list[k]) != list[lead])
+			{
+				wsgl::ShowTextureOf(list[k], list[lead]);
+				m.texFrame = -1;
+				m.pictureTime = -1;
+			}
+		}
+		done[lead] = true;
+		leaders[nLeaders++] = lead;
+	}
+
+	// finished pictures into the leaders' textures: at most WORLDSCREEN_MAX_MOVIE_UPLOADS a frame (each is a copy of
+	// the whole picture on the main thread), the one that waited longest first
+	int waiting[WORLDSCREEN_MAX], nWaiting = 0;
+	for (int j = 0; j < nLeaders; j++)
+	{
+		const Movie &l = s_Movies[list[leaders[j]]];
+		if (idle[leaders[j]] && l.picFrame >= 0 && l.dec->RGBA() && (l.changed || l.texFrame != l.picFrame))
+			waiting[nWaiting++] = leaders[j];
+	}
+	for (int u = 0; u < nWaiting && u < WORLDSCREEN_MAX_MOVIE_UPLOADS; u++)
+	{
+		int best = u;
+		for (int k = u + 1; k < nWaiting; k++)
+		{
+			if (s_Movies[list[waiting[k]]].uploadFrame < s_Movies[list[waiting[best]]].uploadFrame)
+				best = k;
+		}
+		const int w = waiting[best];
+		waiting[best] = waiting[u];
+		waiting[u] = w;
+		Upload(list[w]);
+	}
+
+	// the leaders' next jobs (not while a picture waits for its upload): up to the clock, from the keyframe before it
+	// when it is behind by more than SEEK_GAP or the clock went back (loop wrap, restart); without a decode thread
+	// they run here: at most maxDecodes a frame, the nearest
+	int decodes = 0;
+	for (int j = 0; j < nLeaders; j++)
+	{
+		const int lead = leaders[j];
+		Movie &l = s_Movies[list[lead]];
+		if (!idle[lead] || l.picFrame == frame[lead] || (s_bNoWorker && decodes >= maxDecodes))
+			continue;
+		if (l.picFrame >= 0 && (l.changed || l.texFrame != l.picFrame))
+			continue;
+		const double target = Target(l);
+		const bool seek = l.pictureTime < 0 || target < l.pictureTime || target - l.pictureTime > SEEK_GAP ||
+		                  l.dec->IsFinished();
+		l.pictureTime = target;
+		decodes++;
+		PostJob(list[lead], target, seek);
+	}
+}
+
+void Shutdown()
+{
+	for (int i = 0; i < WORLDSCREEN_MAX; i++)
+		WaitIdle(i);
+	if (s_pWorker)
+	{
+		{
+			std::lock_guard<std::mutex> l(s_pWorker->lock);
+			s_pWorker->quit = true;
+		}
+		s_pWorker->wake.notify_all();
+		for (std::thread &t : s_pWorker->threads)
+		{
+			if (t.joinable())
+				t.join();
+		}
+		delete s_pWorker;
+		s_pWorker = nullptr;
 	}
 }
 
@@ -413,6 +699,8 @@ void Frame(const float centers[][3], const bool active[], int count)
 
 void PrintStatus()
 {
+	if (s_pWorker || s_bNoWorker)
+		worldscreen::Printf("  movie decode: %s\n", s_pWorker ? "worker threads" : "main thread (no thread could start)");
 	for (int i = 0; i < WORLDSCREEN_MAX; i++)
 	{
 		const Movie &m = s_Movies[i];
@@ -420,9 +708,13 @@ void PrintStatus()
 			continue;
 		bool ended;
 		const double t = Position(m, ended);
-		worldscreen::Printf("  movie %d: %s %s at %.2f / %.2f s%s, picture %.2f s, %d pictures, %d seeks, sound %d seeks%s\n",
+		const int shown = wsgl::TextureSlot(i);
+		char from[48] = "";
+		if (shown != i)
+			snprintf(from, sizeof(from), ", drawn with screen %d's texture", shown);
+		worldscreen::Printf("  movie %d: %s %s at %.2f / %.2f s%s, picture %.2f s, %d pictures, %d seeks, sound %d seeks%s%s\n",
 		    i, m.name, Active(m) ? "playing" : "stopped", t, m.duration, ended ? " (ended)" : "", m.pictureTime,
-		    m.decodes, m.seeks, m.audioSeeks, s_iDevice ? "" : " (no device open)");
+		    m.decodes, m.seeks, m.audioSeeks, s_iDevice ? "" : " (no device open)", from);
 	}
 }
 } // namespace wsvideo

@@ -420,6 +420,53 @@ int CSboSpectatorPanel::BottomTop()
 	return top;
 }
 
+void CSboSpectatorPanel::KeepClear(int &x, int &y, int wide, int tall, int gap)
+{
+	if (!m_bShown || !IsVisible())
+		return;
+
+	int screenWide, screenTall;
+	sbo::GetScreenSize(screenWide, screenTall);
+
+	// the box and a panel (grown by the gap) overlap
+	auto overlaps = [&](vgui2::Panel *pPanel, int &left, int &top, int &right, int &bottom) {
+		if (!pPanel->IsVisible())
+			return false;
+		vgui2::ipanel()->GetAbsPos(pPanel->GetVPanel(), left, top);
+		right = left + pPanel->GetWide();
+		bottom = top + pPanel->GetTall();
+		return x < right + gap && x + wide > left - gap && y < bottom + gap && y + tall > top - gap;
+	};
+
+	int left, top, right, bottom;
+
+	// the picture-in-picture (upper left, unless the map's overview file puts it elsewhere): under it, or beside it if
+	// there is no room under it
+	if (overlaps(m_pInsetButton, left, top, right, bottom))
+	{
+		int floor = BottomTop();
+		if (!floor)
+			floor = screenTall;
+		if (bottom + gap + tall + gap <= floor)
+			y = bottom + gap;
+		else if (right + gap + wide <= screenWide)
+			x = right + gap;
+	}
+
+	if (overlaps(m_pTopBar, left, top, right, bottom))
+		y = bottom + gap;
+	if (overlaps(m_pBottomBar, left, top, right, bottom))
+		y = top - gap - tall;
+	if (overlaps(m_pTargetInfo, left, top, right, bottom))
+		y = top - gap - tall;
+}
+
+void VGui2_Spectator_KeepClear(int &x, int &y, int wide, int tall, int gap)
+{
+	if (CSboSpectatorPanel::Get())
+		CSboSpectatorPanel::Get()->KeepClear(x, y, wide, tall, gap);
+}
+
 int VGui2_Spectator_BottomTop()
 {
 	return CSboSpectatorPanel::Get() ? CSboSpectatorPanel::Get()->BottomTop() : 0;

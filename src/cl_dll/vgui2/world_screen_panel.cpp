@@ -21,16 +21,19 @@
 //
 // Interaction, as SBO Source does it: no VGUI2 mouse messages (the real mouse never reaches these panels: mouse
 // input is off on all of them). The topmost visible, enabled Button under the aimed pixel is armed (hover color);
-// a left press depresses it (ForceDepressed), the release over the same button clicks it (DoClick: its action
-// signal "Command" -> CWorldScreenContent::OnCommand). A right press does nothing on a button.
+// a left press depresses it (ForceDepressed), the release over the same button clicks it: its "anim:" commands are
+// played at once, the click goes to the server (worldscreen::SendClick) and from there to every other player's panel
+// (Click), and DoClick's action signal "Command" -> CWorldScreenContent::OnCommand sends the button's other commands to
+// the server. A right press does nothing on a button. Another player's click shows the button pressed for a moment.
 //
 // Values: a text change (WSCREEN_CONTROL_TEXT) reaching a ProgressBar / ContinuousProgressBar, AnalogBar /
 // ContinuousAnalogBar or Slider sets its value: the text as a percentage, 0 .. 100 (clamped).
 //
 // Animations (Source's hudanimations format, the SDK's vgui2::AnimationController): each screen's content panel
 // has its own controller, loaded from ui/scripts/screens/<panelname>_anims.txt if the file exists. A sequence starts
-// from a button command "anim:<sequence>" (this player only, no server round trip; a command may list several
+// from a button command "anim:<sequence>" (every player's screen plays it, see above; a command may list several
 // commands separated by ',', the others go to the server), or from the map (WSCREEN_CONTROL_ANIMATION, everybody).
+// A sequence that was started some time ago (a player who joins later) is played up to where it is now.
 // A script's FireCommand may start sequences ("anim:..."); other commands from a script are not sent to the server
 // (every client runs the script: the server would get them once per player). While a screen animates it is
 // repainted every frame (within the frame's repaint budget), then at worldscreen_rate again.
@@ -75,6 +78,7 @@ namespace
 const char *const WORLDSCREEN_SCHEME_FILE = VGUI2_ROOT_DIR "resource/worldscreenscheme.res";
 const char *const WORLDSCREEN_LAYOUT_DIR = VGUI2_ROOT_DIR "scripts/screens/";
 const char *const CURSOR_FILE = VGUI2_ROOT_DIR "gfx/vgui/worldscreen_cursor";
+const double REMOTE_PRESS_TIME = 0.15; // seconds a button looks pressed after another player's click
 
 vgui2::HScheme s_hScheme = 0;
 
@@ -128,32 +132,65 @@ public:
 			SetScheme(s_hScheme);
 	}
 
-	// A button's command (or a script's FireCommand): ','-separated commands; "anim:<sequence>" runs here, the
-	// others go to the server (not from a script, see the file comment).
+	// A button's command (its action signal, after the click) or a script's FireCommand
 	void OnCommand(const char *command) override
 	{
+		// a click's "anim:" commands were played with the click (MouseButton)
+		RunCommands(command, m_bInAnimUpdate, true, 0);
+	}
+
+	// The "anim:<sequence>" commands of a clicked button, started age seconds ago. False: it has none.
+	bool RunClick(vgui2::Button *button, float age)
+	{
+		return RunCommands(ButtonCommand(button), true, false, age);
+	}
+
+	static const char *ButtonCommand(vgui2::Button *button)
+	{
+		KeyValues *message = button->GetCommand();
+		return message ? message->GetString("command", "") : "";
+	}
+
+	// ','-separated commands: "anim:<sequence>" runs here (with anims), the others go to the server (with others; not
+	// from a script, see the file comment). True: there was an animation command to run.
+	bool RunCommands(const char *command, bool anims, bool others, float age)
+	{
 		if (!command || !strcmp(command, "vguicancel"))
-			return;
+			return false;
+		bool ran = false;
 		char buf[256];
 		strncpy(buf, command, sizeof(buf) - 1);
 		buf[sizeof(buf) - 1] = 0;
-		for (char *part = strtok(buf, ","); part; part = strtok(nullptr, ","))
+		// (no strtok: a sequence that starts here may run a FireCommand, which comes back in)
+		for (char *part = buf, *next; part; part = next)
 		{
+			next = strchr(part, ',');
+			if (next)
+				*next++ = 0;
 			while (*part == ' ')
 				part++;
 			for (char *end = part + strlen(part); end > part && end[-1] == ' ';)
 				*--end = 0;
 			if (!*part)
 				continue;
-			const size_t prefix = strlen(WSCREEN_LOCAL_ANIM_PREFIX);
-			if (!strncmp(part, WSCREEN_LOCAL_ANIM_PREFIX, prefix))
-				StartSequence(part + prefix);
+			const size_t prefix = strlen(WSCREEN_ANIM_PREFIX);
+			if (!strncmp(part, WSCREEN_ANIM_PREFIX, prefix))
+			{
+				if (anims)
+				{
+					StartSequence(part + prefix, age);
+					ran = true;
+				}
+			}
+			else if (!others)
+				continue;
 			else if (m_bInAnimUpdate)
 				worldscreen::DebugPrintf("worldscreen: screen %d animation script FireCommand \"%s\" ignored (only "
-				                    "\"" WSCREEN_LOCAL_ANIM_PREFIX "<sequence>\" runs from a script)\n", m_iSlot, part);
+				                    "\"" WSCREEN_ANIM_PREFIX "<sequence>\" runs from a script)\n", m_iSlot, part);
 			else
 				worldscreen::SendCommand(m_iSlot, part);
 		}
+		return ran;
 	}
 
 	// The layout's animation script, if there is one. Call after the panel has its final size.
@@ -171,18 +208,37 @@ public:
 			worldscreen::Printf("worldscreen: screen %d: animations %s\n", m_iSlot, path);
 	}
 
-	bool StartSequence(const char *name)
+	// Started age seconds ago. What it does at its start is done when this returns, so that changes that arrive together
+	// are made in their order (from a script's FireCommand: by the update that is running).
+	bool StartSequence(const char *name, float age)
 	{
+		const double now = vgui2::system()->GetCurrentTime();
+		if (m_pAnim && !m_bInAnimUpdate)
+			AdvanceTo(now - age);
 		if (!m_pAnim || !m_pAnim->StartAnimationSequence(this, name))
 		{
 			worldscreen::DebugPrintf("worldscreen: screen %d: no animation sequence \"%s\"%s\n", m_iSlot, name,
 			    m_pAnim ? "" : " (the layout has no _anims.txt)");
 			return false;
 		}
-		const double until = vgui2::system()->GetCurrentTime() + m_pAnim->GetAnimationSequenceLength(name) + 0.1;
+		const double until = now - age + m_pAnim->GetAnimationSequenceLength(name) + 0.1;
 		if (until > m_flAnimatingUntil)
 			m_flAnimatingUntil = until;
 		m_bChanged = true;
+		if (!m_bInAnimUpdate)
+		{
+			// up to now in steps, because a sequence it starts (RunEvent) begins at the update that finds it due: 0.1 s
+			// for the first 10 s, then longer and longer ones (the longest age, 6553 s, takes 190)
+			double step = 0.1;
+			int n = 0;
+			for (double t = now - age; t < now; t += step)
+			{
+				AdvanceTo(t);
+				if (++n > 100)
+					step *= 1.1;
+			}
+			AdvanceTo(now);
+		}
 		return true;
 	}
 
@@ -191,9 +247,7 @@ public:
 	{
 		if (!m_pAnim)
 			return false;
-		m_bInAnimUpdate = true;
-		m_pAnim->UpdateAnimations((float)now);
-		m_bInAnimUpdate = false;
+		AdvanceTo(now);
 		return m_pAnim->GetNumActiveAnimations() > 0 || now < m_flAnimatingUntil;
 	}
 
@@ -206,6 +260,13 @@ public:
 	}
 
 private:
+	void AdvanceTo(double time)
+	{
+		m_bInAnimUpdate = true;
+		m_pAnim->UpdateAnimations((float)time);
+		m_bInAnimUpdate = false;
+	}
+
 	int m_iSlot;
 	vgui2::AnimationController *m_pAnim = nullptr;
 	bool m_bInAnimUpdate = false;
@@ -283,6 +344,9 @@ public:
 		SetBounds(0, 0, wide, tall);
 		m_pContent->SetBounds(0, 0, wide, tall);
 		DisableMouseInput(m_pContent->GetVPanel());
+		// the scheme's colors now, not at the first paint: the kept changes may come in the same frame, and a color an
+		// animation has set must not be set back
+		m_pContent->MakeReadyForUse();
 		m_pContent->LoadAnimations(panelName);
 		m_bForceRender = true;
 		m_flLastRender = -1.0;
@@ -293,6 +357,7 @@ public:
 	{
 		SetHover(nullptr);
 		m_hPressed = nullptr;
+		m_hRemotePressed = nullptr;
 		if (m_pContent)
 		{
 			m_pContent->MarkForDeletion();
@@ -335,8 +400,13 @@ public:
 		const double now = vgui2::system()->GetCurrentTime();
 		// animations run whether the screen is seen or not (they are timed); while one runs, every frame is due
 		const bool animating = m_pContent && m_pContent->UpdateAnimations(now);
+		if (m_hRemotePressed.Get() && (now >= m_flRemotePressEnd || now < m_flRemotePressEnd - REMOTE_PRESS_TIME))
+			EndRemotePress();
 		if (m_pContent && m_pContent->ConsumeChanged())
 			m_bForceRender = true;
+		// another button may be under a cursor that didn't move: the page changed
+		if (m_pContent && m_bCursor && (animating || m_bForceRender))
+			SetHover(FindButtonAt(m_pContent, m_iCursorX, m_iCursorY));
 		if (!m_pContent || !IsVisible() || !seen || !wsgl::Init())
 			return;
 
@@ -378,6 +448,9 @@ public:
 	// Aim update: the button under the pixel is armed (hover color)
 	void SetCursor(bool onScreen, int x, int y)
 	{
+		m_bCursor = onScreen;
+		m_iCursorX = x;
+		m_iCursorY = y;
 		SetHover(onScreen && m_pContent ? FindButtonAt(m_pContent, x, y) : nullptr);
 	}
 
@@ -406,19 +479,47 @@ public:
 		{
 			if (worldscreen::DebugLevel() > 0)
 				worldscreen::Printf("worldscreen: screen %d button \"%s\" clicked\n", m_iSlot, pressed->GetName());
-			pressed->DoClick(); // action signal "Command" -> CWorldScreenContent::OnCommand
-			pressed->SetArmed(true); // still hovered
+			// the click before the button's commands, so that what the map does with them comes after it for everybody
+			if (worldscreen::SendClick(m_iSlot, pressed->GetName(),
+			        WScreen_HasAnim(CWorldScreenContent::ButtonCommand(pressed)) != 0))
+			{
+				m_pContent->RunClick(pressed, 0);
+				pressed->DoClick(); // action signal "Command" -> CWorldScreenContent::OnCommand
+				pressed->SetArmed(true); // still hovered
+			}
 		}
 		m_bForceRender = true;
 	}
 
-	void Control(int op, const char *control, const char *value)
+	// A click from the server on the button with this name
+	bool Click(const char *name, float age)
+	{
+		vgui2::Button *button = ButtonByName(name);
+		if (!button || !m_pContent->RunClick(button, age))
+			return false;
+		m_bForceRender = true;
+		return true;
+	}
+
+	void ShowPress(const char *name)
+	{
+		vgui2::Button *button = ButtonByName(name);
+		if (!button || button == m_hPressed.Get())
+			return;
+		EndRemotePress();
+		button->ForceDepressed(true);
+		m_hRemotePressed = button;
+		m_flRemotePressEnd = vgui2::system()->GetCurrentTime() + REMOTE_PRESS_TIME;
+		m_bForceRender = true;
+	}
+
+	void Control(int op, const char *control, const char *value, float age)
 	{
 		if (!m_pContent)
 			return;
 		if (op == WSCREEN_CONTROL_ANIMATION)
 		{
-			m_pContent->StartSequence(value ? value : "");
+			m_pContent->StartSequence(value ? value : "", age);
 			m_bForceRender = true;
 			return;
 		}
@@ -452,6 +553,21 @@ public:
 	}
 
 private:
+	vgui2::Button *ButtonByName(const char *name)
+	{
+		return m_pContent ? dynamic_cast<vgui2::Button *>(m_pContent->FindChildByName(name, true)) : nullptr;
+	}
+
+	void EndRemotePress()
+	{
+		vgui2::Button *button = dynamic_cast<vgui2::Button *>(m_hRemotePressed.Get());
+		m_hRemotePressed = nullptr;
+		if (!button || button == m_hPressed.Get())
+			return; // this player holds it by now
+		button->ForceDepressed(false);
+		m_bForceRender = true;
+	}
+
 	// A control with a value takes the text as a percentage (0 .. 100, clamped); a Label (Button) its text.
 	void SetTextOrValue(vgui2::Panel *panel, const char *text)
 	{
@@ -517,8 +633,12 @@ private:
 	bool m_bForceRender = false;
 	double m_flLastRender = -1.0;
 	double m_flLastCreateTry = -1.0;
+	bool m_bCursor = false;    // the cursor is on the panel, at this pixel
+	int m_iCursorX = 0, m_iCursorY = 0;
 	vgui2::PHandle m_hHover;   // the armed button
 	vgui2::PHandle m_hPressed; // the button that got the left press
+	vgui2::PHandle m_hRemotePressed; // the button another player clicked just now, until m_flRemotePressEnd
+	double m_flRemotePressEnd = 0;
 };
 
 //-----------------------------------------------------------------------------
@@ -653,10 +773,22 @@ void VGui2_WorldScreen_MouseButton(int slot, int button, bool down)
 		host->MouseButton(button, down);
 }
 
-void VGui2_WorldScreen_Control(int slot, int op, const char *control, const char *value)
+void VGui2_WorldScreen_Control(int slot, int op, const char *control, const char *value, float age)
 {
 	if (CWorldScreenHost *host = Host(slot))
-		host->Control(op, control, value);
+		host->Control(op, control, value, age);
+}
+
+bool VGui2_WorldScreen_Click(int slot, const char *button, float age)
+{
+	CWorldScreenHost *host = Host(slot);
+	return host && host->Click(button, age);
+}
+
+void VGui2_WorldScreen_ShowPress(int slot, const char *button)
+{
+	if (CWorldScreenHost *host = Host(slot))
+		host->ShowPress(button);
 }
 
 void VGui2_WorldScreen_ShowCursor(bool show)

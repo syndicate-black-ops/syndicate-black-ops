@@ -17,7 +17,7 @@ struct playermove_s;
 void MoveWith_PlayerMove( struct playermove_s *ppmove );		// HUD_PlayerMove (client prediction): placed solid children
 int MoveWith_ClientParent( struct cl_entity_s *ent );			// a client-placed child's parent index, else 0
 #ifdef SBO_TEST_COMMANDS
-void MoveWith_TraceView( const float *simorg, const float *vieworg );	// V_CalcRefdef, test builds: "MWV" lines
+void MoveWith_TraceView( const float *simorg, const float *vieworg, const float *viewangles );	// V_CalcRefdef, test builds: "MWV" lines
 #endif
 void MoveWith_EventPhysents( void );
 // point_worldtext / point-mode vgui_screen with a parent (their own messages carry it): the world pose on the parent's

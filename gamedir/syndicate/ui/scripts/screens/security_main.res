@@ -5,9 +5,9 @@
 	// 420 .. 600 on the tilted control strip (the bend is at 70 % of the panel height).
 	// The map keeps it up to date with vgui_control_proxy entities (screen "sec_screen"): the status texts, the
 	// button texts, the log lines, the alarm bar (a ContinuousProgressBar: its value comes as a text in percent),
-	// and the state colors and the header pulse (animations of security_main_anims.txt, mode 5). The tabs are
-	// local: "anim:page_status" / "anim:page_log" show or hide the log page (LogCover, LogLine1-3) on this
-	// player's screen only. DOOR / ALARM / LIGHTS send door / alarm / lights ("~<command>" keys).
+	// and the state colors and the header pulse (animations of security_main_anims.txt, mode 5). The tabs'
+	// "anim:page_status" / "anim:page_log" show or hide the log page (LogCover, LogLine1-3) for every player.
+	// DOOR / ALARM / LIGHTS send door / alarm / lights ("~<command>" keys).
 	"WorldScreen"
 	{
 		"ControlName"		"EditablePanel"
@@ -126,7 +126,7 @@
 		"ypos"				"88"
 		"wide"				"452"
 		"tall"				"48"
-		"labelText"		"Pages: your view only"
+		"labelText"		"Pages: same for everybody"
 		"font"		"WorldScreenSmall"
 		"fgcolor_override"		"150 255 160 255"
 		"textAlignment"		"east"

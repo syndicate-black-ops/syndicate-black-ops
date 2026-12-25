@@ -300,34 +300,45 @@ static int ObjectHint_GatherScan( CBasePlayer *pPlayer, HintedEntity *pOut, int 
 	return iCount;
 }
 
-// Featureful CalcHintOrigin: on a brush, the hint sits on the face the player looks at
+static BOOL HasBrushModel( CBaseEntity *pEntity )
+{
+	return !FStringNull( pEntity->pev->model ) && ( STRING( pEntity->pev->model ) )[0] == '*';
+}
+
+// Featureful CalcHintOrigin: on a brush, the hint sits on the face the player looks at. The brush's own box is
+// turned by its angles (Featureful 33de24bc), so the hint stays on a rotated brush such as a func_door_rotating
 static Vector CalcHintOrigin( CBaseEntity *pEntity, CBaseEntity *pLooker, int flags )
 {
-	if ( pEntity->IsBSPModel() && !FStringNull( pEntity->pev->model ) && ( STRING( pEntity->pev->model ) )[0] == '*' )
+	if ( !pEntity->IsBSPModel() || !HasBrushModel( pEntity ) )
+		return pEntity->Center();
+
+	Vector forward, right, up;
+	UTIL_MakeVectorsPrivate( pEntity->pev->angles, forward, right, up );
+	const Vector axes[3] = { forward, -right, up };
+
+	const Vector localCenter = ( pEntity->pev->mins + pEntity->pev->maxs ) * 0.5f;
+	Vector center = pEntity->pev->origin + axes[0] * localCenter.x + axes[1] * localCenter.y + axes[2] * localCenter.z;
+
+	TraceResult tr;
+	UTIL_TraceLine( pLooker->EyePosition(), center, ignore_monsters, pLooker->edict(), &tr );
+
+	if ( tr.pHit == pEntity->edict() || FBitSet( flags, OBJECTHINT_FLAG_CLOSEST ) )
 	{
-		Vector center = pEntity->Center();
-
-		TraceResult tr;
-		UTIL_TraceLine( pLooker->EyePosition(), center, ignore_monsters, pLooker->edict(), &tr );
-
-		if ( tr.pHit == pEntity->edict() || FBitSet( flags, OBJECTHINT_FLAG_CLOSEST ) )
+		const Vector delta = tr.vecEndPos - center;
+		float maxDist = 0.0f;
+		int axis = 0;
+		for ( int i = 0; i < 3; ++i )
 		{
-			float maxDist = 0.0f;
-			int axis = 0;
-			for ( int i = 0; i < 3; ++i )
+			const float dist = DotProduct( delta, axes[i] );
+			if ( fabs( dist ) > fabs( maxDist ) )
 			{
-				float dist = center[i] - tr.vecEndPos[i];
-				if ( fabs( dist ) > fabs( maxDist ) )
-				{
-					maxDist = dist;
-					axis = i;
-				}
+				maxDist = dist;
+				axis = i;
 			}
-			center[axis] = tr.vecEndPos[axis];
 		}
-		return center;
+		center = center + axes[axis] * maxDist;
 	}
-	return pEntity->Center();
+	return center;
 }
 
 static const ObjectHintVisual *ChooseHintVisual( CBasePlayer *pPlayer, CBaseEntity *pEntity, const ObjectHintVisualSet &visualSet )
@@ -359,6 +370,9 @@ static inline void WriteCoordClamped( float f )
 static void SendObjectHint( CBasePlayer *pPlayer, const ObjectHintSpec *spec, const ObjectHintVisual *hintVisual, CBaseEntity *pEntity, int flags )
 {
 	const Vector center = CalcHintOrigin( pEntity, pPlayer, flags ) + Vector( 0, 0, spec->verticalOffset );
+	// SBO 2.4 (Featureful 1fa4f1af, e454af3b): a weapon on the floor has no size of its own, only its pickup box. A
+	// brush keeps its size: its box in the world grows when it turns
+	const Vector size = HasBrushModel( pEntity ) ? pEntity->pev->size : pEntity->pev->absmax - pEntity->pev->absmin;
 
 	MESSAGE_BEGIN( MSG_ONE_UNRELIABLE, gmsgObjectHint, NULL, pPlayer->pev );
 		WRITE_BYTE( flags );
@@ -370,9 +384,9 @@ static void SendObjectHint( CBasePlayer *pPlayer, const ObjectHintSpec *spec, co
 		WriteCoordClamped( center.x );
 		WriteCoordClamped( center.y );
 		WriteCoordClamped( center.z );
-		WriteCoordClamped( pEntity->pev->size.x );
-		WriteCoordClamped( pEntity->pev->size.y );
-		WriteCoordClamped( pEntity->pev->size.z );
+		WriteCoordClamped( size.x );
+		WriteCoordClamped( size.y );
+		WriteCoordClamped( size.z );
 		WRITE_STRING( hintVisual->sprite );
 	MESSAGE_END();
 }

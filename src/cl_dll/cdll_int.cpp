@@ -39,6 +39,7 @@ extern "C"
 #include "IParticleMan_Active.h"
 #include "environment.h"
 #include "movewith_client.h"	// SBO 2.0: entity parenting
+#include "env_sky_box.h"	// SBO 2.3: EnvSkyBox_MaskSkyPassEnd
 
 #define DLLEXPORT __declspec( dllexport )
 
@@ -314,6 +315,10 @@ Called by engine every frame that client .dll is loaded
 
 void DLLEXPORT HUD_Frame( double time )
 {
+	// SBO 2.3 env_sky: a frame that ended in its sky pass (an engine error) left the color writes off: HUD, console and
+	// main menu would stay invisible until the next view of a map
+	EnvSkyBox_MaskSkyPassEnd( false );
+
 	// the viewport's per-frame work (was the paint of its VGUI1 panel): command menu after a team change, the
 	// spectator panel's update
 	if ( gViewPort )
@@ -337,10 +342,13 @@ void DLLEXPORT HUD_Frame( double time )
 	if ( !s_bDefaultConfigChecked )
 	{
 		s_bDefaultConfigChecked = true;
-		if ( !VGui2_GameDirHasFile( "config.cfg" ) )
+		const bool bOwnConfig = VGui2_GameDirHasFile( "config.cfg" );
+		if ( !bOwnConfig )
 		{
 			gEngfuncs.pfnClientCmd( "exec default.cfg\n" );
 		}
+		// SBO 2.4: a config.cfg from before the objectives and briefing keys gets them once, where they are free
+		VGui2_GiveDefaultKeysOnce( bOwnConfig );
 	}
 }
 

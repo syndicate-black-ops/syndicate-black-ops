@@ -896,6 +896,7 @@ void CBreakable::Die( void )
 	pev->targetname = 0;
 
 	pev->solid = SOLID_NOT;
+	MonsterWays_Changed();	// SBO 2.3
 	// Fire targets on break
 	// SBO 2.0, from Featureful: "target_activator" 1 this breakable, 2 who broke it (none: Half-Life)
 	CBaseEntity *pTargetActivator = NULL;

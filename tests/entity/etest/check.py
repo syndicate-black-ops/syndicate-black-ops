@@ -201,6 +201,15 @@ def check_test(test, run):
         if e['ev'] in ('error', 'engine_error', 'bad_line'):
             r.failures.append('trace %s: %s' % (e['ev'], e.get('msg', e.get('line', ''))))
 
+    def with_indexes(fields):
+        """decoded fields to match, 'index:<name>' as that entity's index"""
+        out = {}
+        for fk, fv in (fields or {}).items():
+            if isinstance(fv, str) and fv.startswith('index:'):
+                fv = next((i for i, n in run.idx_name.items() if n['n'] == test.ref(fv[6:])), 'no entity ' + fv[6:])
+            out[fk] = fv
+        return out
+
     for x in test.expectations:
         k = x['kind']
         msg = None
@@ -426,6 +435,21 @@ def check_test(test, run):
             else:
                 r.notes.append('%s on %s: at most %.3f off over %d still snapshots' % (x['child'], x['parent'], worst,
                                                                                     still))
+        elif k == 'heading':
+            spec = ref(x['ent'])
+            hit = [e for e in ev if e['ev'] == 'snap' and e['label'] == '%s:%s' % (test.id, x['label']) and e.get('ent')
+                   and ent_matches(e['ent'], spec)]
+            got, org = (hit[0]['v'].get(x['field']), hit[0]['v'].get('origin')) if hit else (None, None)
+            if not isinstance(got, list) or not isinstance(org, list):
+                msg = 'heading: no snapshot %s of %s with origin and %s' % (x['label'], spec, x['field'])
+            else:
+                way = [p - o for p, o in zip(x['point'], org)]
+                dist = sum(w * w for w in way) ** 0.5
+                want = [w * x['speed'] / dist if dist else 0.0 for w in way]
+                if not _close(got, want, x['tol']):
+                    msg = '%s.%s at %s: %s, expected %s (from %s to %s)' % (
+                        spec, x['field'], x['label'], json.dumps(got), json.dumps([round(w, 2) for w in want]),
+                        json.dumps(org), json.dumps(x['point']))
         elif k == 'max_rate':
             # consecutive snapshots of a vector field: how fast it changed, by the snapshots' game times
             spec = ref(x['ent'])
@@ -503,6 +527,7 @@ def check_test(test, run):
                         '%s %s / %s' % (f, _save_text(a.get(f)), _save_text(b.get(f))) for f in diff)
         elif k == 'msg':
             to = ref(x['to']) if x['to'] else None
+            x = dict(x, fields=with_indexes(x['fields']))
             m = []
             for e in ev:
                 if e['ev'] != 'msg' or not timed(e, x):
@@ -511,23 +536,43 @@ def check_test(test, run):
                     continue
                 if to and to.startswith('player') and e['to'] != int(to[6:]) and e['dest'] not in (0, 2):
                     continue    # MSG_ONE to someone else (MSG_BROADCAST 0 / MSG_ALL 2 reach everybody)
-                if x['fields']:
-                    d = decode.decode(e['name'], bytes.fromhex(e['hex']), e['type'])
-                    if d is None or any(not _close(d.get(fk), _model_ref(e, fv), 0.01) for fk, fv in x['fields'].items()):
-                        continue
-                m.append(e)
+                if not x['fields']:
+                    m.append(e)
+                    continue
+                # a message that carries several things (decoded to a list) counts once for each that has all the fields
+                d = decode.decode(e['name'], bytes.fromhex(e['hex']), e['type'])
+                m += [e for part in (d if isinstance(d, list) else [d] if d else [])
+                      if all(_close(part.get(fk), _model_ref(e, fv), 0.01) for fk, fv in x['fields'].items())]
             msg = count_check('message %s%s' % (x['name'], ' %s' % json.dumps(x['fields']) if x['fields'] else ''), m, x)
             if msg:
                 seen = [decode.decode(e['name'], bytes.fromhex(e['hex']), e['type']) for e in ev if e['ev'] == 'msg'
                         and _msg_is(e, x['name']) and timed(e, x)]
                 msg += _when(x) + ('; sent: %s' % json.dumps(seen[:4]) if seen else '')
+        elif k in ('msg_order', 'msg_bytes'):
+            to = ref(x['to']) if x['to'] else None
+            sent = [e for e in ev if e['ev'] == 'msg' and timed(e, x) and _msg_is(e, x['name']) and not (
+                to and to.startswith('player') and e['to'] != int(to[6:]) and e['dest'] not in (0, 2))]
+            if k == 'msg_bytes':
+                frames = {}
+                for e in sent:
+                    frames[e['f']] = frames.get(e['f'], 0) + e['size'] + 3
+                most = max(frames.values() or [0])
+                msg = None if most <= x['most'] else 'message %s: %d bytes in one frame, expected at most %d' % (
+                    x['name'], most, x['most']) + _when(x)
+            else:
+                got = [decode.decode(e['name'], bytes.fromhex(e['hex']), e['type']) for e in sent]
+                got = [d for d in got if all(_close(d.get(fk), fv, 0.01) for fk, fv in with_indexes(x['where']).items())]
+                same = len(got) == len(x['rows']) and all(
+                    _close(d.get(fk), fv, 0.01) for d, row in zip(got, x['rows']) for fk, fv in row.items())
+                msg = None if same else 'messages %s in order: %s; sent: %s' % (
+                    x['name'], json.dumps(x['rows']), json.dumps(got[:12])) + _when(x)
         elif k == 'spread':
             pos = []
             for e in ev:
                 if e['ev'] != 'msg' or not timed(e, x) or not _msg_is(e, x['name']):
                     continue
                 d = decode.decode(e['name'], bytes.fromhex(e['hex']), e['type'])
-                if d is None or 'pos' not in d:
+                if not isinstance(d, dict) or 'pos' not in d:
                     continue
                 if x['fields'] and any(not _close(d.get(fk), _model_ref(e, fv), 0.01) for fk, fv in x['fields'].items()):
                     continue

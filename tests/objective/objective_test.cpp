@@ -231,6 +231,83 @@ static void TestList()
 	CHECK( n == objective::COMPACT_LINES && more == OBJECTIVE_MAX - objective::COMPACT_LINES );
 }
 
+static void Forward( objective::List &list, float seconds )
+{
+	for ( float t = 0.0f; t < seconds; t += 0.25f )
+		list.Tick( 0.25f, true );
+}
+
+// does the full list have more than the compact panel (the objectives key skips the full list if not)
+static void TestFullShowsMore()
+{
+	const float gone = objective::DONE_HOLD + objective::DONE_FADE + 0.5f;
+	objective::List list;
+	CHECK( !list.FullShowsMore() );
+
+	// one to five objectives without parts: the same lines; a sixth is "+1 more"
+	for ( int i = 0; i < 5; i++ )
+	{
+		Apply( list, Msg( i, OBJECTIVE_ACTIVE | OBJECTIVE_EV_NEW, 0, i + 1 ) );
+		CHECK( !list.FullShowsMore() );
+	}
+	Apply( list, Msg( 5, OBJECTIVE_ACTIVE, 0, 6 ) );
+	CHECK( list.FullShowsMore() );
+	Apply( list, Msg( 5, OBJECTIVE_HIDDEN ) );
+	CHECK( !list.FullShowsMore() );
+	// a counter and numbered objectives change nothing
+	Apply( list, Msg( 2, OBJECTIVE_ACTIVE, 1, 3, 2, 10 ) );
+	CHECK( !list.FullShowsMore() );
+
+	// a completed one: while it is ticked, while it fades, and when it is gone from the compact panel
+	Apply( list, Msg( 0, OBJECTIVE_COMPLETED | OBJECTIVE_EV_DONE, 0, 1 ) );
+	CHECK( list.RowAlpha( 0 ) == 1.0f && list.FullShowsMore() );
+	Forward( list, objective::DONE_HOLD + objective::DONE_FADE * 0.5f );
+	CHECK( list.RowAlpha( 0 ) > 0.0f && list.RowAlpha( 0 ) < 1.0f && list.FullShowsMore() );
+	Forward( list, gone );
+	CHECK( list.RowAlpha( 0 ) == 0.0f && list.FullShowsMore() );
+	Apply( list, Msg( 0, OBJECTIVE_HIDDEN ) );
+	CHECK( !list.FullShowsMore() );
+
+	// only completed ones, sent to a late joiner: the compact panel is empty
+	list.Reset();
+	Apply( list, Msg( 0, OBJECTIVE_COMPLETED, 0, 1 ) );
+	CHECK( list.FullShowsMore() );
+
+	// a group with parts: all of them fit; one done: the compact panel drops it
+	list.Reset();
+	Apply( list, Msg( 10, OBJECTIVE_ACTIVE, 0, 1, 0, 3, "Open Door A" ) );
+	Apply( list, Msg( 11, OBJECTIVE_ACTIVE, 0, 2, 0, 0, "Find the fuse", 10 ) );
+	Apply( list, Msg( 12, OBJECTIVE_ACTIVE, 0, 3, 4, 10, "Kill 10 Feds", 10 ) );
+	Apply( list, Msg( 13, OBJECTIVE_ACTIVE, 0, 4, 0, 0, "Read the note", 10 ) );
+	CHECK( !list.FullShowsMore() );
+	Apply( list, Msg( 11, OBJECTIVE_COMPLETED | OBJECTIVE_EV_DONE, 0, 2, 0, 0, "Find the fuse", 10 ) );
+	CHECK( list.FullShowsMore() );
+	Forward( list, gone );
+	CHECK( list.FullShowsMore() );
+	// the group done: listed as completed, without its parts
+	Apply( list, Msg( 10, OBJECTIVE_COMPLETED | OBJECTIVE_EV_DONE, 0, 1, 3, 3, "Open Door A" ) );
+	Forward( list, gone );
+	CHECK( list.FullShowsMore() );
+
+	// open parts that do not fit under their group: five lines for the group and four parts, a fifth part is left out
+	list.Reset();
+	Apply( list, Msg( 0, OBJECTIVE_ACTIVE, 0, 1, 0, 5, "Group" ) );
+	for ( int i = 1; i <= 4; i++ )
+		Apply( list, Msg( i, OBJECTIVE_ACTIVE, 0, i + 1, 0, 0, "Part", 0 ) );
+	CHECK( !list.FullShowsMore() );
+	Apply( list, Msg( 5, OBJECTIVE_ACTIVE, 0, 6, 0, 0, "Part", 0 ) );
+	CHECK( list.FullShowsMore() );
+	// newer objectives take the lines: the group's parts are left out
+	list.Reset();
+	Apply( list, Msg( 0, OBJECTIVE_ACTIVE, 0, 1, 0, 1, "Group" ) );
+	Apply( list, Msg( 1, OBJECTIVE_ACTIVE, 0, 2, 0, 0, "Part", 0 ) );
+	for ( int i = 2; i <= 4; i++ )
+		Apply( list, Msg( i, OBJECTIVE_ACTIVE, 0, i + 1 ) );
+	CHECK( !list.FullShowsMore() );
+	Apply( list, Msg( 5, OBJECTIVE_ACTIVE, 0, 6 ) );
+	CHECK( list.FullShowsMore() );
+}
+
 // random and mutated messages: no crash, no sanitizer report, the list stays in bounds
 static void TestFuzz()
 {
@@ -276,6 +353,16 @@ static void TestFuzz()
 			for ( int k = 0; k < n; k++ )
 				CHECK( lines[ k ].slot >= 0 && lines[ k ].slot < OBJECTIVE_MAX );
 		}
+		// the same question, line by line: every line of the full list is in the compact panel and active
+		const int nc = list.CompactLines( lines, objective::COMPACT_LINES, more );
+		bool shown[ OBJECTIVE_MAX ] = {};
+		for ( int k = 0; k < nc; k++ )
+			shown[ lines[ k ].slot ] = true;
+		bool extra = more > 0;
+		const int nf = list.FullLines( lines, OBJECTIVE_MAX, more );
+		for ( int k = 0; k < nf; k++ )
+			extra |= !shown[ lines[ k ].slot ] || list.Get( lines[ k ].slot ).state != OBJECTIVE_ACTIVE;
+		CHECK( list.FullShowsMore() == extra );
 		const int nr = list.AllRows( rows, OBJECTIVE_MAX );
 		CHECK( nr >= 0 && nr <= OBJECTIVE_MAX );
 		int slot, kind;
@@ -289,6 +376,7 @@ int main()
 {
 	TestParse();
 	TestList();
+	TestFullShowsMore();
 	TestFuzz();
 	if ( s_iFailed )
 	{

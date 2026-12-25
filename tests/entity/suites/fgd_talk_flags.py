@@ -19,23 +19,37 @@ def gag_case(cls):
     @S.test('%s Gag (2): it says no scripted sentence; one without the flag does' % cls, players=1, doc=DOC,
             covers=('%s:2' % cls,))
     def case(t):
-        t.flags('player1', '+FL_NOTARGET')
-        t.teleport('player1', (0, -150, 0), yaw=90)     # a talk monster says nothing with no player in its PVS
         z = 16 if cls == 'monster_sitting_scientist' else 0     # as on a chair (fgd_talk_speakas)
-        t.point(cls, targetname='mg', at=(-100, 100, z), angles='0 270 0', spawnflags='2')
-        t.point(cls, targetname='mt', at=(100, 100, z), angles='0 270 0')
+
+        def create(name, x, flags):
+            p = t._abs((x, 100, z))
+            t.console('test_create %s %g %g %g 270 targetname %s spawnflags %d' % (
+                cls, p[0], p[1], p[2], t.name(name), flags))
+
+        # Only one talk monster speaks at a time: the chatter and the answers of any other one, of the test before too,
+        # hold a scripted sentence for seconds. A new talk monster frees the line (CTalkMonster::TalkInit), so each
+        # speaker is made in the frame its sentence is asked for, and is gone at the end of the test.
+        t.point(cls, targetname='pre', at=(0, 200, z), angles='0 270 0', spawnflags='2')   # the map precaches the class
+        for name in ('pre', 'mg', 'mt'):
+            t.point('trigger_relay', targetname='rm_' + name, killtarget=name)
         # without Interrupt Speech (4): with it the speaker's state is not asked (FOkToSpeak, where Gag is)
         sentence(t, 'sg', 'mg', at=(-100, 100, 0), flags='0')
         sentence(t, 'st', 'mt', at=(100, 100, 0), flags='0')
+        t.flags('player1', '+FL_NOTARGET')
+        t.teleport('player1', (0, -150, 0), yaw=90)     # a talk monster says nothing with no player in its PVS
+        t.fire('rm_pre')
         t.wait(1.0)
+        create('mg', -100, 2)
         t.mark('gag')
         t.fire('sg')
         t.wait(2.0)
+        create('mt', 100, 0)
         t.mark('talk')
         t.fire('st')
-        # a talk monster's own chatter holds every talker's next line up to 5.2 s (the shared talk timer,
-        # FIdleSpeak); a scripted sentence asked for meanwhile waits and tries again
-        t.wait(7.0)
+        t.wait(2.0)
+        t.fire('rm_mg')
+        t.fire('rm_mt')
+        t.wait(0.2)
         t.expect.sound('SC_OK0', ent='mg', count=0, after='gag')
         t.expect.sound('SC_OK0', ent='mt', min=1, after='talk')
     case.__name__ = 'gag_' + cls.replace('monster_', '')

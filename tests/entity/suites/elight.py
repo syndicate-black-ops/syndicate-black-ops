@@ -177,4 +177,4 @@ def light_origin(t):
     t.wait(2.0)
     # the two entities with the marker (the positions are the room's: the same point for all three)
     t.expect.msg('LightOrigin', to='player1', count=2, after='fu')
-    t.expect.msg('StaticProp', to='player1', count=1, after='fu', fields={'type': 4})
+    t.expect.msg('StaticProp', to='player1', count=1, after='fu', fields={'type': 8})

@@ -25,6 +25,7 @@
 #include	"movewith.h"
 #include	"movewith_shared.h"
 #include	"entity_state.h"
+#include	"entity_leafs.h"
 #include	"studio.h"	// numattachments (MW_HasAttachment)
 
 #define MW_IDSTUDIOHEADER	( ( 'T' << 24 ) + ( 'S' << 16 ) + ( 'D' << 8 ) + 'I' )	// "IDST", a studio model's header
@@ -131,7 +132,7 @@ struct MoveWithNode
 // own movement, so nothing in the chain advances while a part of it is blocked, and the chain stays in step.
 struct MoveWithRoot
 {
-	BOOL root;				// this entity was the top of a chain (set in MW_ParentPoses); never TRUE for an
+	BOOL root;				// this entity was the top of a chain (set in MW_ParentPose); never TRUE for an
 							// entity no child moves with, so a stock mover is never taken for a chain root
 	int frame;				// s_iFrame the start values were taken in (s_iFrame starts at 1: 0 is "never")
 	Vector origin, angles;	// at the start of that frame
@@ -1054,15 +1055,14 @@ void MoveWith_ServerDeactivate( void )
 // every frame
 //=========================================================
 
-// the parent's pose at the end of this frame, and now
-static void MW_ParentPoses( MoveWithNode &n, edict_t *pParent, float frametime, Vector &endOrigin, mwmatrix_t endRot,
-	Vector &nowOrigin, mwmatrix_t nowRot, BOOL &bJumped )
+// the parent's pose at the end of this frame. bStill: it is the one it has now
+static void MW_ParentPose( MoveWithNode &n, edict_t *pParent, float frametime, Vector &endOrigin, mwmatrix_t endRot,
+	BOOL &bStill, BOOL &bJumped )
 {
 	entvars_t *pevParent = &pParent->v;
 	MoveWithNode *pn = MW_NodeOf( pParent );
 
-	nowOrigin = pevParent->origin;
-	MW_EntityRot( pParent, pevParent->angles, nowRot );
+	bStill = FALSE;
 	bJumped = FALSE;
 
 	if ( pn && !pn->orphan )
@@ -1100,6 +1100,7 @@ static void MW_ParentPoses( MoveWithNode &n, edict_t *pParent, float frametime, 
 	Vector endAngles = pevParent->angles + pevParent->avelocity * movetime;
 	endOrigin = pevParent->origin + pevParent->velocity * movetime;
 	MW_EntityRot( pParent, endAngles, endRot );
+	bStill = endOrigin == pevParent->origin && endAngles == pevParent->angles;
 
 	// teleported since the last frame (not where the engine was to move it)? Without a prediction (the first frame
 	// after a link: the engine may have run frames between the link and now, e.g. at map load) the child is placed.
@@ -1171,11 +1172,11 @@ static void MW_ClampLength( Vector &v, float max )
 static void MW_UpdateNode( MoveWithNode &n, edict_t *pChild, edict_t *pParent, float frametime )
 {
 	entvars_t *pev = &pChild->v;
-	Vector parentEnd, parentNow;
-	mwmatrix_t parentEndRot, parentNowRot;
-	BOOL bJumped;
+	Vector parentEnd;
+	mwmatrix_t parentEndRot;
+	BOOL bParentStill, bJumped;
 
-	MW_ParentPoses( n, pParent, frametime, parentEnd, parentEndRot, parentNow, parentNowRot, bJumped );
+	MW_ParentPose( n, pParent, frametime, parentEnd, parentEndRot, bParentStill, bJumped );
 	n.jumped = n.assigned;	// its children follow a new place at once
 	n.assigned = FALSE;
 	n.rootIndex = ENTINDEX( MW_ChainRoot( &n ) );
@@ -1238,17 +1239,15 @@ static void MW_UpdateNode( MoveWithNode &n, edict_t *pChild, edict_t *pParent, f
 		ownEndAngles = ownEndAngles + n.ownAvelocity * movetime;
 	}
 
-	Vector targetEnd, targetNow;
-	mwmatrix_t rotEnd, rotNow;
+	Vector targetEnd, vecAttachment;
+	mwmatrix_t rotEnd;
 	MW_Target( n, pChild, ownEndOrigin, ownEndAngles, parentEnd, parentEndRot, targetEnd, rotEnd );
-	MW_Target( n, pChild, n.ownOrigin, n.ownAngles, parentNow, parentNowRot, targetNow, rotNow );
-	if ( n.attachment && MW_Attachment( n, pParent, targetNow ) )
-		targetEnd = targetNow;
+	BOOL bAttachment = MW_Attachment( n, pParent, vecAttachment );	// where it is now: at the end of the frame too
+	if ( bAttachment )
+		targetEnd = vecAttachment;
 
 	Vector anglesEnd = MW_EntityAngles( pChild, rotEnd, pev->angles );
-	Vector anglesNow = MW_EntityAngles( pChild, rotNow, pev->angles );
 	MW_ApplyLocks( n, pChild, targetEnd, rotEnd, anglesEnd );
-	MW_ApplyLocks( n, pChild, targetNow, rotNow, anglesNow );
 
 	switch ( n.kind )
 	{
@@ -1288,6 +1287,19 @@ static void MW_UpdateNode( MoveWithNode &n, edict_t *pChild, edict_t *pParent, f
 		n.endAngles = anglesEnd;
 		MW_MatCopy( rotEnd, n.endRot );
 		return;
+	}
+
+	// where it should be now: its place at the end of the frame, if nothing of it moves
+	Vector targetNow = targetEnd, anglesNow = anglesEnd;
+	if ( !bParentStill || ownEndOrigin != n.ownOrigin || ownEndAngles != n.ownAngles )
+	{
+		mwmatrix_t parentNowRot, rotNow;
+		MW_EntityRot( pParent, pParent->v.angles, parentNowRot );
+		MW_Target( n, pChild, n.ownOrigin, n.ownAngles, pParent->v.origin, parentNowRot, targetNow, rotNow );
+		if ( bAttachment )
+			targetNow = vecAttachment;
+		anglesNow = MW_EntityAngles( pChild, rotNow, pev->angles );
+		MW_ApplyLocks( n, pChild, targetNow, rotNow, anglesNow );
 	}
 
 	// error the child already has (blocked earlier), caught up at a limited speed; the rest follows the parent
@@ -1431,6 +1443,11 @@ static int MW_RiderTouches( edict_t *pRider, const Vector &dir, float dist, int 
 	return hit;
 }
 
+static BOOL MW_MovesStraight( edict_t *pent )
+{
+	return pent->v.velocity != g_vecZero && pent->v.avelocity == g_vecZero;
+}
+
 static void MW_RiderGrounds( void )
 {
 #ifdef SBO_TEST_COMMANDS
@@ -1474,7 +1491,8 @@ static void MW_RiderGrounds( void )
 			if ( c < s_iGroupFirst[top] )
 				s_iGroupFirst[top] = c;
 			s_bGroupMulti[top] = TRUE;
-			bAny = TRUE;
+			// (below, only the riders of a part that moves without turning are looked at)
+			bAny |= MW_MovesStraight( pChild ) || MW_MovesStraight( pParent );
 		}
 	}
 	if ( !bAny )
@@ -2406,7 +2424,7 @@ static void MW_AddToFullPack( struct entity_state_s *state, int e, edict_t *ent,
 	if ( !MW_Sendable( pParent ) )
 		return;
 	int iParent = ENTINDEX( pParent );
-	if ( pParent != host && pSet && !ENGINE_CHECK_VISIBILITY( pParent, pSet ) )
+	if ( pParent != host && !EntityLeafs_CheckVisibility( iParent, pParent, pSet ) )
 		return;
 
 	// the local pose: constant, except for a child moving in its parent's frame (a door opening on a train, a

@@ -410,9 +410,18 @@ void FgdDefaults_Spawned( edict_t *pent )
 
 static void FgdDefaults_Seed( edict_t *pent, KeyValueData *pkvd )
 {
-	if ( !pkvd->szClassName )
-		return;
 	int index = ENTINDEX( pent );
+	if ( !pkvd->szClassName )
+	{
+		// an entity's "classname" comes first, before its class is set; the world's is the first key of a map. The new
+		// map's edicts start with the serial numbers the last map's had: the marks of that map's entities go
+		if ( index == 0 )
+		{
+			memset( s_iFgdDefaultsSerial, 0, sizeof( s_iFgdDefaultsSerial ) );
+			memset( s_iFgdSpawnedSerial, 0, sizeof( s_iFgdSpawnedSerial ) );
+		}
+		return;
+	}
 	if ( index < 0 || index >= FGD_DEFAULTS_EDICTS || s_iFgdDefaultsSerial[index] == pent->serialnumber + 1
 		|| s_iFgdSpawnedSerial[index] == pent->serialnumber + 1 )
 		return;

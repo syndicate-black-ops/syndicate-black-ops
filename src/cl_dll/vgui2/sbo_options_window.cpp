@@ -1263,6 +1263,7 @@ public:
 
 	MESSAGE_FUNC(OnSettingsChanged, "SettingsChanged")
 	{
+		m_iReadBackFrame = -1; // changed again since Apply: the pages keep what they show (it is what was applied)
 		UpdateSprayPreview();
 		UpdateApply();
 	}
@@ -1283,6 +1284,7 @@ private:
 	void BuildVersion();
 	void ResetAll();
 	void ApplyAll();
+	unsigned ChangedPages();
 	void UpdateApply();
 	void UpdateSprayPreview();
 	void FillResolutions();
@@ -1290,6 +1292,8 @@ private:
 	CSboSettingsPage *m_pPages[TAB_COUNT] = {};
 	std::vector<int> m_TabPages; //!< the page (TAB_*) of each window tab
 	CSboBrowserButton *m_pOK = nullptr, *m_pApply = nullptr, *m_pCancel = nullptr;
+	int m_iReadBackFrame = -1; //!< after Apply: the frame from which on OnThink reads the values back, -1 = none
+	unsigned m_uAppliedPages = 0; //!< the pages (1 << TAB_*) that still counted as changed right after Apply
 
 	// Multiplayer: the spray and user.scr
 	CSboCustomSetting *m_pLogo = nullptr, *m_pLogoColor = nullptr;
@@ -2091,7 +2095,11 @@ void CSboOptionsWindow::ApplyAll()
 			WriteFile("user.scr", out, "GAMECONFIG");
 		}
 	}
-	ResetAll();
+	// The values are read back once the engine has run the commands above (binds, name, user.scr rows): it only queues
+	// them (pfnClientCmd). Read in the same frame the pages showed the old values, and the next Apply or OK wrote them
+	// back. The queue runs once per frame, before or after HUD_Frame: two frames later it has run in any case.
+	m_iReadBackFrame = g_pGameUIViewport->GetFrameCount() + 2;
+	m_uAppliedPages = ChangedPages(); // rows without a value of their own to compare with (user.scr) until then
 }
 
 void CSboOptionsWindow::UpdateSprayPreview()
@@ -2107,12 +2115,21 @@ void CSboOptionsWindow::UpdateSprayPreview()
 		m_pSprayPreview->ShowLogo(m_Logos[li], s_LogoColors[ci].r, s_LogoColors[ci].g, s_LogoColors[ci].b);
 }
 
+//! The pages (1 << TAB_*) with a value that differs from the one read last
+unsigned CSboOptionsWindow::ChangedPages()
+{
+	unsigned pages = 0;
+	for (int i = 0; i < TAB_COUNT; i++)
+	{
+		if (m_pPages[i] && m_pPages[i]->AnyChanged())
+			pages |= 1u << i;
+	}
+	return pages;
+}
+
 void CSboOptionsWindow::UpdateApply()
 {
-	bool any = false;
-	for (CSboSettingsPage *p : m_pPages)
-		any = any || (p && p->AnyChanged());
-	m_pApply->SetEnabled(any);
+	m_pApply->SetEnabled(ChangedPages() != 0);
 }
 
 void CSboOptionsWindow::OnTabChanged(int tab)
@@ -2139,6 +2156,12 @@ void CSboOptionsWindow::LayoutContent(int x, int y, int w, int h)
 void CSboOptionsWindow::OnThink()
 {
 	BaseClass::OnThink();
+	if (m_iReadBackFrame >= 0 && g_pGameUIViewport->GetFrameCount() >= m_iReadBackFrame)
+	{
+		m_iReadBackFrame = -1;
+		if (!(ChangedPages() & ~m_uAppliedPages)) // changed again, its message still on the way: as OnSettingsChanged
+			ResetAll();
+	}
 	// the video page: aspect / renderer change the resolution list
 	CSboBrowserSelect *a = m_pAspect ? static_cast<CSboBrowserSelect *>(m_pAspect->control) : nullptr;
 	CSboBrowserSelect *r = m_pRenderer ? static_cast<CSboBrowserSelect *>(m_pRenderer->control) : nullptr;

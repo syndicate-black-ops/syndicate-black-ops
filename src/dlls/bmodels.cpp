@@ -118,6 +118,7 @@ void CFuncWallToggle :: TurnOff( void )
 	pev->solid = SOLID_NOT;
 	pev->effects |= EF_NODRAW;
 	UTIL_SetOrigin( pev, pev->origin );
+	MonsterWays_Changed();	// SBO 2.3
 }
 
 
@@ -126,6 +127,7 @@ void CFuncWallToggle :: TurnOn( void )
 	pev->solid = SOLID_BSP;
 	pev->effects &= ~EF_NODRAW;
 	UTIL_SetOrigin( pev, pev->origin );
+	MonsterWays_Changed();	// SBO 2.3: a bridge
 }
 
 
@@ -343,6 +345,40 @@ void CFuncMonsterClip::Spawn( void )
 	if ( CVAR_GET_FLOAT("showtriggers") == 0 )
 		pev->effects = EF_NODRAW;
 	pev->flags |= FL_MONSTERCLIP;
+}
+
+
+// -------------------------------------------------------------------------------
+//
+// Player only clip brush (SBO 2.4.0), the counterpart of func_monsterclip
+//
+// Solid for players only. A player's own move (pm_shared) stops at it on the server and in his client's prediction;
+// everything else asks the engine, which asks ShouldCollide: monsters, corpses, grenades, projectiles and
+// func_pushables pass. Shots and lines of sight pass because the CLIP texture leaves hull 0 empty.
+//
+// The clients need it to predict the player, so it is invisible as func_ladder is and never EF_NODRAW
+// (AddToFullPack would leave it out).
+//
+// -------------------------------------------------------------------------------
+class CFuncPlayerClip : public CFuncWall
+{
+public:
+	void	Spawn( void );
+	void	Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value ) {}		// Clear out func_wall's use function
+	BOOL	ShouldCollide( CBaseEntity *pOther ) { return pOther->IsPlayer(); }
+};
+
+LINK_ENTITY_TO_CLASS( func_playerclip, CFuncPlayerClip );
+
+void CFuncPlayerClip::Spawn( void )
+{
+	CFuncWall::Spawn();
+	if ( CVAR_GET_FLOAT("showtriggers") == 0 )
+	{
+		pev->rendermode = kRenderTransTexture;
+		pev->renderamt = 0;
+	}
+	pev->effects &= ~EF_NODRAW;
 }
 
 

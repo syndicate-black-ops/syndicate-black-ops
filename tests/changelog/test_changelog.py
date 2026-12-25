@@ -76,7 +76,8 @@ r = notes("notes", "v2.1.0")
 link = "[Full changelog](https://github.com/syndicate-black-ops/syndicate-black-ops/blob/main/CHANGELOG.md)"
 check("notes v2.1.0: ok", r.returncode == 0)
 check("notes: no version heading, starts with a group", r.stdout.startswith("### ") and "## [" not in r.stdout)
-check("notes: ends with the full changelog link", r.stdout.rstrip("\n").endswith(link))
+check("notes: ends with the full changelog link and the hidden marker for games before 2.3.0",
+      r.stdout.endswith(link + "\n\n<!-- [no auto-update] -->\n"))
 check("notes: stops before the next version", "Released" not in r.stdout and r.stdout.count("### New") == 1)
 check("notes 2.1.0 = notes v2.1.0", notes("notes", "2.1.0").stdout == r.stdout)
 check("notes --no-link", link not in notes("notes", "2.1.0", "--no-link").stdout)
@@ -100,11 +101,12 @@ with tempfile.TemporaryDirectory() as t:
     with open(p, "w") as f:
         f.write("# Changelog\n\n## [3.0.0]\n\n### New\n\n## [2.0.0]\n\n### New\n\n- x\n")
     r = notes("notes", "2.0.0", "--repo", "o/r", path=p)
-    check("notes: --repo in the link", r.returncode == 0 and r.stdout == "### New\n\n- x\n\n[Full changelog](https://github.com/o/r/blob/main/CHANGELOG.md)\n")
+    check("notes: --repo in the link", r.returncode == 0 and r.stdout == "### New\n\n- x\n\n[Full changelog]"
+          "(https://github.com/o/r/blob/main/CHANGELOG.md)\n\n<!-- [no auto-update] -->\n")
     # publish: --notes is optional, a missing section stops it before gh runs; a stray --notes still parses
     rel = os.path.join(t, "rel")
     os.mkdir(rel)
-    for n, body in (("manifest.json", '{"version": "4.0.0", "zip": "sbo-v4.0.0.zip"}'), ("manifest.json.sig", "x"),
+    for n, body in (("manifest.json", '{"version": "4.0.0", "zip": "sbo-v4.0.0.zip"}'),
                     ("manifest.json.slhdsa", "s" * 29792), ("SHA256SUMS", "x"), ("sbo-v4.0.0.zip", "z")):
         with open(os.path.join(rel, n), "w") as f:
             f.write(body)

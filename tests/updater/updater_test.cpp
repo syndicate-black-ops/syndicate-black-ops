@@ -4,9 +4,8 @@
 // OpenSSL 3.5 signature, every region of it changed, time and stack), inflate, the installer (rollback, crash recovery
 // both ways, files in use, backups) and whole updates through a fake HTTP server (release_fixture.h).
 // argv[1]: scratch folder, argv[2]: raw deflate file, argv[3]: its plain text, argv[4]: tests/updater/data,
-// argv[5]: release notes from CHANGELOG.md (scripts/updater_release.py notes <version>), rendered as the update dialog
-// renders a GitHub release body, argv[6]: the same notes as a release without the Ed25519 signature carries them
-// (SBO_UPDATE_LEGACY_ED25519 OFF: with the hidden "[no auto-update]" comment)
+// argv[5]: release notes from CHANGELOG.md (scripts/updater_release.py notes <version>, with the hidden
+// "[no auto-update]" comment at the end), rendered as the update dialog renders a GitHub release body
 
 #include "updater_client.h"
 #include "updater_core.h"
@@ -852,17 +851,18 @@ static void TestInstaller(const fs::path &root)
 }
 
 // Whole updates of release 3.0.0 (release_fixture.h) through the fake GitHub
-static void TestUpdaterFlow(const fs::path &root, const fs::path &data, const std::string &notesOff)
+static void TestUpdaterFlow(const fs::path &root, const fs::path &data, const std::string &releaseNotes)
 {
 	using namespace fixture;
 	const TestRelease rel = MakeTestRelease();
 	const std::string slh = ReadFile(data / "test-manifest.json.slhdsa");
 	const std::string key = Trim(ReadFile(data / "test-slhdsa.pub.hex"));
 	const std::string other = Trim(ReadFile(data / "test-slhdsa-other.pub.hex"));
-	const std::string ed25519(64, '\x5A'); // the bridge's Ed25519 signature: never fetched by this client
+	const std::string ed25519(64, '\x5A'); // the Ed25519 signature of 2.3.0 and 2.3.1: never fetched by this client
 	const std::string dl = DOWNLOAD;
 	const std::string notes = "## New\n- thing";
-	// the bridge release: manifest.json.sig (Ed25519, for games before 2.3.0) and manifest.json.slhdsa
+	// a bridge release like 2.3.0 and 2.3.1: manifest.json.sig (Ed25519, for games before 2.3.0) and
+	// manifest.json.slhdsa
 	FakeHttp bridge = MakeServer(rel, "3.0.0", notes, {{"manifest.json.sig", ed25519}, {"manifest.json.slhdsa", slh}});
 	std::vector<std::string> log;
 	auto logger = [&](const std::string &l) { log.push_back(l); };
@@ -908,7 +908,7 @@ static void TestUpdaterFlow(const fs::path &root, const fs::path &data, const st
 		CHECK(!u.TakeShowRequest());
 		CHECK(!log.empty() && log.back().find("Update check failed") == 0);
 	}
-	// the bridge release: the whole update, step by step
+	// a bridge release: the whole update, step by step
 	{
 		const fs::path g = MakeGame(root, "flow");
 		FakeHttp http = bridge;
@@ -947,12 +947,12 @@ static void TestUpdaterFlow(const fs::path &root, const fs::path &data, const st
 		Installer in(g.u8string());
 		CHECK(in.ReadInstalled(inst) && inst.version == "3.0.0" && inst.files.size() == 4);
 	}
-	// a release after the bridge: no manifest.json.sig, the hidden "[no auto-update]" comment in the notes (for games
+	// a release as it is made now: no manifest.json.sig, the hidden "[no auto-update]" comment in the notes (for games
 	// before 2.3.0): this game ignores that marker and installs; the comment is not shown
 	{
-		CHECK(notesOff.find("<!-- [no auto-update] -->") != std::string::npos);
+		CHECK(releaseNotes.find("<!-- [no auto-update] -->") != std::string::npos);
 		const fs::path g = MakeGame(root, "flow-slh");
-		FakeHttp http = MakeServer(rel, "3.0.0", notesOff, {{"manifest.json.slhdsa", slh}});
+		FakeHttp http = MakeServer(rel, "3.0.0", releaseNotes, {{"manifest.json.slhdsa", slh}});
 		Updater u(MakeConfig(g, key, "2.3.0"), &http, logger);
 		CHECK(!u.GetResult().latest.installByHand);
 		installedOk(u, http);
@@ -1095,9 +1095,9 @@ static void TestUpdaterFlow(const fs::path &root, const fs::path &data, const st
 
 int main(int argc, char **argv)
 {
-	if (argc < 7)
+	if (argc < 6)
 	{
-		fprintf(stderr, "usage: updater_test <scratch> <deflate file> <plain file> <data dir> <notes.md> <notes-off.md>\n");
+		fprintf(stderr, "usage: updater_test <scratch> <deflate file> <plain file> <data dir> <notes.md>\n");
 		return 2;
 	}
 	const fs::path root = argv[1], data = argv[4];
@@ -1115,7 +1115,7 @@ int main(int argc, char **argv)
 	TestSlhDsaAcvp(data / "acvp-slh-dsa-sha2-256s.txt");
 	TestSlhDsaFixture(data);
 	TestInstaller(root);
-	TestUpdaterFlow(root, data, ReadFile(argv[6]));
+	TestUpdaterFlow(root, data, ReadFile(argv[5]));
 	if (g_iFailures)
 	{
 		fprintf(stderr, "%d check(s) failed\n", g_iFailures);

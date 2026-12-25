@@ -49,6 +49,10 @@ def case_for(cls, key, c):
         t.wait(0.5)
         t.mark('quiet')
         t.wait(1.5)
+        # 'held' and 'go' are in two frames in a row. The turret can fire in the frame of 'go' itself, stamped with its
+        # own think time, up to 0.1 s before 'go': the frame tells whether a fire came too early, not the time
+        t.mark('held')
+        t.wait_frames(1)
         # what the turret holds before the player is shown (a fire before 'go' names its enemy here)
         t.snap('pre_go', 'tur', 'enemy', 'enemy_name', 'conditions')
         t.snap('pre_go', 'player1', 'flags', 'origin')
@@ -92,7 +96,7 @@ def case_for(cls, key, c):
         t.wait(0.2)
         t.flags('player1', '-FL_GODMODE')
         t.flags('player1', '-FL_NOTARGET')
-        t.expect.not_used('sink', after='quiet', within=(0, 1.5))
+        t.expect.not_used('sink', after='quiet', until='held')
         if c == 0:
             t.expect.not_used('sink', after='go')
         elif c == 13:

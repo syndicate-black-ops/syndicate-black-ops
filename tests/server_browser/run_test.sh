@@ -18,6 +18,6 @@ g++ "${FLAGS[@]}" -o "$T/image_test" "$ROOT/tests/server_browser/image_test.cpp"
 "$T/address_test"
 "$T/a2s_test"
 PROG=()
-first=$(ls "$ROOT"/gamedir/syndicate/gfx/mapimages/*.jpg | head -1)
-if command -v convert >/dev/null && convert "$first" -interlace Plane "$T/progressive.jpg" 2>/dev/null; then PROG=("$T/progressive.jpg"); fi
-"$T/image_test" "$ROOT"/gamedir/syndicate/overviews/*.tga "$ROOT"/gamedir/syndicate/gfx/vgui/*.tga "$ROOT"/gamedir/syndicate/gfx/mapimages/*.jpg "${PROG[@]}"
+JPGS=("$ROOT"/gamedir/syndicate/gfx/mapimages/*.jpg)
+if command -v convert >/dev/null && convert "${JPGS[0]}" -interlace Plane "$T/progressive.jpg" 2>/dev/null; then PROG=("$T/progressive.jpg"); fi
+"$T/image_test" "$ROOT"/gamedir/syndicate/overviews/*.tga "$ROOT"/gamedir/syndicate/gfx/vgui/*.tga "${JPGS[@]}" "${PROG[@]}"

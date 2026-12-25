@@ -774,12 +774,14 @@ edict_t *CFuncTank :: FindTarget( void )
 
 
 // SBO 2.0, from Featureful (CFuncTank::BestVisibleEnemy / IRelationship, "m_iClass" not 0): players and monsters
-// in a box of the Maximum range (512 without one) around the tank that its class dislikes or worse, by
-// CBaseMonster::ClassRelationship (the monsters' own table, with their "classify" / "is_player_ally"): the most
-// hated first, then the nearest. Alive ones only, never a spectator or an entity with notarget
+// in a box of the Maximum range (2048 without one, Featureful 17d74bcd) around the tank that its class dislikes or worse, by
+// CBaseMonster::ClassRelationship (the monsters' own table, with their "classify" / "is_player_ally"): one the tank
+// sees (FVisible) before any hidden one, then the most hated, then the nearest. Featureful (f59d4bed) takes a hidden
+// one found after the visible one when it is more hated, or equally hated and nearer. Alive ones only, never a
+// spectator or an entity with notarget
 edict_t *CFuncTank :: FindClassTarget( void )
 {
-	float flLookDist = m_maxRange ? m_maxRange : 512;
+	float flLookDist = m_maxRange > 0 ? m_maxRange : 2048;
 	Vector delta( flLookDist, flLookDist, flLookDist );
 	CBaseEntity *pList[100];
 	int count = UTIL_EntitiesInBox( pList, 100, pev->origin - delta, pev->origin + delta, FL_CLIENT | FL_MONSTER );
@@ -787,6 +789,7 @@ edict_t *CFuncTank :: FindClassTarget( void )
 	CBaseEntity *pBest = NULL;
 	int iBestRelationship = R_DL;
 	float flNearest = 8192;
+	BOOL bestVisible = FALSE;
 
 	for ( int i = 0; i < count; i++ )
 	{
@@ -802,16 +805,22 @@ edict_t *CFuncTank :: FindClassTarget( void )
 				continue;
 		}
 		int iRelationship = CBaseMonster::ClassRelationship( m_iTankClass, pEnt );
+		if ( iRelationship < R_DL )
+			continue;
+		BOOL visible = FVisible( pEnt );
 		float flDist = ( pEnt->pev->origin - pev->origin ).Length();
-		if ( iRelationship > iBestRelationship )
+		BOOL better;
+		if ( visible != bestVisible )
+			better = visible;	// however much the hidden one is hated: the tank could not shoot at it
+		else if ( iRelationship != iBestRelationship )
+			better = iRelationship > iBestRelationship;
+		else
+			better = flDist <= flNearest;
+		if ( better )
 		{
 			iBestRelationship = iRelationship;
 			flNearest = flDist;
-			pBest = pEnt;
-		}
-		else if ( iRelationship == iBestRelationship && flDist <= flNearest )
-		{
-			flNearest = flDist;
+			bestVisible = visible;
 			pBest = pEnt;
 		}
 	}

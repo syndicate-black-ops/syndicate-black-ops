@@ -8,10 +8,15 @@
 //     Activator: the player who clicked.
 //   * SetControlText / Enabled / Visible: vgui_control_proxy (keys "screen", "controlname", "mode", "text"), fired.
 //   * The screen's data: the WScreen message, to everybody on a change and to every player who enters the game.
-//     Unlike Source, the latest state of each control the map changed (text / value, enabled, visible) and the
-//     latest animation sequence per state group are kept and sent to players who join later, through the shared
-//     per-client send queue (client_sendqueue.h: a byte budget per player and round, so a map with many screens
-//     can't overflow a joining client's reliable channel).
+//     Unlike Source, the latest state of each control the map changed (text / value, enabled, visible), the
+//     latest animation sequence per state group and the last click on each button are kept, in the order they were
+//     made, and sent to players who join later, through the shared per-client send queue (client_sendqueue.h: a byte
+//     budget per player and round, so a map with many screens can't overflow a joining client's reliable channel).
+//   * Everybody sees the same screen: a player's click goes to the server with the button's name
+//     (vgui_screen_click) and from there to every player, whose client plays the button's "anim:" commands on its own
+//     panel. The clicking client played them already and gets the click back too: that is how it knows the order the
+//     server has put its clicks and the others' in (cl_dll/worldscreen/worldscreen_clicks.h). Only names of buttons
+//     in the layout the server has are taken, so no client can play a sequence that no button starts.
 //   * Spawnflag 2 "Input Disabled": a display only screen; its commands are refused.
 //   * The server checks a command: an active screen, a living player who is not spectating, standing in front of
 //     the screen within "inputdistance" of its plane and its rectangle, not more than 10 commands a second.
@@ -22,6 +27,7 @@
 //     carrier's box (absmin / absmax, which follow a moving carrier).
 //=========================================================
 
+#include	"worldscreen_layout_doc.h"	// game_shared: the layout's buttons (before util.h's min and max)
 #include	"extdll.h"
 #include	"util.h"
 #include	"cbase.h"
@@ -39,7 +45,10 @@ extern int CountPlayers( void );
 
 // The client's reach test, plus this much for movement and latency between the click and the command
 #define VGUI_SCREEN_REACH_SLACK		32.0f
-#define VGUI_SCREEN_COMMAND_INTERVAL	0.1f
+// A player's button commands: this many a second, and this many at once (a button may have several, and the client sends
+// them in one go)
+#define VGUI_SCREEN_COMMAND_RATE	10.0f
+#define VGUI_SCREEN_COMMAND_BURST	8.0f
 
 // The send queue (client_sendqueue.h), as point_worldtext's (names and strings of the same sizes): after the client's
 // InitHUD this long before its first screens, then at most this many bytes of WScreen messages per round over all
@@ -47,14 +56,51 @@ extern int CountPlayers( void );
 #define VGUI_SCREEN_QUEUE_DELAY		0.5f
 #define VGUI_SCREEN_QUEUE_BYTES		800
 #define VGUI_SCREEN_QUEUE_INTERVAL	0.1f
-// the queue's cursor: entity index * this + the screen's next kept item (KeptItems)
-#define VGUI_SCREEN_QUEUE_STRIDE	256
-#if 1 + 3 * VGUI_SCREEN_MAX_CONTROLS + VGUI_SCREEN_MAX_ANIM_GROUPS > VGUI_SCREEN_QUEUE_STRIDE
+// the queue's cursor: entity index * this + the screen's next kept item (KeptItems), and two flags
+#define VGUI_SCREEN_QUEUE_STRIDE	1024
+#if 1 + VGUI_SCREEN_MAX_KEPT > VGUI_SCREEN_QUEUE_STRIDE
 #error VGUI_SCREEN_QUEUE_STRIDE: a screen has more kept items
 #endif
+#define VGUI_SCREEN_QUEUE_RESTART	( 1 << 30 )	// only the screens to be started again (CVGuiScreen::Restart)
+#define VGUI_SCREEN_QUEUE_PLACE		( VGUI_SCREEN_QUEUE_RESTART - 1 )
 #define VGUI_SCREEN_MSG_OVERHEAD	3	// the user message's id and length
 
-static float s_flNextCommand[ 33 ];	// per player index: the time the next command is accepted
+// All players' clicks together, in bytes: at most this much a second and this much at once. What the server sends to
+// everybody in one frame shares one buffer of 4000 bytes on Valve's engine (sv.reliable_datagram), and more in it stops
+// the server.
+#define VGUI_SCREEN_CLICK_BYTES			3200.0f
+#define VGUI_SCREEN_CLICK_BYTES_AT_ONCE	800.0f
+
+static wscreen_limit_t s_CommandLimit[ 33 ];	// per player index: button commands
+static wscreen_limit_t s_ClickLimit[ 33 ];	// per player index: clicks
+static wscreen_limit_t s_AllClicksLimit;	// bytes sent for clicks
+// per player index: the last click dealt with (its number, 1 .. 255) and whose it was (another player may have the slot
+// now)
+static int s_iLastClick[ 33 ], s_iLastClickUser[ 33 ];
+
+// 1 .. 32, or 0: no player's
+static int ClickIndex( CBasePlayer *pPlayer )
+{
+	const int index = pPlayer->entindex();
+	return ( index >= 1 && index < (int)ARRAYSIZE( s_iLastClick ) ) ? index : 0;
+}
+
+// CVGuiScreen::m_iRestart
+static int RestartBit( CBasePlayer *pPlayer )
+{
+	const int index = ClickIndex( pPlayer );
+	return index ? 1 << ( index - 1 ) : 0;
+}
+
+static CVGuiScreen *ScreenByIndex( int index )
+{
+	if ( index <= gpGlobals->maxClients || index >= gpGlobals->maxEntities )
+		return NULL;
+	edict_t *pEdict = INDEXENT( index );
+	if ( FNullEnt( pEdict ) || pEdict->free || !FClassnameIs( pEdict, "vgui_screen" ) )
+		return NULL;
+	return (CVGuiScreen *)CBaseEntity::Instance( pEdict );
+}
 
 LINK_ENTITY_TO_CLASS( vgui_screen, CVGuiScreen );
 
@@ -68,6 +114,7 @@ TYPEDESCRIPTION	CVGuiScreen::m_SaveData[] =
 	DEFINE_FIELD( CVGuiScreen, m_flWidth, FIELD_FLOAT ),
 	DEFINE_FIELD( CVGuiScreen, m_flHeight, FIELD_FLOAT ),
 	DEFINE_FIELD( CVGuiScreen, m_flInputDistance, FIELD_FLOAT ),
+	DEFINE_FIELD( CVGuiScreen, m_iUpdateDist, FIELD_INTEGER ),
 	DEFINE_FIELD( CVGuiScreen, m_bNoCursor, FIELD_BOOLEAN ),
 	DEFINE_FIELD( CVGuiScreen, m_bActive, FIELD_BOOLEAN ),
 	DEFINE_FIELD( CVGuiScreen, m_iszSurface, FIELD_STRING ),
@@ -76,13 +123,11 @@ TYPEDESCRIPTION	CVGuiScreen::m_SaveData[] =
 	DEFINE_FIELD( CVGuiScreen, m_iCommandTargets, FIELD_INTEGER ),
 	DEFINE_ARRAY( CVGuiScreen, m_iszCommands, FIELD_STRING, VGUI_SCREEN_MAX_COMMAND_TARGETS ),
 	DEFINE_ARRAY( CVGuiScreen, m_iszCommandTargets, FIELD_STRING, VGUI_SCREEN_MAX_COMMAND_TARGETS ),
-	DEFINE_FIELD( CVGuiScreen, m_iControls, FIELD_INTEGER ),
-	DEFINE_ARRAY( CVGuiScreen, m_iszControlNames, FIELD_STRING, VGUI_SCREEN_MAX_CONTROLS ),
-	DEFINE_ARRAY( CVGuiScreen, m_iszControlTexts, FIELD_STRING, VGUI_SCREEN_MAX_CONTROLS ),
-	DEFINE_ARRAY( CVGuiScreen, m_iControlFlags, FIELD_INTEGER, VGUI_SCREEN_MAX_CONTROLS ),
-	DEFINE_FIELD( CVGuiScreen, m_iAnims, FIELD_INTEGER ),
-	DEFINE_ARRAY( CVGuiScreen, m_iszAnimGroups, FIELD_STRING, VGUI_SCREEN_MAX_ANIM_GROUPS ),
-	DEFINE_ARRAY( CVGuiScreen, m_iszAnimSequences, FIELD_STRING, VGUI_SCREEN_MAX_ANIM_GROUPS ),
+	DEFINE_FIELD( CVGuiScreen, m_iKept, FIELD_INTEGER ),
+	DEFINE_ARRAY( CVGuiScreen, m_iKeptOp, FIELD_INTEGER, VGUI_SCREEN_MAX_KEPT ),
+	DEFINE_ARRAY( CVGuiScreen, m_iszKeptName, FIELD_STRING, VGUI_SCREEN_MAX_KEPT ),
+	DEFINE_ARRAY( CVGuiScreen, m_iszKeptValue, FIELD_STRING, VGUI_SCREEN_MAX_KEPT ),
+	DEFINE_ARRAY( CVGuiScreen, m_flKeptTime, FIELD_TIME, VGUI_SCREEN_MAX_KEPT ),
 };
 
 IMPLEMENT_SAVERESTORE( CVGuiScreen, CPointEntity );
@@ -123,6 +168,14 @@ void CVGuiScreen::KeyValue( KeyValueData *pkvd )
 	else if ( FStrEq( pkvd->szKeyName, "inputdistance" ) )
 	{
 		m_flInputDistance = atof( pkvd->szValue );
+		pkvd->fHandled = TRUE;
+	}
+	else if ( FStrEq( pkvd->szKeyName, "updatedist" ) )
+	{
+		// 0 (empty): the player's worldscreen_update_dist; > 0: this many units; -1: no limit
+		m_iUpdateDist = atoi( pkvd->szValue );
+		if ( m_iUpdateDist < 0 )
+			m_iUpdateDist = -1;
 		pkvd->fHandled = TRUE;
 	}
 	else if ( FStrEq( pkvd->szKeyName, "surface" ) )
@@ -219,12 +272,13 @@ void CVGuiScreen::Precache( void )
 	byte *data = LOAD_FILE_FOR_ME( path, &length );
 	if ( data )
 	{
+		ReadButtons( data, length );
 		FREE_FILE( data );
 		PRECACHE_GENERIC( (char *)STRING( ALLOC_STRING( path ) ) );
 	}
 	else
-		ALERT( at_console, "vgui_screen \"%s\": the server has no %s (clients need it: the mod's or the map's)\n",
-			STRING( pev->targetname ), path );
+		ALERT( at_console, "vgui_screen \"%s\": the server has no %s (clients need it: the mod's or the map's), so "
+			"the players' clicks on it are not shown to the others\n", STRING( pev->targetname ), path );
 
 	// its animation script, if it has one (optional)
 	snprintf( path, sizeof( path ), "ui/scripts/screens/%s_anims.txt", STRING( m_iszPanelName ) );
@@ -234,6 +288,66 @@ void CVGuiScreen::Precache( void )
 		FREE_FILE( data );
 		PRECACHE_GENERIC( (char *)STRING( ALLOC_STRING( path ) ) );
 	}
+}
+
+// The names of the layout's controls with a "command": what a player can click on. The game names a control after its
+// "fieldName", else after its section.
+void CVGuiScreen::ReadButtons( const byte *layout, int length )
+{
+	m_iButtons = 0;
+
+	// another screen has read this layout: its names
+	CBaseEntity *pEntity = NULL;
+	while ( ( pEntity = UTIL_FindEntityByClassname( pEntity, "vgui_screen" ) ) != NULL )
+	{
+		CVGuiScreen *pOther = (CVGuiScreen *)pEntity;
+		if ( pOther == this || !pOther->m_iButtons || stricmp( STRING( pOther->m_iszPanelName ), STRING( m_iszPanelName ) ) )
+			continue;
+		m_iButtons = pOther->m_iButtons;
+		memcpy( m_iszButtons, pOther->m_iszButtons, sizeof( m_iszButtons ) );
+		memcpy( m_bButtonAnim, pOther->m_bButtonAnim, sizeof( m_bButtonAnim ) );
+		return;
+	}
+
+	wslayout::Doc doc;
+	if ( length <= 0 || !doc.SetText( std::string( (const char *)layout, length ) ) )
+		return;
+	for ( int i = 0; i < doc.Count(); i++ )
+	{
+		const std::string *command = doc.Get( i, "command" );
+		if ( !command || command->empty() )
+			continue;
+		const std::string *field = doc.Get( i, "fieldName" );
+		const char *name = field ? field->c_str() : doc.Sec( i ).name.c_str();
+		if ( !WScreen_ValidName( name, WSCREEN_MAX_CONTROLNAME, 0 ) )
+		{
+			ALERT( at_console, "vgui_screen \"%s\": the button \"%s\" of %s has no plain name (letters, digits, '_', "
+				"'-', at most %d): clicks on it are not shown to the other players\n", STRING( pev->targetname ), name,
+				STRING( m_iszPanelName ), WSCREEN_MAX_CONTROLNAME - 1 );
+			continue;
+		}
+		if ( FindButton( name ) >= 0 )
+			continue;	// the game finds the first one of a name
+		if ( m_iButtons >= VGUI_SCREEN_MAX_BUTTONS )
+		{
+			ALERT( at_console, "vgui_screen \"%s\": %s has more than %d buttons, clicks on the others are not shown to "
+				"the other players\n", STRING( pev->targetname ), STRING( m_iszPanelName ), VGUI_SCREEN_MAX_BUTTONS );
+			return;
+		}
+		m_iszButtons[ m_iButtons ] = ALLOC_STRING( name );
+		m_bButtonAnim[ m_iButtons ] = WScreen_HasAnim( command->c_str() );
+		m_iButtons++;
+	}
+}
+
+int CVGuiScreen::FindButton( const char *name )
+{
+	for ( int i = 0; i < m_iButtons; i++ )
+	{
+		if ( !stricmp( STRING( m_iszButtons[i] ), name ) )
+			return i;
+	}
+	return -1;
 }
 
 // Bound mode: find the carrier (every entity has spawned by now) and make its {screen faces invisible.
@@ -293,6 +407,14 @@ void CVGuiScreen::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE u
 	SendState();
 }
 
+// Removed (killtarget): the clients keep their copy of the screen until the next map, so it goes off for them; a movie
+// stops with its sound
+void CVGuiScreen::UpdateOnRemove( void )
+{
+	Use( NULL, NULL, USE_OFF, 0 );
+	CPointEntity::UpdateOnRemove();
+}
+
 static int ScreenFlags( BOOL active, BOOL noCursor, BOOL bound, BOOL noInput )
 {
 	return ( active ? WSCREEN_FLAG_ACTIVE : 0 ) | ( noCursor ? WSCREEN_FLAG_NOCURSOR : 0 ) |
@@ -331,12 +453,12 @@ int CVGuiScreen::DefineSize( void )
 	int iParent;
 	Vector lo, la;
 	const BOOL bParent = !m_bBound && MoveWith_ClientLink( this, &iParent, &lo, &la );
-	return VGUI_SCREEN_MSG_OVERHEAD + 24 + (int)strlen( STRING( m_iszPanelName ) ) + 1 + ( m_bBound ? 4 : 0 ) +
+	return VGUI_SCREEN_MSG_OVERHEAD + 24 + 4 + 1 + (int)strlen( STRING( m_iszPanelName ) ) + 1 + ( m_bBound ? 4 : 0 ) +
 		( IsMovie() ? (int)strlen( STRING( m_iszMovie ) ) + 1 + 4 + 1 + 2 : 0 ) +
 		( bParent ? VGUI_SCREEN_MSG_OVERHEAD + 1 + 2 + 2 + 12 + 6 : 0 );
 }
 
-int CVGuiScreen::SendDefine( CBasePlayer *pPlayer )
+void CVGuiScreen::SendDefine( CBasePlayer *pPlayer )
 {
 	MESSAGE_BEGIN( MSG_ONE, gmsgWScreen, NULL, pPlayer->pev );
 		WRITE_BYTE( WSCREEN_OP_DEFINE );
@@ -370,6 +492,8 @@ int CVGuiScreen::SendDefine( CBasePlayer *pPlayer )
 			WRITE_BYTE( MovieVolume() );
 			WRITE_SHORT( (int)( m_flRadius > 32767 ? 32767 : m_flRadius ) );
 		}
+		WRITE_LONG( m_iUpdateDist );
+		WRITE_BYTE( SharesClicks() ? 1 : 0 );
 	MESSAGE_END();
 
 	// SBO 2.1: a screen with a parent (movewith; not "surface", which follows its carrier already): the clients draw
@@ -394,7 +518,16 @@ int CVGuiScreen::SendDefine( CBasePlayer *pPlayer )
 			WriteAngle16( localAngles.z );
 		MESSAGE_END();
 	}
-	return DefineSize();
+}
+
+void CVGuiScreen::SendReset( CBasePlayer *pPlayer )
+{
+	const int index = ClickIndex( pPlayer );
+	MESSAGE_BEGIN( MSG_ONE, gmsgWScreen, NULL, pPlayer->pev );
+		WRITE_BYTE( WSCREEN_OP_RESET );
+		WRITE_SHORT( entindex() );
+		WRITE_BYTE( s_iLastClickUser[ index ] == GETPLAYERUSERID( pPlayer->edict() ) ? s_iLastClick[ index ] : 0 );
+	MESSAGE_END();
 }
 
 void CVGuiScreen::SendState( void )
@@ -408,182 +541,211 @@ void CVGuiScreen::SendState( void )
 	MESSAGE_END();
 }
 
-static int ControlSize( const char *name, const char *value )
+// pPlayer NULL: to everybody, just now; else a kept change, for a player who joined later: with its age
+void CVGuiScreen::SendControl( CBasePlayer *pPlayer, string_t control, int op, const char *value, int age )
 {
-	return VGUI_SCREEN_MSG_OVERHEAD + 4 + (int)strlen( name ) + 1 + (int)strlen( value ) + 1;
-}
-
-int CVGuiScreen::SendControl( CBasePlayer *pPlayer, string_t control, int op, const char *value )
-{
-	const char *name = FStringNull( control ) ? "" : STRING( control );
 	if ( pPlayer )
 		MESSAGE_BEGIN( MSG_ONE, gmsgWScreen, NULL, pPlayer->pev );
 	else
 	{
 		// no broadcast before a client is in (the engine refuses user messages until a client has their list)
 		if ( CountPlayers() == 0 )
-			return 0;
+			return;
 		MESSAGE_BEGIN( MSG_ALL, gmsgWScreen );
 	}
 		WRITE_BYTE( WSCREEN_OP_CONTROL );
 		WRITE_SHORT( entindex() );
 		WRITE_BYTE( op );
-		WRITE_STRING( name );
+		WRITE_STRING( FStringNull( control ) ? "" : STRING( control ) );
 		WRITE_STRING( value );
+		if ( pPlayer && op == WSCREEN_CONTROL_ANIMATION )
+			WRITE_SHORT( age );
 	MESSAGE_END();
-	return ControlSize( name, value );
 }
 
 void CVGuiScreen::SetControl( string_t control, int op, string_t value )
 {
-	const char *text = FStringNull( value ) ? "" : STRING( value );
-	SendControl( NULL, control, op, text );
+	SendControl( NULL, control, op, FStringNull( value ) ? "" : STRING( value ), 0 );
 
 	// kept for players who join later: the latest state
-	if ( op == WSCREEN_CONTROL_ANIMATION )
+	if ( op == WSCREEN_CONTROL_ANIMATION && ( FStringNull( control ) || !STRING( control )[0] ) )
 	{
-		if ( FStringNull( control ) || !STRING( control )[0] )
-			return;	// no state group: a one-shot animation, not kept
+		// No state group: a one-shot animation, not kept. But on a screen the players have clicked on it has its place
+		// between their clicks: it may have changed what they did (a keypad the map clears).
 		int i;
-		for ( i = 0; i < m_iAnims; i++ )
+		for ( i = 0; i < m_iKept; i++ )
 		{
-			if ( !stricmp( STRING( m_iszAnimGroups[i] ), STRING( control ) ) )
+			if ( m_iKeptOp[i] == VGUI_KEPT_CLICK )
 				break;
 		}
-		if ( i == m_iAnims )
+		if ( i == m_iKept )
+			return;
+		control = 0;
+	}
+	Keep( op, control, value );
+}
+
+// The latest change of its kind, at the end of the list. A kind: a control's text, enabled or visible state, a state
+// group's sequence (or, without a group, the sequence), a button's click.
+void CVGuiScreen::Keep( int op, string_t name, string_t value )
+{
+	for ( int i = 0; i < m_iKept; i++ )
+	{
+		if ( m_iKeptOp[i] != op || !FStringNull( name ) != !FStringNull( m_iszKeptName[i] ) )
+			continue;
+		if ( FStringNull( name ) ? !stricmp( STRING( m_iszKeptValue[i] ), STRING( value ) )
+								 : !stricmp( STRING( m_iszKeptName[i] ), STRING( name ) ) )
 		{
-			if ( m_iAnims >= VGUI_SCREEN_MAX_ANIM_GROUPS )
-			{
-				ALERT( at_console, "vgui_screen \"%s\": more than %d animation state groups, \"%s\" not kept for "
-					"players who join later\n", STRING( pev->targetname ), VGUI_SCREEN_MAX_ANIM_GROUPS, STRING( control ) );
-				return;
-			}
-			m_iAnims++;
+			RemoveKept( i );
+			break;
 		}
-		m_iszAnimGroups[i] = control;
-		m_iszAnimSequences[i] = value;
+	}
+	if ( m_iKept >= VGUI_SCREEN_MAX_KEPT )
+	{
+		if ( !m_bKeptFull )
+			ALERT( at_console, "vgui_screen \"%s\": more than %d changes, the oldest are not kept for players who join "
+				"later\n", STRING( pev->targetname ), VGUI_SCREEN_MAX_KEPT );
+		m_bKeptFull = TRUE;
+		RemoveKept( 0 );
+	}
+	m_iKeptOp[ m_iKept ] = op;
+	m_iszKeptName[ m_iKept ] = name;
+	m_iszKeptValue[ m_iKept ] = value;
+	m_flKeptTime[ m_iKept ] = gpGlobals->time;
+	m_iKept++;
+}
+
+void CVGuiScreen::RemoveKept( int i )
+{
+	const int after = --m_iKept - i;
+	memmove( &m_iKeptOp[i], &m_iKeptOp[ i + 1 ], after * sizeof( m_iKeptOp[0] ) );
+	memmove( &m_iszKeptName[i], &m_iszKeptName[ i + 1 ], after * sizeof( m_iszKeptName[0] ) );
+	memmove( &m_iszKeptValue[i], &m_iszKeptValue[ i + 1 ], after * sizeof( m_iszKeptValue[0] ) );
+	memmove( &m_flKeptTime[i], &m_flKeptTime[ i + 1 ], after * sizeof( m_flKeptTime[0] ) );
+
+	// the players who are being sent this screen's list and have got item 1 + i: their next one moved up too
+	for ( int index = 1; index <= gpGlobals->maxClients; index++ )
+	{
+		CBasePlayer *pPlayer = (CBasePlayer *)UTIL_PlayerByIndex( index );
+		if ( !pPlayer )
+			continue;
+		sendqueue_state_t *q = &pPlayer->m_SendQueue[ SENDQUEUE_WORLDSCREEN ];
+		const int place = q->cursor & VGUI_SCREEN_QUEUE_PLACE;
+		if ( q->sending && place / VGUI_SCREEN_QUEUE_STRIDE == entindex() && place % VGUI_SCREEN_QUEUE_STRIDE > 1 + i )
+			q->cursor--;
+	}
+}
+
+int CVGuiScreen::KeptAge( int i )
+{
+	const float age = ( gpGlobals->time - m_flKeptTime[i] ) * WSCREEN_AGE_PER_SECOND;
+	return age <= 0 ? 0 : ( age >= WSCREEN_MAX_AGE ? WSCREEN_MAX_AGE : (int)age );
+}
+
+// Item 0: the DEFINE, with bReset a RESET after it; then the kept changes.
+int CVGuiScreen::KeptSize( int item, BOOL bReset )
+{
+	if ( item == 0 )
+		return DefineSize() + ( bReset ? VGUI_SCREEN_MSG_OVERHEAD + 4 : 0 );
+
+	const int i = item - 1;
+	const int name = FStringNull( m_iszKeptName[i] ) ? 0 : (int)strlen( STRING( m_iszKeptName[i] ) );
+	if ( m_iKeptOp[i] == VGUI_KEPT_CLICK )
+		return VGUI_SCREEN_MSG_OVERHEAD + 5 + name + 1 + 2;
+	return VGUI_SCREEN_MSG_OVERHEAD + 4 + name + 1 +
+		( FStringNull( m_iszKeptValue[i] ) ? 0 : (int)strlen( STRING( m_iszKeptValue[i] ) ) ) + 1 +
+		( m_iKeptOp[i] == WSCREEN_CONTROL_ANIMATION ? 2 : 0 );
+}
+
+void CVGuiScreen::SendKept( CBasePlayer *pPlayer, int item, BOOL bReset )
+{
+	if ( item == 0 )
+	{
+		SendDefine( pPlayer );
+		if ( bReset )
+			SendReset( pPlayer );
 		return;
 	}
 
-	int i;
-	for ( i = 0; i < m_iControls; i++ )
+	const int i = item - 1;
+	if ( m_iKeptOp[i] == VGUI_KEPT_CLICK )
 	{
-		if ( !stricmp( STRING( m_iszControlNames[i] ), STRING( control ) ) )
-			break;
+		MESSAGE_BEGIN( MSG_ONE, gmsgWScreen, NULL, pPlayer->pev );
+			WRITE_BYTE( WSCREEN_OP_CLICK );
+			WRITE_SHORT( entindex() );
+			WRITE_BYTE( 0 );
+			WRITE_BYTE( 0 );
+			WRITE_STRING( STRING( m_iszKeptName[i] ) );
+			WRITE_SHORT( KeptAge( i ) );
+		MESSAGE_END();
+		return;
 	}
-	if ( i == m_iControls )
-	{
-		if ( m_iControls >= VGUI_SCREEN_MAX_CONTROLS )
-		{
-			ALERT( at_console, "vgui_screen \"%s\": more than %d controls changed, \"%s\" not kept for players who "
-				"join later\n", STRING( pev->targetname ), VGUI_SCREEN_MAX_CONTROLS, STRING( control ) );
-			return;
-		}
-		m_iszControlNames[i] = control;
-		m_iszControlTexts[i] = 0;
-		m_iControlFlags[i] = 0;
-		m_iControls++;
-	}
-	const bool on = text[0] == '1';
-	switch ( op )
-	{
-	case WSCREEN_CONTROL_TEXT:
-		m_iszControlTexts[i] = value;
-		m_iControlFlags[i] |= VGUI_CONTROL_HAS_TEXT;
-		break;
-	case WSCREEN_CONTROL_ENABLED:
-		m_iControlFlags[i] = ( m_iControlFlags[i] & ~VGUI_CONTROL_ENABLED ) | VGUI_CONTROL_HAS_ENABLED |
-			( on ? VGUI_CONTROL_ENABLED : 0 );
-		break;
-	case WSCREEN_CONTROL_VISIBLE:
-		m_iControlFlags[i] = ( m_iControlFlags[i] & ~VGUI_CONTROL_VISIBLE ) | VGUI_CONTROL_HAS_VISIBLE |
-			( on ? VGUI_CONTROL_VISIBLE : 0 );
-		break;
-	}
-}
-
-// Item 0: the DEFINE; then three per kept control (text, enabled, visible), then the animation groups in the order
-// they were first used (each replayed from its start: a sequence that loops goes on looping).
-BOOL CVGuiScreen::KeptControl( int item, string_t &control, int &op, const char *&value )
-{
-	item--;
-	if ( item < 0 )
-		return FALSE;
-	if ( item < 3 * m_iControls )
-	{
-		const int c = item / 3, flags = m_iControlFlags[c];
-		control = m_iszControlNames[c];
-		switch ( item % 3 )
-		{
-		case 0:
-			op = WSCREEN_CONTROL_TEXT;
-			value = FStringNull( m_iszControlTexts[c] ) ? "" : STRING( m_iszControlTexts[c] );
-			return ( flags & VGUI_CONTROL_HAS_TEXT ) != 0;
-		case 1:
-			op = WSCREEN_CONTROL_ENABLED;
-			value = ( flags & VGUI_CONTROL_ENABLED ) ? "1" : "0";
-			return ( flags & VGUI_CONTROL_HAS_ENABLED ) != 0;
-		default:
-			op = WSCREEN_CONTROL_VISIBLE;
-			value = ( flags & VGUI_CONTROL_VISIBLE ) ? "1" : "0";
-			return ( flags & VGUI_CONTROL_HAS_VISIBLE ) != 0;
-		}
-	}
-	item -= 3 * m_iControls;
-	if ( item >= m_iAnims )
-		return FALSE;
-	control = m_iszAnimGroups[item];
-	op = WSCREEN_CONTROL_ANIMATION;
-	value = FStringNull( m_iszAnimSequences[item] ) ? "" : STRING( m_iszAnimSequences[item] );
-	return TRUE;
-}
-
-int CVGuiScreen::SendKept( CBasePlayer *pPlayer, int item )
-{
-	if ( item == 0 )
-		return pPlayer ? SendDefine( pPlayer ) : DefineSize();
-
-	string_t control = 0;
-	int op = 0;
-	const char *value = "";
-	if ( !KeptControl( item, control, op, value ) )
-		return 0;
-	if ( pPlayer )
-		return SendControl( pPlayer, control, op, value );
-	return ControlSize( FStringNull( control ) ? "" : STRING( control ), value );
+	SendControl( pPlayer, m_iszKeptName[i], m_iKeptOp[i], FStringNull( m_iszKeptValue[i] ) ? "" : STRING( m_iszKeptValue[i] ),
+		KeptAge( i ) );
 }
 
 // The send queue (client_sendqueue.h, SENDQUEUE_WORLDSCREEN): the screens in entity order, each one's DEFINE and
-// kept items, from iCursor (entity index * VGUI_SCREEN_QUEUE_STRIDE + item) on while they fit in iBudget. Read from
-// the screens when sent, so a change broadcast meanwhile is never undone. TRUE: all sent; FALSE: go on from iCursor
-// later.
+// kept changes, from iCursor (entity index * VGUI_SCREEN_QUEUE_STRIDE + item, and the flag) on while they fit in
+// iBudget. Read from the screens when sent, and a change made meanwhile is at the end of the list, so it is sent again
+// after the older ones. TRUE: all sent; FALSE: go on from iCursor later.
 int CVGuiScreen::SendQueued( CBasePlayer *pPlayer, int &iCursor, int &iBudget )
 {
-	const int iFirst = iCursor / VGUI_SCREEN_QUEUE_STRIDE;
-	for ( int index = max( iFirst, gpGlobals->maxClients + 1 ); index < gpGlobals->maxEntities; index++ )
+	const int iRestartBit = RestartBit( pPlayer );
+	const int iFlag = iCursor & VGUI_SCREEN_QUEUE_RESTART;
+	const int iPlace = iCursor & VGUI_SCREEN_QUEUE_PLACE;
+	const int iFirst = iPlace / VGUI_SCREEN_QUEUE_STRIDE;
+	BOOL bRestart = FALSE;	// a screen this pass has left behind is to be started again: one more pass
+	for ( int index = gpGlobals->maxClients + 1; index < gpGlobals->maxEntities; index++ )
 	{
-		edict_t *pEdict = INDEXENT( index );
-		if ( FNullEnt( pEdict ) || pEdict->free || !FClassnameIs( pEdict, "vgui_screen" ) )
-			continue;
-		CVGuiScreen *pScreen = (CVGuiScreen *)CBaseEntity::Instance( pEdict );
+		CVGuiScreen *pScreen = ScreenByIndex( index );
 		if ( !pScreen )
 			continue;
-
-		for ( int item = ( index == iFirst ) ? iCursor % VGUI_SCREEN_QUEUE_STRIDE : 0; item < pScreen->KeptItems(); item++ )
+		const BOOL bReset = ( pScreen->m_iRestart & iRestartBit ) != 0;
+		if ( index < iFirst )
 		{
-			const int iSize = pScreen->SendKept( NULL, item );
-			if ( !iSize )
-				continue;	// not set
+			bRestart |= bReset;
+			continue;
+		}
+		if ( iFlag && !bReset )
+			continue;
+
+		for ( int item = ( index == iFirst ) ? iPlace % VGUI_SCREEN_QUEUE_STRIDE : 0; item < pScreen->KeptItems(); item++ )
+		{
+			const int iSize = pScreen->KeptSize( item, bReset );
 			if ( iSize > iBudget && iBudget < VGUI_SCREEN_QUEUE_BYTES )
 			{
-				iCursor = index * VGUI_SCREEN_QUEUE_STRIDE + item;
+				iCursor = ( index * VGUI_SCREEN_QUEUE_STRIDE + item ) | iFlag;
 				return FALSE;
 			}
-			pScreen->SendKept( pPlayer, item );
+			pScreen->SendKept( pPlayer, item, bReset );
 			iBudget -= iSize;
 		}
+		pScreen->m_iRestart &= ~iRestartBit;
 	}
-	return TRUE;
+	if ( !bRestart )
+		return TRUE;
+	iCursor = VGUI_SCREEN_QUEUE_RESTART;
+	return FALSE;
+}
+
+// This screen again from the start for a player who has it: a RESET, then what is kept. Through the send queue, a round
+// after now at the earliest, so that a client asking for it over and over gets no more than a joining one.
+void CVGuiScreen::Restart( CBasePlayer *pPlayer )
+{
+	if ( pPlayer->pev->flags & FL_FAKECLIENT )
+		return;
+
+	m_iRestart |= RestartBit( pPlayer );
+	sendqueue_state_t *q = &pPlayer->m_SendQueue[ SENDQUEUE_WORLDSCREEN ];
+	if ( !q->sending )
+	{
+		q->sending = TRUE;
+		q->cursor = VGUI_SCREEN_QUEUE_RESTART;
+		q->nextSend = gpGlobals->time + VGUI_SCREEN_QUEUE_INTERVAL;
+	}
+	else if ( ( q->cursor & VGUI_SCREEN_QUEUE_PLACE ) / VGUI_SCREEN_QUEUE_STRIDE == entindex() )
+		q->cursor = ( entindex() * VGUI_SCREEN_QUEUE_STRIDE ) | ( q->cursor & VGUI_SCREEN_QUEUE_RESTART );
+	// else the queue comes to this screen yet, or once more
 }
 
 static SendQueue_Sender s_ScreenSender( SENDQUEUE_WORLDSCREEN, CVGuiScreen::SendQueued, 0, VGUI_SCREEN_QUEUE_DELAY,
@@ -624,20 +786,23 @@ BOOL CVGuiScreen::InReach( CBasePlayer *pPlayer )
 	return x >= -reach && x <= m_flWidth + reach && y >= -reach && y <= m_flHeight + reach;
 }
 
+BOOL CVGuiScreen::CanUse( CBasePlayer *pPlayer )
+{
+	return !( pev->spawnflags & SF_VGUI_SCREEN_INPUT_DISABLED ) && !IsMovie() && m_bActive && pPlayer->IsAlive() &&
+		!pPlayer->IsObserver() && !pPlayer->m_bSpectating && InReach( pPlayer );
+}
+
 void CVGuiScreen::PlayerCommand( CBasePlayer *pPlayer, const char *command )
 {
-	if ( ( pev->spawnflags & SF_VGUI_SCREEN_INPUT_DISABLED ) || IsMovie() || !m_bActive || !pPlayer->IsAlive() || pPlayer->IsObserver() || pPlayer->m_bSpectating || !InReach( pPlayer ) )
+	if ( !CanUse( pPlayer ) )
 		return;
 
-	const int index = pPlayer->entindex();
-	if ( index >= 1 && index < (int)ARRAYSIZE( s_flNextCommand ) )
+	if ( !WScreen_Allow( &s_CommandLimit[ ClickIndex( pPlayer ) ], gpGlobals->time, 1, VGUI_SCREEN_COMMAND_RATE,
+			VGUI_SCREEN_COMMAND_BURST ) )
 	{
-		// a new map starts the clock again
-		if ( s_flNextCommand[ index ] > gpGlobals->time + VGUI_SCREEN_COMMAND_INTERVAL )
-			s_flNextCommand[ index ] = 0;
-		if ( gpGlobals->time < s_flNextCommand[ index ] )
-			return;
-		s_flNextCommand[ index ] = gpGlobals->time + VGUI_SCREEN_COMMAND_INTERVAL;
+		ALERT( at_aiconsole, "vgui_screen \"%s\": \"%s\" from %s refused (too many)\n", STRING( pev->targetname ), command,
+			STRING( pPlayer->pev->netname ) );
+		return;
 	}
 
 	ALERT( at_aiconsole, "vgui_screen \"%s\": \"%s\" from %s\n", STRING( pev->targetname ), command,
@@ -653,23 +818,89 @@ void CVGuiScreen::PlayerCommand( CBasePlayer *pPlayer, const char *command )
 	}
 }
 
+// A click on a button, shown on this player's screen already: to everybody, the player too (the number tells their
+// client which click it is). A refused click is taken back there: their screen starts again from the kept state.
+void CVGuiScreen::PlayerClick( CBasePlayer *pPlayer, const char *button, int number )
+{
+	const int index = ClickIndex( pPlayer );
+	if ( !SharesClicks() || !index )
+		return;	// a client that sends this has not got it from the screen's DEFINE
+
+	s_iLastClick[ index ] = number;
+	s_iLastClickUser[ index ] = GETPLAYERUSERID( pPlayer->edict() );
+	const int b = FindButton( button );
+	const int iSize = VGUI_SCREEN_MSG_OVERHEAD + 5 + (int)strlen( button ) + 1;
+	if ( b < 0 || !CanUse( pPlayer ) ||
+		 !WScreen_Allow( &s_ClickLimit[ index ], gpGlobals->time, 1, WSCREEN_CLICK_RATE, WSCREEN_CLICK_BURST_SERVER ) ||
+		 !WScreen_Allow( &s_AllClicksLimit, gpGlobals->time, iSize, VGUI_SCREEN_CLICK_BYTES, VGUI_SCREEN_CLICK_BYTES_AT_ONCE ) )
+	{
+		ALERT( at_aiconsole, "vgui_screen \"%s\": click on \"%s\" from %s refused\n", STRING( pev->targetname ), button,
+			STRING( pPlayer->pev->netname ) );
+		if ( b < 0 || m_bButtonAnim[b] )
+			Restart( pPlayer );
+		return;
+	}
+
+	ALERT( at_aiconsole, "vgui_screen \"%s\": click on \"%s\" from %s\n", STRING( pev->targetname ), button,
+		STRING( pPlayer->pev->netname ) );
+	MESSAGE_BEGIN( MSG_ALL, gmsgWScreen );
+		WRITE_BYTE( WSCREEN_OP_CLICK );
+		WRITE_SHORT( entindex() );
+		WRITE_BYTE( index );
+		WRITE_BYTE( number );
+		WRITE_STRING( STRING( m_iszButtons[b] ) );
+	MESSAGE_END();
+	if ( m_bButtonAnim[b] )
+		Keep( VGUI_KEPT_CLICK, m_iszButtons[b], 0 );
+}
+
+// round_hooks.h, before the round's players spawn. What the players clicked goes (and the one-shot animations kept
+// between their clicks); what the map set stays, as the map's logic does from one round to the next.
+void CVGuiScreen::RoundReset( void )
+{
+	BOOL bClicks = FALSE;
+	for ( int i = m_iKept - 1; i >= 0; i-- )
+	{
+		if ( m_iKeptOp[i] == VGUI_KEPT_CLICK || ( m_iKeptOp[i] == WSCREEN_CONTROL_ANIMATION && FStringNull( m_iszKeptName[i] ) ) )
+		{
+			RemoveKept( i );
+			bClicks = TRUE;
+		}
+	}
+	if ( !bClicks )
+		return;
+	for ( int index = 1; index <= gpGlobals->maxClients; index++ )
+	{
+		CBasePlayer *pPlayer = (CBasePlayer *)UTIL_PlayerByIndex( index );
+		if ( pPlayer )
+			Restart( pPlayer );
+	}
+}
+
 void VGuiScreen_ClientCommand( CBasePlayer *pPlayer )
 {
 	if ( CMD_ARGC() != 3 )
 		return;
-	const int index = atoi( CMD_ARGV( 1 ) );
 	const char *command = CMD_ARGV( 2 );
 	// a plain command: never run, only compared with the map's "~<command>" keys
-	if ( index <= gpGlobals->maxClients || index >= gpGlobals->maxEntities ||
-		 !WScreen_ValidName( command, WSCREEN_MAX_COMMAND, 1 ) )
+	if ( !WScreen_ValidName( command, WSCREEN_MAX_COMMAND, 1 ) )
 		return;
-
-	edict_t *pEdict = INDEXENT( index );
-	if ( FNullEnt( pEdict ) || pEdict->free || !FClassnameIs( pEdict, "vgui_screen" ) )
-		return;
-	CVGuiScreen *pScreen = (CVGuiScreen *)CBaseEntity::Instance( pEdict );
+	CVGuiScreen *pScreen = ScreenByIndex( atoi( CMD_ARGV( 1 ) ) );
 	if ( pScreen )
 		pScreen->PlayerCommand( pPlayer, command );
+}
+
+void VGuiScreen_ClientClick( CBasePlayer *pPlayer )
+{
+	if ( CMD_ARGC() != 4 )
+		return;
+	const char *button = CMD_ARGV( 2 );
+	const int number = atoi( CMD_ARGV( 3 ) );
+	if ( number < 1 || number > 255 || !WScreen_ValidName( button, WSCREEN_MAX_CONTROLNAME, 0 ) )
+		return;
+	CVGuiScreen *pScreen = ScreenByIndex( atoi( CMD_ARGV( 1 ) ) );
+	if ( pScreen )
+		pScreen->PlayerClick( pPlayer, button, number );
 }
 
 //=========================================================

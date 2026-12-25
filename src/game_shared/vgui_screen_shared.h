@@ -1,6 +1,7 @@
 //========= SBO world screens: shared by the server (vgui_screen.cpp) and the client (worldscreen.cpp) =========//
 //
-// The WScreen user message and the vgui_screen_command client command (docs/WORLD_SCREENS.md, "Network").
+// The WScreen user message and the client commands vgui_screen_command and vgui_screen_click (docs/WORLD_SCREENS.md,
+// "Server and network").
 // Plain C, no includes.
 //=============================================================================================================//
 
@@ -13,14 +14,28 @@
 									// with WSCREEN_FLAG_BOUND also: short carrier entindex, short carrier submodel
 									// (the N of its model "*N");
 									// with WSCREEN_FLAG_MOVIE also: string moviefilename (a name in video/, VIDEO_MAX_PATH),
-									// long milliseconds since the movie started, byte volume (0..10), short radius
+									// long milliseconds since the movie started, byte volume (0..10), short radius;
+									// then long updatedist (0: the client's worldscreen_update_dist, > 0: units,
+									// -1: no limit), byte clicks (1: the server knows the layout's buttons and
+									// shares the clicks on them)
 #define WSCREEN_OP_STATE		1	// short entindex, byte flags
 #define WSCREEN_OP_PARENT		3	// SBO 2.1, after a DEFINE of a screen with a parent (movewith, not "surface"):
 									// short entindex, short parent (entity_state_t::iuser4 form: index, attachment
 									// << 11), long x3 local origin (float bits), short x3 local angles: drawn at
 									// parent x local on the parent's drawn pose each frame
 #define WSCREEN_OP_CONTROL		2	// short entindex, byte control op, string control name, string value
-									// (WSCREEN_CONTROL_ANIMATION: string state group, may be "", string sequence)
+									// (WSCREEN_CONTROL_ANIMATION: string state group, may be "", string sequence;
+									// sent to a player who joined later also: short age)
+#define WSCREEN_OP_CLICK		4	// a player clicked a button: short entindex, byte player (0: kept, sent to a player who
+									// joined later), byte click number (that player's own count), string button name; kept
+									// also: short age. Every client plays the button's "anim:" commands
+#define WSCREEN_OP_RESET		5	// short entindex, byte click number (the last of this player's clicks the server has dealt
+									// with, 0: none): the panel as the layout has it, then the kept state follows. After a
+									// click the server refused, and when a round starts
+
+// "age": how long ago it was played, 1/10 s (0 .. 65535), so that it is as far as it is for the other players
+#define WSCREEN_AGE_PER_SECOND	10
+#define WSCREEN_MAX_AGE			65535
 
 // flags
 #define WSCREEN_FLAG_ACTIVE		(1 << 0)	// drawn and usable
@@ -49,15 +64,22 @@
 // Slider) is that value in percent: a number, 0 .. 100 (clamped).
 
 // A button "command" may list several commands separated by ','. "anim:<sequence>" starts a sequence of the
-// layout's animation script on this player's screen only (no server round trip); the others go to the server.
-#define WSCREEN_LOCAL_ANIM_PREFIX	"anim:"
+// layout's animation script: at once on the screen of the player who clicks, and through the server (the button's
+// name: vgui_screen_click, WSCREEN_OP_CLICK) on every other player's. The others go to the server.
+#define WSCREEN_ANIM_PREFIX	"anim:"
 
-// limits (bytes with the terminator); a DEFINE is at most 1 + 2 + 6 + 6 + 4 + 2 + 1 + 32 + 4 = 58 bytes, a CONTROL
-// 1 + 2 + 1 + 32 + 128 = 164 (under the engine's 192)
+// limits (bytes with the terminator); a panel DEFINE is at most 1 + 2 + 6 + 6 + 4 + 2 + 1 + 32 + 4 + 4 + 1 = 63 bytes, a
+// CONTROL 1 + 2 + 1 + 32 + 128 + 2 = 166, a CLICK 1 + 2 + 1 + 1 + 32 + 2 = 39 (under the engine's 192)
 #define WSCREEN_MAX_PANELNAME	32
 #define WSCREEN_MAX_CONTROLNAME	32
 #define WSCREEN_MAX_VALUE		128
 #define WSCREEN_MAX_COMMAND		64
+
+// Clicks a player can make: this many a second, and this many at once. The client keeps to its own limit, so that a
+// click it shows is one the server takes: the server's is larger, because clicks made over a time may arrive together.
+#define WSCREEN_CLICK_RATE			5.0f
+#define WSCREEN_CLICK_BURST			10.0f
+#define WSCREEN_CLICK_BURST_SERVER	14.0f
 
 #define WSCREEN_DEFAULT_INPUT_DISTANCE	128
 #define WSCREEN_MAX_INPUT_DISTANCE		4096
@@ -81,6 +103,47 @@ static inline int WScreen_ValidName( const char *s, int maxLen, int isCommand )
 			continue;
 		return 0;
 	}
+	return 1;
+}
+
+// A button's command starts at least one animation sequence
+static inline int WScreen_HasAnim( const char *command )
+{
+	const char *s = command;
+	while ( s && *s )
+	{
+		const char *prefix = WSCREEN_ANIM_PREFIX;
+		while ( *s == ' ' || *s == ',' )
+			s++;
+		while ( *prefix && *s == *prefix )
+		{
+			s++;
+			prefix++;
+		}
+		if ( !*prefix )
+			return 1;
+		while ( *s && *s != ',' )
+			s++;
+	}
+	return 0;
+}
+
+// A limit of so much a second and so much at once. All zero: nothing used yet.
+typedef struct
+{
+	float used;
+	float last;		// the time of the last call
+} wscreen_limit_t;
+
+static inline int WScreen_Allow( wscreen_limit_t *limit, float now, float cost, float perSecond, float atOnce )
+{
+	limit->used -= ( now - limit->last ) * perSecond;
+	if ( limit->used < 0 || now < limit->last )	// a new map starts the clock again
+		limit->used = 0;
+	limit->last = now;
+	if ( limit->used + cost > atOnce )
+		return 0;
+	limit->used += cost;
 	return 1;
 }
 

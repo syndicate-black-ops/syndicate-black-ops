@@ -89,6 +89,8 @@ public:
 
 	//! Called once per client frame (HUD_Frame -> VGui2_Frame).
 	void Frame();
+	//! Frames counted by Frame(), from 1
+	int GetFrameCount() const { return m_iFrameCount; }
 
 	virtual void OnThink() override;
 

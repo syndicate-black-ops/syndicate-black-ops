@@ -3528,6 +3528,15 @@ void CTriggerChangeTarget::ChangeTarget( CBaseEntity *pActivator )
 // SBO 2.0: 1<<17 "Hide HUD and crosshair" is SF_CAMERA_HIDE_HUD in player.h (the player code hides the HUD while the
 // camera has the view)
 
+// SBO 2.4, from Featureful (commit b2bc686d; Half-Life 1 SDK license): "Movement continuation", what a camera does with
+// its path when it is used again. No map sets the key "movement_continuation"
+enum
+{
+	CAMERA_MOVEMENT_MOVE_TO_PATH_START = 0,	// from where it is into the start of its path (Half-Life)
+	CAMERA_MOVEMENT_RESTART,				// back to where it was when it was first used, then the path from its start
+	CAMERA_MOVEMENT_CONTINUE,				// from where it is on to the path corner it was heading for
+};
+
 class CTriggerCamera : public CBaseDelay
 {
 public:
@@ -3571,6 +3580,12 @@ public:
 	int m_iCapsTaken;
 	void TakeControl( CBasePlayer *pPlayer, int &iCapsTaken );
 	void GiveControl( CBasePlayer *pPlayer, int &iCapsTaken );
+	void EndZoom( CBasePlayer *pPlayer );
+
+	int m_movementContinuation;		// CAMERA_MOVEMENT_*
+	BOOL m_fStartedOnce;			// used before
+	Vector m_vecInitialPosition;	// where it was when it was first used
+	EHANDLE m_hLastPath;			// m_pentPath, for a later use: the path corner may be removed before that
 
 	// SBO 2.0 "All Players" (8): the players who got the view, by client slot, each with the capabilities the camera
 	// took from him (Freeze Player with Stop by player input) and his connection's user id: a client who connects
@@ -3606,6 +3621,10 @@ TYPEDESCRIPTION	CTriggerCamera::m_SaveData[] =
 	DEFINE_FIELD( CTriggerCamera, m_state, FIELD_INTEGER ),
 	DEFINE_FIELD( CTriggerCamera, m_turnspeed, FIELD_FLOAT ),
 	DEFINE_FIELD( CTriggerCamera, m_iszTurnedOffTarget, FIELD_STRING ),
+	DEFINE_FIELD( CTriggerCamera, m_movementContinuation, FIELD_INTEGER ),
+	DEFINE_FIELD( CTriggerCamera, m_fStartedOnce, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CTriggerCamera, m_vecInitialPosition, FIELD_POSITION_VECTOR ),
+	DEFINE_FIELD( CTriggerCamera, m_hLastPath, FIELD_EHANDLE ),
 	DEFINE_ARRAY( CTriggerCamera, m_hViewers, FIELD_EHANDLE, CAMERA_MAX_VIEWERS ),
 	DEFINE_ARRAY( CTriggerCamera, m_iViewerCaps, FIELD_INTEGER, CAMERA_MAX_VIEWERS ),
 };
@@ -3666,6 +3685,11 @@ void CTriggerCamera :: KeyValue( KeyValueData *pkvd )
 	else if (FStrEq(pkvd->szKeyName, "m_iszTurnedOffTarget"))	// SBO 2.0 (Featureful)
 	{
 		m_iszTurnedOffTarget = ALLOC_STRING( pkvd->szValue );
+		pkvd->fHandled = TRUE;
+	}
+	else if (FStrEq(pkvd->szKeyName, "movement_continuation"))	// SBO 2.4 (Featureful)
+	{
+		m_movementContinuation = atoi( pkvd->szValue );
 		pkvd->fHandled = TRUE;
 	}
 	else
@@ -3778,7 +3802,18 @@ void CTriggerCamera::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYP
 		TakeControl( pPlayer, m_iCapsTaken );
 	}
 
-	if ( m_sPath )
+	// SBO 2.4 (Featureful b2bc686d): "Movement continuation"
+	const BOOL fStartedBefore = m_fStartedOnce;
+	const BOOL fContinue = fStartedBefore && m_movementContinuation == CAMERA_MOVEMENT_CONTINUE;
+	m_fStartedOnce = TRUE;
+	if ( !fStartedBefore )
+		m_vecInitialPosition = pev->origin;
+
+	if ( fContinue )
+	{
+		m_pentPath = m_hLastPath;	// NULL at the end of its path: it stays there
+	}
+	else if ( m_sPath )
 	{
 		m_pentPath = Instance( FIND_ENTITY_BY_TARGETNAME ( NULL, STRING(m_sPath)) );
 	}
@@ -3796,6 +3831,7 @@ void CTriggerCamera::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYP
 			STRING( pev->targetname ) );
 		m_pentPath = NULL;
 	}
+	m_hLastPath = m_pentPath;
 
 	m_flStopTime = gpGlobals->time;
 	if ( m_pentPath )
@@ -3803,11 +3839,16 @@ void CTriggerCamera::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYP
 		if ( m_pentPath->pev->speed != 0 )
 			m_targetSpeed = m_pentPath->pev->speed;
 		
-		m_flStopTime += m_pentPath->GetDelay();
+		if ( !fContinue )	// (it had the corner's wait already)
+			m_flStopTime += m_pentPath->GetDelay();
 	}
 
 	// copy over player information (Start At Player with no viewer: the camera starts where it is)
-	if (FBitSet (pev->spawnflags, SF_CAMERA_PLAYER_POSITION ) && pActivator )
+	if ( fContinue )
+	{
+		pev->velocity = g_vecZero;	// it stays where it is, turned as it is
+	}
+	else if (FBitSet (pev->spawnflags, SF_CAMERA_PLAYER_POSITION ) && pActivator )
 	{
 		// (a camera with a parent takes the player's view angles only: its place is on the parent)
 		if ( !fRides )
@@ -3819,6 +3860,10 @@ void CTriggerCamera::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYP
 	}
 	else
 	{
+		// (a camera with a parent: its place is on the parent)
+		if ( fStartedBefore && m_movementContinuation == CAMERA_MOVEMENT_RESTART && !fRides )
+			UTIL_SetOrigin( pev, m_vecInitialPosition );
+
 		pev->velocity = Vector( 0, 0, 0 );
 
 		// SBO 2.0 (Featureful): "Instant Initial Turn"
@@ -3832,6 +3877,7 @@ void CTriggerCamera::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYP
 
 	if ( pPlayer )
 	{
+		EndZoom( pPlayer );
 		SET_VIEW( pPlayer->edict(), edict() );
 		pPlayer->m_hViewEntity = this;	// halflife-updated; CBasePlayer::ResetViewEntity (death, observer)
 	}
@@ -3847,8 +3893,10 @@ void CTriggerCamera::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYP
 	SetThink( &CTriggerCamera::FollowTarget );
 	pev->nextthink = gpGlobals->time;
 
-	// SBO 2.0 (Featureful): "Don't skip the first path corner": head for it; Half-Life passes it at once
-	if ( m_pentPath && FBitSet( pev->spawnflags, SF_CAMERA_DONT_SKIP_FIRST_PATH_CORNER ) )
+	// SBO 2.0 (Featureful): "Don't skip the first path corner": head for it; Half-Life passes it at once. "Continue
+	// movement from last position" heads for the corner it was on its way to with or without the flag (in Featureful it
+	// needs the flag, or the camera fires that corner's target and cuts to the one after it)
+	if ( m_pentPath && ( fContinue || FBitSet( pev->spawnflags, SF_CAMERA_DONT_SKIP_FIRST_PATH_CORNER ) ) )
 	{
 		Vector delta = m_pentPath->pev->origin - pev->origin;
 		m_moveDistance = delta.Length();
@@ -3885,6 +3933,8 @@ void CTriggerCamera::FollowTarget( )
 			FireTargets( STRING( m_iszTurnedOffTarget ), pActivator, this, USE_TOGGLE, 0 );
 		}
 		pev->avelocity = Vector( 0, 0, 0 );
+		// SBO 2.4 (Featureful 17936bc9): a camera that ended on its path flew on until it was used again
+		pev->velocity = g_vecZero;
 		m_state = 0;
 		return;
 	}
@@ -3966,6 +4016,17 @@ void CTriggerCamera::GiveControl( CBasePlayer *pPlayer, int &iCapsTaken )
 	iCapsTaken = 0;
 }
 
+// SBO 2.4 (Featureful b64db37b): a scoped weapon's zoom ends when the camera takes the view, or the player saw the
+// camera's picture zoomed in. The weapon's own zoom state follows the FOV (its ItemPostFrame), and it doesn't zoom
+// while a camera has the view (its SecondaryAttack)
+void CTriggerCamera::EndZoom( CBasePlayer *pPlayer )
+{
+	if ( pPlayer->m_iFOV == 0 )
+		return;
+	pPlayer->pev->fov = pPlayer->m_iFOV = 0;
+	pPlayer->ResetMaxSpeed();
+}
+
 // "All Players": viewer i while he is the same client, still connected; NULL otherwise
 CBasePlayer *CTriggerCamera::Viewer( int i )
 {
@@ -3995,6 +4056,7 @@ void CTriggerCamera::TakeViewers( void )
 		m_iViewerIds[ i ] = GETPLAYERUSERID( pPlayer->edict() );
 		if ( FBitSet( pev->spawnflags, SF_CAMERA_PLAYER_TAKECONTROL ) )
 			TakeControl( pPlayer, m_iViewerCaps[ i ] );
+		EndZoom( pPlayer );
 		SET_VIEW( pPlayer->edict(), edict() );
 		pPlayer->m_hViewEntity = this;
 	}
@@ -4109,6 +4171,7 @@ void CTriggerCamera::Move()
 		}
 		// Time to go to the next target
 		m_pentPath = m_pentPath->GetNextTarget();
+		m_hLastPath = m_pentPath;
 
 		// Set up next corner
 		if ( !m_pentPath )

@@ -90,6 +90,10 @@ public:
 
 	void		NextThink( float thinkTime, BOOL alwaysThink );
 
+	// SBO 2.0 mover prediction: its course from here to the next path_track and on from there (FALSE: not known)
+	BOOL		MoverCourse( Vector &vecVelocity, Vector &vecTurn, Vector &vecChange, Vector &vecAfter );
+	float		MoverLength( void ) { return m_length > 0 ? m_length : 100; }	// how far ahead on its track it points
+
 	void SetTrack( CPathTrack *track ) { m_ppath = track->Nearest(pev->origin); }
 	void SetControls( entvars_t *pevControls );
 	BOOL OnControls( entvars_t *pev );

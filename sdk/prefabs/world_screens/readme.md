@@ -27,7 +27,7 @@ Every entity name starts with `sec_`. For a second station in the same map, rena
 |---|---|
 | `func_wall` `sec_console` | The console: desk, control strip, display, frame. Its `{screen` faces (the upright display and the strip slanted toward the player) are one 160 x 100 unit panel; the texture is fitted so that the layout's bend (pixel row 420 of 600) is exactly at the edge between them. |
 | `func_wall` `sec_monitor` | The 64 x 32 status monitor over the door, `{screen` on its west face. |
-| `vgui_screen` `sec_screen` (2) | The console's screen (`panelname` `security_main`, `surface` `sec_console`) and the monitor's (`security_mirror`, `surface` `sec_monitor`, spawnflag 2 "Input Disabled": display only). Both have the same name, so every `vgui_control_proxy` aimed at `sec_screen` changes both. The console's keys `~door`, `~alarm`, `~lights` connect its buttons to the map; its tabs are local animations (`anim:page_status` / `anim:page_log`), each player's own. |
+| `vgui_screen` `sec_screen` (2) | The console's screen (`panelname` `security_main`, `surface` `sec_console`) and the monitor's (`security_mirror`, `surface` `sec_monitor`, spawnflag 2 "Input Disabled": display only). Both have the same name, so every `vgui_control_proxy` aimed at `sec_screen` changes both. The console's keys `~door`, `~alarm`, `~lights` connect its buttons to the map; its tabs are animations (`anim:page_status` / `anim:page_log`) and change the page for every player. |
 | `trigger_relay` `sec_door_toggle`, `sec_alarm_toggle`, `sec_lights_toggle` | One per system: firing it switches that system. Its target alternates between the system's two state managers (a `trigger_changetarget` in each manager points it at the other one). The console's buttons and the wall switches fire these relays. |
 | `multi_manager` `sec_door_unlock` / `sec_door_lock`, `sec_alarm_on` / `_off`, `sec_lights_off` / `_on` | One per state: switch the real entities, set the screens' texts, play the state's animation, point the relay at the other state, log the event. |
 | `multisource` `sec_door_ms`, `trigger_relay` `sec_ms_flip` | The door lock. `sec_ms_flip` is the multisource's only input, and each fire flips it, so the lock starts closed. The open button and the door have `master` `sec_door_ms`. |
@@ -51,6 +51,6 @@ Every entity name starts with `sec_`. For a second station in the same map, rena
 
 ## Limits to know
 
-- The tabs are each player's own; the buttons (DOOR, ALARM, LIGHTS) change the systems for everybody.
+- The tabs change the page for every player, and the buttons (DOOR, ALARM, LIGHTS) change the systems.
 - While the alarm is on, the console and the monitor repaint every frame (the pulse).
 - 16 screens at most per map on a client: this station uses two.

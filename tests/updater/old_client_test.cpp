@@ -1,12 +1,12 @@
 // The updater of an earlier release (2.0.0, 2.1.0, 2.2.1: Ed25519 only), built by run_test.sh with ASan/UBSan from
-// that release's files in tests/updater/old-clients, against the releases this tree makes (release_fixture.h,
-// release 3.0.0):
-//   bridge     manifest.json + manifest.json.sig (Ed25519, here a test key) + manifest.json.slhdsa: installs
-//   SLH-only   manifest.json + manifest.json.slhdsa, the notes with the hidden "[no auto-update]" comment
-//              (scripts/updater_release.py notes with SBO_UPDATE_LEGACY_ED25519 OFF): the game says to install it by
-//              hand, downloads nothing, changes nothing, and does not show the comment
-//   unmarked   the same without the comment (the switch's safety net missing): refused, nothing changed
-//   old_client_test <scratch> <tests/updater/data> <installed version> <notes-off.md>
+// that release's files in tests/updater/old-clients, against release 3.0.0 (release_fixture.h):
+//   bridge     as 2.3.0 and 2.3.1 were released, manifest.json + manifest.json.sig (Ed25519, here made with a test
+//              key) + manifest.json.slhdsa: installs
+//   SLH-only   as this tree makes a release, manifest.json + manifest.json.slhdsa and the notes with the hidden
+//              "[no auto-update]" comment (scripts/updater_release.py notes): the game says to install it by hand,
+//              downloads nothing, changes nothing, and does not show the comment
+//   unmarked   the same without the comment (the safety net missing): refused, nothing changed
+//   old_client_test <scratch> <tests/updater/data> <installed version> <notes.md>
 
 #include "release_fixture.h"
 #include "updater_core.h"
@@ -35,14 +35,14 @@ int main(int argc, char **argv)
 {
 	if (argc < 5)
 	{
-		fprintf(stderr, "usage: old_client_test <scratch> <data dir> <installed version> <notes-off.md>\n");
+		fprintf(stderr, "usage: old_client_test <scratch> <data dir> <installed version> <notes.md>\n");
 		return 2;
 	}
 	const fs::path root = argv[1], data = argv[2];
-	const std::string version = argv[3], notesOff = ReadFile(argv[4]);
+	const std::string version = argv[3], notes = ReadFile(argv[4]);
 	const TestRelease rel = MakeTestRelease();
 	const std::string slh = ReadFile(data / "test-manifest.json.slhdsa");
-	CHECK(slh.size() == 29792 && notesOff.find("<!-- [no auto-update] -->") != std::string::npos);
+	CHECK(slh.size() == 29792 && notes.find("<!-- [no auto-update] -->") != std::string::npos);
 	// a test-only Ed25519 key in place of the one release builds carry
 	uint8_t seed[32], secret[64], pub[32], sig[64];
 	for (int i = 0; i < 32; i++)
@@ -54,7 +54,7 @@ int main(int argc, char **argv)
 	std::vector<std::string> log;
 	auto logger = [&](const std::string &l) { log.push_back(l); };
 
-	// the bridge release: installed with the Ed25519 signature, as before
+	// a bridge release (2.3.0, 2.3.1): installed with the Ed25519 signature
 	{
 		const fs::path g = MakeGame(root, "old-bridge");
 		FakeHttp http = MakeServer(rel, "3.0.0", "## New\n- thing",
@@ -73,10 +73,10 @@ int main(int argc, char **argv)
 		CHECK(std::find(http.urls.begin(), http.urls.end(), dl + "manifest.json.sig") != http.urls.end());
 		printf("%s, bridge release: %s\n", version.c_str(), u.GetState() == State::Installed ? "installed" : "NOT installed");
 	}
-	// a release after the bridge: install by hand
+	// a release as it is made now: install by hand
 	{
 		const fs::path g = MakeGame(root, "old-slh");
-		FakeHttp http = MakeServer(rel, "3.0.0", notesOff, {{"manifest.json.slhdsa", slh}});
+		FakeHttp http = MakeServer(rel, "3.0.0", notes, {{"manifest.json.slhdsa", slh}});
 		Updater u(MakeConfig(g, key, version), &http, logger);
 		u.Check(false);
 		Pump(u);

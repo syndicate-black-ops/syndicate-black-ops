@@ -1212,7 +1212,7 @@
 	minRange(string) : "Minimum target range" : "0"
 	maxRange(string) : "Maximum target range" : "0"
 	bulletCount(integer) : "Bullet count" : 0 : "How many shots it has, where 0 or less means no limit. When it runs out, it clicks instead of firing."
-	m_iClass(choices) : "Behavior/Classification" : 0 : "Who an Active tank shoots at, and the class monsters see it as. With Attack only players, it shoots the nearest player in view, and a Maximum target range of 0 means no limit. With a class, it shoots the players and monsters that class hates, and a range of 0 means 512." =
+	m_iClass(choices) : "Behavior/Classification" : 0 : "Who an Active tank shoots at, and the class monsters see it as. With Attack only players, it shoots the nearest player in view, and a Maximum target range of 0 means no limit. With a class, it shoots the players and monsters that class hates, and a range of 0 means 2048." =
 	[
 		0 : "Attack only players"
 		4 : "Human Military"
@@ -2148,6 +2148,7 @@
 		0 : "No"
 		1 : "Yes"
 	]
+	zones(string) : "Draw only in zones (func_prop_zone names)" : : "Shows the model only to players inside the func_prop_zone areas you name here, split by spaces. If left empty, it shows everywhere."
 ]
 
 // A model that moves along path_corners like a func_train, facing each next corner.
@@ -2181,7 +2182,8 @@
 	]
 ]
 
-// A picture or a color on the screens of alive players, under the HUD: hints, logos, tints and flashes.
+// A picture or a color on the players' screens, under the HUD: hints, logos, tints and flashes. All Players and Start On
+// also reach dead players and spectators, and without them only the player who triggered it sees it, while alive.
 // docs/ENV_OVERLAY.md
 @PointClass base(Targetname) size(-8 -8 -8, 8 8 8) iconsprite("sprites/editor/env_overlay.spr") = env_overlay : "Screen Overlay (picture or color on the screen)"
 [
@@ -2437,16 +2439,21 @@
 	m_vecSize(string) : "Shot size (X Y Z)" : "" : "The size of the shot's box, as X Y Z. If left empty, the shot is a point."
 ]
 
-// 3D sky: place it in a small sky room. Faces with the env_sky tool texture show that room as seen from this point.
+// 3D sky: place it in a small sky room. Faces with the env_sky texture from sbo_tools.wad show that room
+// as seen from this point.
 // Entities in the sky room (func_conveyor clouds, sprites, func_rotating, models) are drawn in the sky too.
 // One env_sky is on at a time: triggering another switches to it, Off turns the 3D sky off.
+// Zones: players inside an env_sky's zones see that sky, so each area can have its own. They keep it in a gap without
+// any func_prop_zone, so cover every other place with zones too.
 // Sky fog: each env_sky can fog its own sky room (OpenGL only), measured in sky room units; the map's fog stays out of it.
-@PointClass base(Targetname) size(-16 -16 -16, 16 16 16) color(128 192 255) iconsprite("sprites/editor/env_sky.spr") = env_sky : "3D sky camera"
+@PointClass base(Targetname) size(-16 -16 -16, 16 16 16) color(128 192 255) iconsprite("sprites/editor/env_sky.spr") = env_sky : "3D sky camera: players see its sky room on brushes with the env_sky texture from sbo_tools.wad"
 [
 	spawnflags(flags) =
 	[
 		1 : "Start off" : 0
+		2 : "Activator only (the player who triggers it)" : 0
 	]
+	zones(string) : "Sky of these zones (func_prop_zone names)" : : "Shows this sky only to players inside the func_prop_zone areas you name here, split by spaces. No trigger needed, but triggering it turns it on or off for its zones. Cover every other place with zones too, or players will keep this sky after leaving its zones. If left empty, this is the map's 3D sky, unless you set the Activator only flag."
 	frags(integer) : "Parallax scale (0 = none)" : 0 : "For a sky room built at 1/N scale, set N from 1 to 255, and the sky camera moves 1/N of the player's movement. If left empty or set to 0, the sky stays put like a skybox."
 	rendercolor(color255) : "Sky fog color (R G B)" : "128 128 128" : "The color of the sky fog. Only used when Sky fog density is above 0."
 	density(string) : "Sky fog density (0 = none; up to 0.01)" : "0" : "Fog in the sky room, like env_fog's density but over sky room distances, so a sky room built at 1/16 scale needs about 16 times the map's density. If left empty, set to 0 or above 0.01, the sky room has no fog."
@@ -2577,6 +2584,15 @@
 		2 : "Start invisible" : 0
 		4 : "In the 3D sky (in the env_sky sky room)" : 0
 	]
+	zones(string) : "Draw only in zones (func_prop_zone names)" : : "Shows the prop only to players inside the func_prop_zone areas you name here, split by spaces. If left empty, it shows everywhere."
+	fademaxdist(integer) : "Draw distance (0 = any distance)" : 0 : "How far away players can see the prop, in units, measured to its nearest part. Beyond this distance, it disappears instantly, without a fade. Players can see it from farther away while they zoom in. For a prop In the 3D sky, the distance is measured inside the sky room, from the sky camera. Same key as Source's prop_static."
+]
+
+// Marks an area for the zones key on env_static, env_model and env_sky. It isn't solid, and players can't see it.
+// Each entity is a single box around all of its brushes, so give several entities the same name if the area isn't a box.
+// In a gap between zones, players keep the last zone they were in, so let zones overlap and reach up to the ceiling.
+@SolidClass base(Targetname) = func_prop_zone : "Prop zone: shows env_static, env_model and env_sky only to players inside it"
+[
 ]
 
 // The Xen teleport effect (sprites, beams, sound, shake and light), or a monstermaker's Warpball.
@@ -2715,8 +2731,8 @@
 	]
 ]
 
-// Tutor window message for alive players (or the activator only). Trigger on to show, off to close.
-// Messages queue one at a time per player. Target fires when a player sees the message.
+// Tutor window message for all players, also dead ones and spectators (or the activator only, while alive). Trigger on to
+// show, off to close. Messages queue one at a time per player. Target fires when an alive player sees the message.
 @PointClass base(Targetname, Target, Master) iconsprite("sprites/editor/env_tutor.spr") = env_tutor : "Tutor Message (CZ tutor window)"
 [
 	spawnflags(flags) =
@@ -2926,6 +2942,7 @@
 	[
 		1 : "Silent (no notice, no sound)" : 0
 		2 : "Reset on new round" : 0
+		4 : "Stay hidden until triggered (part of a group)" : 0
 	]
 ]
 
@@ -3004,6 +3021,7 @@
 	width(string) : "Width (world units)" : "32"
 	height(string) : "Height (world units)" : "32"
 	inputdistance(string) : "Input Distance (units, at most 4096)" : "128"
+	updatedist(integer) : "Update distance" : : "How far away players can see the screen update, in units. If left empty or set to 0, it uses each player's worldscreen_update_dist setting (1024 by default), and -1 removes the limit. Beyond this distance, the screen stays on its last picture, and a movie screen stays black until the player has been this close to it once."
 	showcursor(choices) : "Show Cursor" : -1 =
 	[
 		-1 : "Default (yes)"
@@ -3199,7 +3217,7 @@
 	]
 ]
 
-@SolidClass base(Targetname) = func_ladder : "Ladder" []
+@SolidClass base(Targetname, MoveWith) = func_ladder : "Ladder" []
 
 @SolidClass base(Targetname) = func_monsterclip : "Monster clip brush: blocks only monsters with the MonsterClip flag" []
 
@@ -3312,6 +3330,8 @@
 		2 : "Toggle"
 	]
 ]
+
+@SolidClass base(Targetname) = func_playerclip : "Player clip brush: only blocks players. Use the CLIP texture" []
 
 @SolidClass base(Breakable) = func_pushable : "Pushable object: the breakable keys work only with the Breakable flag"
 [
@@ -5343,6 +5363,11 @@
 		69 : "pepsipush"
 		70 : "buttonpush"
 	]
+	Ff(choices) : "Ignore Friendly Damage" : 0 =
+	[
+		0 : "No"
+		1 : "Yes"
+	]
 ]
 
 @PointClass base(RenderFields, Angles, Skin, ModelScale, Colormap, EntityEffects) size(-16 -16 0, 16 16 72) studio("models/barney.mdl") = monster_barney_dead : "Dead Cop"
@@ -5450,8 +5475,13 @@
 	]
 ]
 
-@PointClass base(Targetname, Angles) size(-16 -16 0, 16 16 72) studio("models/hgrunt.mdl") = monster_grunt_repel : "Rappelling Fed: when triggered, a Fed slides down a rope from here and joins the fight; it works once"
+@PointClass base(Targetname, Angles) size(-16 -16 0, 16 16 72) studio("models/hgrunt.mdl") = monster_grunt_repel : "Rappelling Fed: when triggered, a Fed slides down a rope from here and joins the fight; it works once unless Repeatable is set"
 [
+	spawnflags(flags) =
+	[
+		8 : "Repeatable" : 0
+	]
+	spawnorigin(string) : "Spawn position [LP] (blank = here)" : "" : "Where the Fed comes down: x y z, an entity name or !activator. With @ and a name, such as @roof, it is a random entity with that name, one without a monster or player in the way if there is one, and the Fed faces as that entity does."
 	sequence(choices) : "Preview Sequence" : 48 : "The pose the editor shows the model in. The game doesn't use it, so leaving it empty changes nothing in the game." =
 	[
 		47 : "repel_jump"
@@ -5462,8 +5492,13 @@
 	]
 ]
 
-@PointClass base(Targetname, Angles) size(-16 -16 0, 16 16 72) studio("models/hgrunt.mdl") = monster_grunt_hunter_repel : "Rappelling Fed Hunter: when triggered, a Fed Hunter slides down a rope from here and joins the fight; it works once"
+@PointClass base(Targetname, Angles) size(-16 -16 0, 16 16 72) studio("models/hgrunt.mdl") = monster_grunt_hunter_repel : "Rappelling Fed Hunter: when triggered, a Fed Hunter slides down a rope from here and joins the fight; it works once unless Repeatable is set"
 [
+	spawnflags(flags) =
+	[
+		8 : "Repeatable" : 0
+	]
+	spawnorigin(string) : "Spawn position [LP] (blank = here)" : "" : "Where the Fed Hunter comes down: x y z, an entity name or !activator. With @ and a name, such as @roof, it is a random entity with that name, one without a monster or player in the way if there is one, and the Fed Hunter faces as that entity does."
 	sequence(choices) : "Preview Sequence" : 48 : "The pose the editor shows the model in. The game doesn't use it, so leaving it empty changes nothing in the game." =
 	[
 		47 : "repel_jump"
@@ -6177,7 +6212,7 @@
 		8 : "Saan Auto-Shotgun"
 		10 : "Saan Auto-Shotgun + HG"
 	]
-	Ff(choices) : "Children's Ignore Friendly Damage" : 0 : "With Yes, every Fed, Assassin and turret child ignores damage from its allies. If left empty, it works like No." =
+	Ff(choices) : "Children's Ignore Friendly Damage" : 0 : "With Yes, every Fed, Cop, Assassin, and turret from this maker ignores damage from its allies. If left empty, it is No." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -6848,6 +6883,12 @@
 	target(target_destination) : "Look target" : : "What the camera looks at: the first entity with this name. It also fires when the camera ends, unless Don't fire look target is set. If left empty without Follow Player, the camera does nothing."
 	wait(integer) : "Hold time" : 10 : "Seconds the camera keeps the player's view. Ignore Hold Time ignores it. If left empty or set to 0, the view ends at once."
 	moveto(string) : "Path Corner"
+	movement_continuation(choices) : "Movement continuation" : 0 : "What the camera does with its path when it's used again. With Move to path start and continue, it flies from where it is into the start of its path. With Restart from initial position, it jumps back to where it was when it was first used. With Continue movement from last position, it flies on to the path corner it was heading for." =
+	[
+		0 : "Move to path start and continue"
+		1 : "Restart from initial position"
+		2 : "Continue movement from last position"
+	]
 	spawnflags(flags) =
 	[
 		1 : "Start At Player" : 1

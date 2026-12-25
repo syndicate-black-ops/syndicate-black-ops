@@ -24,8 +24,9 @@ void MoverPrediction_AddEntity( int type, struct cl_entity_s *ent );
 // it
 void MoverPrediction_CreateEntities( void );
 
-// V_CalcRefdef: the view of a player riding a mover drawn at the drawing clock is moved with it
-void MoverPrediction_ViewOrigin( float *origin );
+// V_CalcRefdef: the view of a player standing on a moving mover, where he stands on it as it is drawn. floorRise: how
+// far it lifted him since the last view (0: he is on none)
+void MoverPrediction_ViewOrigin( float *origin, float *floorRise );
 
 // new map or server (VidInit): forget everything
 void MoverPrediction_Reset( void );

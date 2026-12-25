@@ -98,6 +98,11 @@ set(SBO_CLIENT_SOURCES
   ${SBO_SRC_DIR}/cl_dll/dlights.cpp
   ${SBO_SRC_DIR}/cl_dll/light_origin.cpp
   ${SBO_SRC_DIR}/cl_dll/static_props.cpp
+  ${SBO_SRC_DIR}/cl_dll/static_props_draw.cpp
+  ${SBO_SRC_DIR}/cl_dll/static_props_gl.cpp
+  ${SBO_SRC_DIR}/cl_dll/static_props_light.cpp
+  ${SBO_SRC_DIR}/cl_dll/static_props_light_file.cpp
+  ${SBO_SRC_DIR}/cl_dll/static_props_studio.cpp
   ${SBO_SRC_DIR}/cl_dll/server_menu_preview.cpp
   ${SBO_SRC_DIR}/cl_dll/server_menu_preview_gl.cpp
   ${SBO_SRC_DIR}/cl_dll/map_music.cpp

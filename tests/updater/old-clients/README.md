@@ -2,9 +2,10 @@
 
 The updater source of 2.0.0, 2.1.0 and 2.2.1, the Monocypher (Ed25519) and stb_image.h each built with, copied
 unchanged from the release tags of this repository (`git show <tag>:<source>`). `tests/updater/run_test.sh` builds
-each one with `old_client_test.cpp` and runs it against the releases this tree makes. When the tags are in the
-checkout, run_test.sh first checks that every file below still equals its tag's file; without the tags it uses the
-copies as they are.
+each one with `old_client_test.cpp` and runs it against a release as this tree makes it (install by hand) and one
+like 2.3.0 and 2.3.1, which still carried the Ed25519 signature (installs). When the tags are in the checkout,
+run_test.sh first checks that every file below still equals its tag's file; without the tags it uses the copies as
+they are.
 
 Monocypher: BSD-2-Clause OR CC0-1.0 (`monocypher/LICENCE.md`). stb_image.h: public domain OR MIT (its end).
 

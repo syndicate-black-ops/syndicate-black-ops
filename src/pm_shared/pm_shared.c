@@ -1856,6 +1856,9 @@ void PM_LadderMove( physent_t *pLadder )
 
 	VectorAdd( modelmins, modelmaxs, ladderCenter );
 	VectorScale( ladderCenter, 0.5, ladderCenter );
+	// SBO 2.4 (Featureful 0d510a67, from Spirit of Half-Life): the ladder's position too. A ladder that moved, or has an
+	// origin brush, held the player without letting him climb or jump off
+	VectorAdd( ladderCenter, pLadder->origin, ladderCenter );
 
 	pmove->movetype = MOVETYPE_FLY;
 

@@ -231,3 +231,20 @@ void DLights_CreateEntities( void )
 		l->dl->origin = l->origin;
 	}
 }
+
+// SBO 2.0 baked vertex light (static_props_light.cpp): an env_elight that is on could reach a model around origin
+// (dist: how far the model reaches from it); an entity light still shows at 6-7 x its radius in the dark
+bool DLights_ElightNear( const float *origin, float dist )
+{
+	for ( int i = 0; i < LIGHTS_TABLE; i++ )
+	{
+		const client_dlight_t *l = &s_Lights[i];
+		if ( !l->dl || !l->elight )
+			continue;
+		const float reach = l->radius * 7.0f + dist;
+		Vector d = l->origin - Vector( origin[0], origin[1], origin[2] );
+		if ( d.Length() <= reach )
+			return true;
+	}
+	return false;
+}

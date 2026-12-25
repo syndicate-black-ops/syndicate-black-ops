@@ -76,9 +76,9 @@ def static_keys(t):
     t.console('test_player add latejoin')
     t.wait(1.5)
     t.expect.msg('StaticProp', after='join', min=1,
-                 fields={'type': 2, 'body': 1, 'skin': 0, 'sequence': 4, 'framerate': 0.5, 'scale': 1.5,
+                 fields={'type': 7, 'body': 1, 'skin': 0, 'sequence': 4, 'framerate': 0.5, 'scale': 1.5,
                          'visible': 1})
-    t.expect.msg('StaticProp', after='join', min=1, fields={'type': 2, 'skin': 2, 'visible': 0})
+    t.expect.msg('StaticProp', after='join', min=1, fields={'type': 7, 'skin': 2, 'visible': 0})
     t.console('test_player remove latejoin')
 
 
@@ -91,8 +91,22 @@ def static_sky(t):
     t.mark('join')
     t.console('test_player add latejoin')
     t.wait(1.5)
-    t.expect.msg('StaticProp', after='join', min=1, fields={'type': 2, 'skin': 1, 'visible': 1, 'sky': 1})
-    t.expect.msg('StaticProp', after='join', min=1, fields={'type': 2, 'skin': 2, 'visible': 1, 'sky': 0})
+    t.expect.msg('StaticProp', after='join', min=1, fields={'type': 7, 'skin': 1, 'visible': 1, 'sky': 1})
+    t.expect.msg('StaticProp', after='join', min=1, fields={'type': 7, 'skin': 2, 'visible': 1, 'sky': 0})
+    t.console('test_player remove latejoin')
+
+
+@S.test('env_static Draw distance (fademaxdist): the prop reaches the clients with its distance; a prop without the key '
+        'has none', players=1, doc='ENV_STATIC.md', covers=('env_static.fademaxdist',))
+def static_fademaxdist(t):
+    t.point('env_static', at=(0, 100, 0), model='models/barney.mdl', skin='1', fademaxdist='1500')
+    t.point('env_static', at=(100, 100, 0), model='models/barney.mdl', skin='2')
+    t.wait(0.2)
+    t.mark('join')
+    t.console('test_player add latejoin')
+    t.wait(1.5)
+    t.expect.msg('StaticProp', after='join', min=1, fields={'type': 7, 'skin': 1, 'fademaxdist': 1500})
+    t.expect.msg('StaticProp', after='join', min=1, fields={'type': 7, 'skin': 2, 'fademaxdist': 0})
     t.console('test_player remove latejoin')
 
 
@@ -109,7 +123,7 @@ def static_killtarget(t):
     t.mark('join')
     t.console('test_player add latejoin')
     t.wait(1.5)
-    t.expect.msg('StaticProp', after='join', min=1, fields={'type': 2, 'skin': 3, 'visible': 0})
+    t.expect.msg('StaticProp', after='join', min=1, fields={'type': 7, 'skin': 3, 'visible': 0})
     t.console('test_player remove latejoin')
 
 

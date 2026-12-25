@@ -163,6 +163,17 @@ BOOL TryCalcLocus_Position( CBaseEntity *pEntity, CBaseEntity *pLocus, const cha
 	return TRUE;
 }
 
+BOOL Locus_EntityPosition( CBaseEntity *pEntity, CBaseEntity *pLocus, Vector &result )
+{
+	LOCUS_GUARD();
+
+	Vector tmp;
+	if ( !pEntity->CalcPosition( pLocus, &tmp ) || !Locus_FiniteVec( tmp ) )
+		return FALSE;
+	result = tmp;
+	return TRUE;
+}
+
 BOOL TryCalcLocus_Velocity( CBaseEntity *pEntity, CBaseEntity *pLocus, const char *szText, Vector &result, BOOL showError )
 {
 	LOCUS_GUARD();

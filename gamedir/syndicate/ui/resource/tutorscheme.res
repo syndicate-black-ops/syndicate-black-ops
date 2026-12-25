@@ -1,8 +1,8 @@
 //
 // Tutor window scheme (env_tutor messages; see the SBO docs: Tutor window)
 //
-// The colors of Counter-Strike: Condition Zero's tutor, with larger "Default" font sizes for higher
-// resolutions. The window's layout (resource/ui/tutortextwindow.res) scales with this font's height.
+// The colors of Counter-Strike: Condition Zero's tutor. The "Default" font is about 2.4% of the screen's
+// height at every resolution. The window's layout (resource/ui/tutortextwindow.res) scales with it.
 //
 // Text and icon color of a message: "TutorTextClass<type>", <type> = the TutorText message's type
 // (1 default, 2 friend death, 4 enemy death, 8 scenario, 16 buy, 32 career, 64 hint, 128 in-game hint,
@@ -40,40 +40,76 @@ Scheme
 				"name"		"Liberation Sans" [!$WINDOWS]
 				"tall"		"14"
 				"weight"	"500"
-				"yres"	"1 1023"
+				"yres"	"1 599"
 			}
 			"2"
 			{
 				"name"		"Tahoma" [$WINDOWS]
 				"name"		"Liberation Sans" [!$WINDOWS]
-				"tall"		"18"
+				"tall"		"16"
 				"weight"	"500"
-				"yres"	"1024 1199"
+				"yres"	"600 767"
 				"antialias"	"1"
 			}
 			"3"
 			{
 				"name"		"Tahoma" [$WINDOWS]
 				"name"		"Liberation Sans" [!$WINDOWS]
-				"tall"		"20"
+				"tall"		"19"
 				"weight"	"500"
-				"yres"	"1200 1439"
+				"yres"	"768 899"
 				"antialias"	"1"
 			}
 			"4"
 			{
 				"name"		"Tahoma" [$WINDOWS]
 				"name"		"Liberation Sans" [!$WINDOWS]
-				"tall"		"26"
+				"tall"		"22"
 				"weight"	"500"
-				"yres"	"1440 2159"
+				"yres"	"900 1023"
 				"antialias"	"1"
 			}
 			"5"
 			{
 				"name"		"Tahoma" [$WINDOWS]
 				"name"		"Liberation Sans" [!$WINDOWS]
-				"tall"		"38"
+				"tall"		"26"
+				"weight"	"500"
+				"yres"	"1024 1199"
+				"antialias"	"1"
+			}
+			"6"
+			{
+				"name"		"Tahoma" [$WINDOWS]
+				"name"		"Liberation Sans" [!$WINDOWS]
+				"tall"		"29"
+				"weight"	"500"
+				"yres"	"1200 1439"
+				"antialias"	"1"
+			}
+			"7"
+			{
+				"name"		"Tahoma" [$WINDOWS]
+				"name"		"Liberation Sans" [!$WINDOWS]
+				"tall"		"35"
+				"weight"	"500"
+				"yres"	"1440 1599"
+				"antialias"	"1"
+			}
+			"8"
+			{
+				"name"		"Tahoma" [$WINDOWS]
+				"name"		"Liberation Sans" [!$WINDOWS]
+				"tall"		"39"
+				"weight"	"500"
+				"yres"	"1600 2159"
+				"antialias"	"1"
+			}
+			"9"
+			{
+				"name"		"Tahoma" [$WINDOWS]
+				"name"		"Liberation Sans" [!$WINDOWS]
+				"tall"		"52"
 				"weight"	"500"
 				"yres"	"2160 10000"
 				"antialias"	"1"

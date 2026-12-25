@@ -115,6 +115,8 @@ void CBaseEntity::UpdateOnRemove( void )
 	}
 	if ( pev->globalname )
 		gGlobalState.EntitySetState( pev->globalname, GLOBAL_DEAD );
+	if ( pev->solid == SOLID_BSP )
+		MonsterWays_Changed();	// SBO 2.3: monsters may walk here now
 	MoveWith_EntityRemoved( edict() );	// SBO 2.0 movewith: the child ambient sounds playing on it stop with it
 }
 
@@ -495,6 +497,15 @@ void CBaseToggle ::  LinearMove( Vector	vecDest, float flSpeed )
 }
 
 
+// SBO 2.3: a mover that stays where it is now (a func_train goes on from most of its path_corners) may have opened a
+// way for monsters, or be one
+static void CameToAStand( const entvars_t *pevMover )
+{
+	if ( pevMover->solid == SOLID_BSP && pevMover->velocity == g_vecZero && pevMover->avelocity == g_vecZero )
+		MonsterWays_Changed();
+}
+
+
 /*
 ============
 After moving, set origin to exact final destination, call "move done" function
@@ -505,8 +516,10 @@ void CBaseToggle :: LinearMoveDone( void )
 	MoveWith_SetOwnOrigin( this, m_vecFinalDest );	// UTIL_SetOrigin unless a child
 	MoveWith_SetOwnVelocity( this, g_vecZero );
 	pev->nextthink = -1;
+	entvars_t *pevMover = pev;
 	if ( m_pfnCallWhenMoveDone )
 		(this->*m_pfnCallWhenMoveDone)();
+	CameToAStand( pevMover );
 }
 
 BOOL CBaseToggle :: IsLockedByMaster( void )
@@ -592,8 +605,10 @@ void CBaseToggle :: AngularMoveDone( void )
 	MoveWith_SetOwnAngles( this, m_vecFinalAngle );	// pev->angles unless a child
 	MoveWith_SetOwnAvelocity( this, g_vecZero );
 	pev->nextthink = -1;
+	entvars_t *pevMover = pev;
 	if ( m_pfnCallWhenMoveDone )
 		(this->*m_pfnCallWhenMoveDone)();
+	CameToAStand( pevMover );
 }
 
 

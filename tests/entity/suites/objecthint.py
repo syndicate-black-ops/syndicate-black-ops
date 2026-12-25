@@ -167,6 +167,29 @@ def runtime_clear(t):
     t.expect.msg('ObjectHint', to='player1', count=0, fields={'r': 255}, after='cleared', within=(0, 0.5))
 
 
+@S.test('func_door_rotating "button" hinged at its west edge, opened 90 degrees: the scan hint sits on the turned '
+        'panel where the player looks, not at the hinge (Featureful 33de24bc)',
+        players=1, doc=DOC, covers=('func_door_rotating', 'func_door_rotating.objecthint=button'))
+def rotated_brush(t):
+    # panel (-64..64, 96..104, 0..96), hinge at (-64, 100): turned +90 degrees it covers (-68..-60, 100..228)
+    t.brush('func_door_rotating', targetname='d', size=(128, 8, 96), at=(0, 100, 0), tex='666MURMETAL',
+            origin=(-64, 100, 48), speed='360', distance='90', wait='-1', objecthint='button')
+    t.wait(0.3)
+    t.fire('d', use='on')
+    t.wait(0.6)
+    t.snap('open', 'd', 'angles')
+    # from the south-west (the scan's view test takes the brush's unturned box): the line to the panel's middle
+    # (-64, 164, 48) meets its west face at (-68, 156.2, 48.5); the hint moves from the middle along the panel's
+    # longest offset, to (-64, 156.2, 48) (on the hinge, (-64, 100, 48), before the fix)
+    look_at(t, 'player1', (-200, -100, 0), (-64, 164, 48))
+    t.wait(0.3)
+    t.mark('m')
+    t.wait(0.5)
+    t.expect.value('open', 'd', 'angles.y', 90, tol=0.5)
+    t.expect.spread('ObjectHint', t._abs((-64, 156.2, 48)), 0, 2, fields={'flags': 0}, min=3, after='m',
+                    within=(0, 0.5))
+
+
 @S.test('a spectator in front of a hinted button gets no ObjectHint messages at all', players=2, doc=DOC,
         covers=('func_button', 'func_button.objecthint=button'))
 def spectator_none(t):

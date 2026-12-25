@@ -40,8 +40,12 @@
 #include "soundent.h"
 #include "inventory.h"
 #include "client_info.h"
+#include "entity_leafs.h"	// test_leafs
 #include "entity_state.h"	// fullpack:<player> (AddToFullPack)
+#include "com_model.h"	// MAX_CLIENTS
 #include "water_hit.h"	// test_bulletbench
+
+extern int Monster_TestWays( int iEntIndex, BOOL fKnown );	// monsters.cpp
 
 
 #ifndef _WIN32
@@ -422,11 +426,13 @@ static std::string MoverSnapshot( edict_t *e )
 	memset( &st, 0, sizeof( st ) );
 	MoverPrediction_FillState( &st, e );
 	return Fmt( "\"mover_basevelocity\":[%g,%g,%g],\"mover_startpos\":[%g,%g,%g],\"mover_endpos\":[%g,%g,%g],"
-		"\"mover_impacttime\":%g,\"mover_starttime\":%g,\"mover_iuser1\":%d",
+		"\"mover_fuser1\":%g,\"mover_fuser2\":%g,\"mover_iuser1\":%d,\"mover_impacttime\":%g,\"mover_starttime\":%g",
 		st.basevelocity[0], st.basevelocity[1], st.basevelocity[2], st.startpos[0], st.startpos[1], st.startpos[2],
-		st.endpos[0], st.endpos[1], st.endpos[2], st.impacttime, st.starttime, st.iuser1 );
+		st.endpos[0], st.endpos[1], st.endpos[2], st.fuser1, st.fuser2, st.iuser1,
+		st.impacttime, st.starttime );
 }
 
+static edict_t *ViewEntityOf( edict_t *pHost );
 static std::string Snapshot( edict_t *e, const Args &fields, size_t from )
 {
 	std::string s = "\"ent\":" + EntRef( e ) + ",\"v\":{";
@@ -565,7 +571,7 @@ static std::string Snapshot( edict_t *e, const Args &fields, size_t from )
 		{
 			unsigned char *pvs = NULL, *pas = NULL;
 			entity_state_t state;
-			SetupVisibility( NULL, pHost, &pvs, &pas );
+			SetupVisibility( ViewEntityOf( pHost ), pHost, &pvs, &pas );
 			const int index = ENTINDEX( e );
 			if ( AddToFullPack( &state, index, e, pHost, 0, index >= 1 && index <= gpGlobals->maxClients, pvs ) )
 				iSent = state.renderfx;
@@ -592,7 +598,7 @@ static std::string Snapshot( edict_t *e, const Args &fields, size_t from )
 			unsigned char *pvs = NULL, *pas = NULL;
 			entity_state_t state;
 			memset( &state, 0, sizeof( state ) );
-			SetupVisibility( NULL, pHost, &pvs, &pas );
+			SetupVisibility( ViewEntityOf( pHost ), pHost, &pvs, &pas );
 			const int index = ENTINDEX( e );
 			if ( AddToFullPack( &state, index, e, pHost, 0, index >= 1 && index <= gpGlobals->maxClients, pvs ) )
 			{
@@ -683,6 +689,8 @@ static std::string Snapshot( edict_t *e, const Args &fields, size_t from )
 			val = Json( pMonster->m_hTargetEnt != NULL ? STRING( pMonster->m_hTargetEnt->pev->classname ) : "" );
 		else if ( fields[j] == "memory" )	// m_afMemory, the bits_MEMORY_* bits (monsters.h)
 			val = Fmt( "%d", pMonster->m_afMemory );
+		else if ( fields[j] == "ways_searched" || fields[j] == "ways_known" )	// ways around (monsters.cpp RouteFailed)
+			val = Fmt( "%d", Monster_TestWays( pMonster->entindex(), fields[j] == "ways_known" ) );
 		else if ( fields[j] == "conditions" )	// m_afConditions, the bits_COND_* bits (schedule.h)
 		{
 			unsigned int bits = 0;
@@ -756,9 +764,22 @@ static void W_EmitAmbientSound( edict_t *e, float *pos, const char *sample, floa
 	s_engine.pfnEmitAmbientSound( e, pos, sample, vol, attn, flags, pitch );
 }
 
-// the view a client sees from (SET_VIEW: trigger_camera, ResetViewEntity)
+// the view a client sees from (SET_VIEW: trigger_camera, ResetViewEntity); the engine keeps it per client and hands it
+// to SetupVisibility with every update, so test_fullpack and the fullpack snapshots do too
+static edict_t *s_pViewEntity[ MAX_CLIENTS + 1 ];
+
+static edict_t *ViewEntityOf( edict_t *pHost )
+{
+	const int h = ENTINDEX( pHost );
+	edict_t *pView = h >= 1 && h <= MAX_CLIENTS ? s_pViewEntity[ h ] : NULL;
+	return pView && !pView->free ? pView : NULL;
+}
+
 static void W_SetView( const edict_t *pClient, const edict_t *pViewent )
 {
+	const int h = ENTINDEX( (edict_t *)pClient );
+	if ( h >= 1 && h <= MAX_CLIENTS )
+		s_pViewEntity[ h ] = (edict_t *)pViewent;
 	if ( s_pTrace )
 		Trace( "setview", Fmt( "\"ent\":%s,\"view\":%s", EntRef( (edict_t *)pClient ).c_str(), EntRef( (edict_t *)pViewent ).c_str() ) );
 	s_engine.pfnSetView( pClient, pViewent );
@@ -1313,7 +1334,7 @@ static void FullpackFrame( void )
 		if ( !pHost || pHost->free || !pHost->pvPrivateData )
 			continue;
 		unsigned char *pvs = NULL, *pas = NULL;
-		SetupVisibility( NULL, pHost, &pvs, &pas );
+		SetupVisibility( ViewEntityOf( pHost ), pHost, &pvs, &pas );
 		for ( int i = 1; i < gpGlobals->maxEntities; i++ )
 		{
 			edict_t *e = INDEXENT( i );
@@ -1784,6 +1805,49 @@ static void Cmd_Hitscan( const Args &a, edict_t *pSelf )
 		Print( "test_hitscan: %s\n", v.c_str() );
 }
 
+// test_route <label> <monster> <target> [detour]: the monster looks for a way to <target> as its enemy (BuildRoute, as
+// its schedules do), or with "detour" for one around what stands in the straight way there (Move's FindDetour); it
+// stays where it is. Into the trace as a snapshot of the monster: route (1: found), ways_searched, ways_known
+static void Cmd_Route( const Args &a, edict_t *pSelf )
+{
+	if ( a.size() < 4 )
+	{
+		Print( "usage: test_route <label> <monster> <target> [detour]\n" );
+		return;
+	}
+	edict_t *e = ResolveOne( a[2], pSelf, "test_route" );
+	edict_t *t = ResolveOne( a[3], pSelf, "test_route" );
+	CBaseEntity *p = e ? CBaseEntity::Instance( e ) : NULL;
+	CBaseEntity *pTarget = t ? CBaseEntity::Instance( t ) : NULL;
+	CBaseMonster *pMonster = ( p && !p->IsPlayer() ) ? p->MyMonsterPointer() : NULL;
+	if ( !pMonster || !pTarget )
+	{
+		Print( "test_route: needs a monster and a target\n" );
+		return;
+	}
+	const Vector vecGoal = pTarget->pev->origin;
+	BOOL fFound;
+	if ( a.size() > 4 && a[4] == "detour" )
+	{
+		float flDist = 0;
+		Vector vecApex;
+		pMonster->RouteNew();
+		pMonster->m_Route[0].vecLocation = vecGoal;
+		fFound = pMonster->CheckLocalMove( pMonster->pev->origin, vecGoal, NULL, &flDist ) == LOCALMOVE_VALID
+			|| pMonster->FindDetour( vecGoal, flDist, NULL, &vecApex );
+	}
+	else
+		fFound = pMonster->BuildRoute( vecGoal, bits_MF_TO_ENEMY, pTarget );
+	pMonster->RouteClear();
+	std::string v = Fmt( "\"route\":%d,\"ways_searched\":%d,\"ways_known\":%d", fFound ? 1 : 0,
+		Monster_TestWays( pMonster->entindex(), FALSE ), Monster_TestWays( pMonster->entindex(), TRUE ) );
+	if ( s_pTrace )
+		Trace( "snap", "\"label\":" + Json( a[1].c_str() ) + ",\"ref\":" + Json( a[2].c_str() ) + ",\"ent\":" + EntRef( e )
+			+ ",\"v\":{" + v + "}" );
+	else
+		Print( "test_route: %s\n", v.c_str() );
+}
+
 static void Cmd_Teleport( const Args &a, edict_t *pSelf )
 {
 	if ( a.size() < 3 )
@@ -2125,6 +2189,42 @@ static void Cmd_ClientInfo( const Args &a, edict_t *pSelf )
 	Print( "test_clientinfo: %s %s\n", a[1].c_str(), sz );
 }
 
+// test_staticlist: the env_static props and zone boxes of the map (env_static.cpp), as test_cl_staticlist prints them on
+// a client
+void EnvStatic_TestList( void ( *pfnPrint )( const char *fmt, ... ) );
+static void Cmd_StaticList( const Args &, edict_t * )
+{
+	EnvStatic_TestList( Print );
+}
+
+// test_leafs [n]: entity_leafs.cpp against the engine, for every entity: the leaves found for it against the engine's own
+// list of them (edict_t leafnums), or, if it is in more than that holds, the answer for each leaf of the map alone; and
+// at least n entities are in more
+static void Cmd_Leafs( const Args &a, edict_t * )
+{
+	int iSame = 0, iDifferent = 0, iBig = 0;
+	for ( int i = 1; i < gpGlobals->maxEntities; i++ )
+	{
+		edict_t *e = INDEXENT( i );
+		if ( !e || e->free || !e->v.modelindex )
+			continue;
+		const int iResult = EntityLeafs_TestCompare( e );
+		if ( iResult < 0 )
+			continue;
+		iBig += e->headnode >= 0;
+		if ( iResult )
+			iSame++;
+		else
+		{
+			iDifferent++;
+			Print( "test_leafs: %d %s %s differs\n", i, STRING( e->v.classname ), STRING( e->v.targetname ) );
+		}
+	}
+	Print( "test_leafs: %s, %d entities as in the engine, %d not; %d in more leaves than it keeps\n",
+		iSame && !iDifferent && iBig >= ( a.size() > 1 ? atoi( a[1].c_str() ) : 0 ) ? "ok" : "FAILED",
+		iSame, iDifferent, iBig );
+}
+
 static void Cmd_Run( const Args &a, edict_t * );
 
 struct CmdEntry { const char *name; TestCmd fn; };
@@ -2138,6 +2238,8 @@ static const CmdEntry s_cmds[] =
 	{ "test_flags", Cmd_Flags }, { "test_precache_first", Cmd_PrecacheFirst }, { "test_create", Cmd_Create },
 	{ "test_hitscan", Cmd_Hitscan }, { "test_weaponlist", Cmd_WeaponList }, { "test_weapon_hi", Cmd_WeaponHi }, { "test_drop", Cmd_Drop }, { "test_inventory", Cmd_Inventory }, { "test_clientinfo", Cmd_ClientInfo },
 	{ "test_shotluck", Cmd_ShotLuck }, { "test_bulletbench", Cmd_BulletBench }, { "test_fullpack", Cmd_Fullpack }, { "test_animevent", Cmd_AnimEvent },
+	{ "test_staticlist", Cmd_StaticList },
+	{ "test_leafs", Cmd_Leafs }, { "test_route", Cmd_Route },
 
 };
 
@@ -2314,7 +2416,7 @@ static void RunSteps( void )
 			// an engine or game console command (cvars, changelevel, ...)
 			std::string cmd = Join( a, 0 ) + "\n";
 			SERVER_COMMAND( (char *)cmd.c_str() );
-			if ( a[0] == "changelevel" || a[0] == "map" )
+			if ( a[0] == "changelevel" || a[0] == "map" || a[0] == "restart" )
 			{
 				// not from inside StartFrame: the engine runs it from its command buffer before the next frame. The
 				// steps go on on the new map (wait in frames there: its game time starts again)
@@ -2410,4 +2512,5 @@ void Test_ServerDeactivate( void )
 	s_precSounds.clear();
 	s_precGeneric.clear();
 	s_eventNames.clear();
+	memset( s_pViewEntity, 0, sizeof( s_pViewEntity ) );
 }

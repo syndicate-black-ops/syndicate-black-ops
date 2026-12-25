@@ -61,6 +61,7 @@ clang	-Wpointer-bool-conversion	src/dlls/sound.cpp	address of array 'name' will 
 clang	-Wsometimes-uninitialized	src/cl_dll/inputw32.cpp	variable 'mx' is used uninitialized whenever 'if' condition is false	1	
 clang	-Wsometimes-uninitialized	src/cl_dll/inputw32.cpp	variable 'my' is used uninitialized whenever 'if' condition is false	1	
 clang	-Wsometimes-uninitialized	src/dlls/soundent.cpp	variable 'iThisSound' is used uninitialized whenever 'if' condition is false	1	
+clang-tidy	bugprone-empty-catch	src/cl_dll/worldscreen/worldscreen_video.cpp	empty catch statements hide issues; to handle exceptions appropriately, consider re-throwing, handling, or avoiding catch altogether	1	a thread that cannot be started: the decoder goes on with the ones it has
 clang-tidy	bugprone-incorrect-roundings	src/cl_dll/colorcorrection_core.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	1	(int)(x + 0.5) on positive values, quiet check
 clang-tidy	bugprone-incorrect-roundings	src/cl_dll/colorcorrection_ops.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	1	(int)(x + 0.5) on positive values, quiet check
 clang-tidy	bugprone-incorrect-roundings	src/cl_dll/death.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	1	
@@ -70,6 +71,7 @@ clang-tidy	bugprone-incorrect-roundings	src/cl_dll/overlay.cpp	casting (double +
 clang-tidy	bugprone-incorrect-roundings	src/cl_dll/render_fade.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	1	
 clang-tidy	bugprone-incorrect-roundings	src/cl_dll/server_menu_preview_gl.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	4	(int)(x + 0.5) on non-negative values, style
 clang-tidy	bugprone-incorrect-roundings	src/cl_dll/sniper.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	5	XRES / YRES: (int)(x + 0.5) on positive screen values, quiet check
+clang-tidy	bugprone-incorrect-roundings	src/cl_dll/static_props_light.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	1	light values are never negative, + 0.5 rounds them right
 clang-tidy	bugprone-incorrect-roundings	src/cl_dll/statusbar.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	1	
 clang-tidy	bugprone-incorrect-roundings	src/cl_dll/vgui2/controls/sbo_graph_controls.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	2	(int)(x + 0.5) on positive values, quiet check
 clang-tidy	bugprone-incorrect-roundings	src/cl_dll/vgui2/controls/sbo_value_controls.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	1	(int)(x + 0.5) on positive values, quiet check
@@ -95,6 +97,7 @@ clang-tidy	bugprone-incorrect-roundings	src/cl_dll/vgui2/world_screen_panel.cpp	
 clang-tidy	bugprone-incorrect-roundings	src/cl_dll/view.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	4	
 clang-tidy	bugprone-incorrect-roundings	src/cl_dll/viewport.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	3	
 clang-tidy	bugprone-incorrect-roundings	src/cl_dll/waypoint.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	4	(int)(x + 0.5) on positive values, quiet check
+clang-tidy	bugprone-incorrect-roundings	src/cl_dll/worldscreen/worldscreen_cursors.h	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	1	alpha values are never negative, + 0.5 rounds them right
 clang-tidy	bugprone-incorrect-roundings	src/cl_dll/worldscreen/worldscreen_video.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	1	(int)(x + 0.5) on non-negative values, style
 clang-tidy	bugprone-incorrect-roundings	src/dlls/colorcorrection.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	1	(int)(x + 0.5) on positive values, quiet check
 clang-tidy	bugprone-incorrect-roundings	src/dlls/head_scale.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	2	(int)(x + 0.5) on non-negative values, style
@@ -104,6 +107,7 @@ clang-tidy	bugprone-incorrect-roundings	src/dlls/multiplay_gamerules.cpp	casting
 clang-tidy	bugprone-incorrect-roundings	src/dlls/point_worldtext.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	1	
 clang-tidy	bugprone-incorrect-roundings	src/dlls/tutor.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	2	
 clang-tidy	bugprone-incorrect-roundings	src/dlls/util.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	1	(int)(x + 0.5) on non-negative values, style
+clang-tidy	bugprone-integer-division	src/cl_dll/env_sky_box.cpp	result of integer division used in a floating point context; possible loss of precision	3	exact: the size is a multiple of the divisor
 clang-tidy	bugprone-integer-division	src/cl_dll/in_camera.cpp	result of integer division used in a floating point context; possible loss of precision	6	
 clang-tidy	bugprone-integer-division	src/cl_dll/particules.cpp	result of integer division used in a floating point context; possible loss of precision	7	
 clang-tidy	bugprone-integer-division	src/cl_dll/sniper.cpp	result of integer division used in a floating point context; possible loss of precision	1	
@@ -156,6 +160,8 @@ clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/inventory_core.cpp	func
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/materials.cpp	function 'strcmp' is called without explicitly comparing result	1	strcmp result used as "differs": checked, conditions correct
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/objecthint.cpp	function 'strncmp' is called without explicitly comparing result	1	strcmp result used as "differs": checked, conditions correct
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/overlay.cpp	function 'strcasecmp' is called without explicitly comparing result	1	strcmp used as "differs"; condition read and correct
+clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/static_props_light.cpp	function 'strcasecmp' is called without explicitly comparing result	1	used as true = different, intended
+clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/static_props_light_file.cpp	function 'memcmp' is called without explicitly comparing result	1	used as true = different, intended
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/vgui2/hud_deathnotice.cpp	function 'strncmp' is called without explicitly comparing result	1	strcmp result used as "differs": checked, conditions correct
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/vgui2/hud_game_timer.cpp	function 'strcmp' is called without explicitly comparing result	1	
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/vgui2/sbo_loadout_menu.cpp	function 'strcmp' is called without explicitly comparing result	1	strcmp result used as "differs": checked, conditions correct
@@ -167,7 +173,7 @@ clang-tidy	bugprone-suspicious-string-compare	src/dlls/client_info.cpp	function 
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/env_dlight.cpp	function 'strcmp' is called without explicitly comparing result	1	strcmp used as "differs"; condition read and correct
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/env_model.cpp	function 'strcasecmp' is called without explicitly comparing result	1	
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/env_particle.cpp	function 'strcasecmp' is called without explicitly comparing result	1	
-clang-tidy	bugprone-suspicious-string-compare	src/dlls/env_static.cpp	function 'strcasecmp' is called without explicitly comparing result	1	
+clang-tidy	bugprone-suspicious-string-compare	src/dlls/env_static.cpp	function 'strcasecmp' is called without explicitly comparing result	4	used as true = different, intended
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/func_break.cpp	function 'strncasecmp' is called without explicitly comparing result	1	strcmp used as "differs"; condition read and correct
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/func_tank.cpp	function 'strncmp' is called without explicitly comparing result	1	
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/game_messagebox.cpp	function 'strncmp' is called without explicitly comparing result	1	
@@ -193,6 +199,7 @@ clang-tidy	bugprone-suspicious-string-compare	src/dlls/sound.cpp	function 'strnc
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/state_logic.cpp	function 'strcasecmp' is called without explicitly comparing result	1	strcmp used as "differs"; condition read and correct
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/trigger_entity_iterator.cpp	function 'strcmp' is called without explicitly comparing result	2	
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/trigger_sequence.cpp	function 'strcmp' is called without explicitly comparing result	3	
+clang-tidy	bugprone-suspicious-string-compare	src/dlls/vgui_screen.cpp	function 'strcasecmp' is called without explicitly comparing result	1	used as true = different, intended
 clang-tidy	bugprone-too-small-loop-variable	src/dlls/util.cpp	loop variable has narrower type 'unsigned short' than iteration's upper bound 'int'	2	
 clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/StudioModelRenderer.cpp	undefined behavior, destination object type 'Vector[N]' is not TriviallyCopyable	2	
 clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/StudioModelRenderer.cpp	undefined behavior, destination object type 'alight_t' (aka 'alight_s') is not TriviallyCopyable	1	
@@ -201,6 +208,7 @@ clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/aurora/particlesys.
 clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/aurora/particlesys.cpp	undefined behavior, destination object type 'particle' is not TriviallyCopyable	1	
 clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/dlights.cpp	undefined behavior, destination object type 'client_dlight_t[N]' is not TriviallyCopyable	1	memset / memcpy of plain structs, no std:: members, quiet check
 clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/entity.cpp	undefined behavior, destination object type 'cl_entity_t' (aka 'cl_entity_s') is not TriviallyCopyable	1	
+clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/env_sky_box.cpp	undefined behavior, destination object type 'studiohdr_t' is not TriviallyCopyable	1	only float vectors with a constructor (Vector): zeroing and copying the bytes is right
 clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/hl/hl_weapons.cpp	undefined behavior, destination object type 'TraceResult' is not TriviallyCopyable	1	
 clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/hl/hl_weapons.cpp	undefined behavior, destination object type 'entvars_t' (aka 'entvars_s') is not TriviallyCopyable	1	
 clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/hud_spectator.cpp	undefined behavior, destination object type 'overviewInfo_t' (aka 'overviewInfo_s') is not TriviallyCopyable	3	
@@ -208,6 +216,9 @@ clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/input.cpp	undefined
 clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/light_origin.cpp	undefined behavior, destination object type 'client_light_origin_t[N]' is not TriviallyCopyable	1	memset / memcpy of plain structs, no std:: members, quiet check
 clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/mover_prediction.cpp	undefined behavior, destination object type 'mover_t' is not TriviallyCopyable	1	memset / memcpy of plain structs, no std:: members, quiet check
 clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/mover_prediction.cpp	undefined behavior, destination object type 'mover_t[N]' is not TriviallyCopyable	1	memset / memcpy of plain structs, no std:: members, quiet check
+clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/mover_prediction.cpp	undefined behavior, destination object type 'rider_t[N]' is not TriviallyCopyable	1	only float vectors with a constructor (Vector): zeroing and copying the bytes is right
+clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/mover_prediction.cpp	undefined behavior, destination object type 'view_step_t' is not TriviallyCopyable	1	only float vectors with a constructor (Vector): zeroing and copying the bytes is right
+clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/mover_prediction.cpp	undefined behavior, source object type 'view_step_t' is not TriviallyCopyable	1	only float vectors with a constructor (Vector): zeroing and copying the bytes is right
 clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/objecthint.cpp	undefined behavior, destination object type 'client_objecthint_t' is not TriviallyCopyable	1	zeroing plain structs (Vector, EHANDLE, cl_entity_t) with memset: SDK idiom
 clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/objecthint.cpp	undefined behavior, destination object type 'client_objecthint_t[N]' is not TriviallyCopyable	1	zeroing plain structs (Vector, EHANDLE, cl_entity_t) with memset: SDK idiom
 clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/server_menu_preview.cpp	undefined behavior, destination object type 'cl_entity_t' (aka 'cl_entity_s') is not TriviallyCopyable	2	zeroing plain structs (Vector, EHANDLE, cl_entity_t) with memset: SDK idiom
@@ -252,6 +263,7 @@ clang-tidy	cert-err34-c	src/cl_dll/input.cpp	'atoi' used to convert a string to 
 clang-tidy	cert-err34-c	src/cl_dll/mover_prediction.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	3	atoi on key values / text (SDK KeyValue idiom), quiet check
 clang-tidy	cert-err34-c	src/cl_dll/movewith_client.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	atoi on key values / text (SDK KeyValue idiom), quiet check
 clang-tidy	cert-err34-c	src/cl_dll/saytext.cpp	'sscanf' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	
+clang-tidy	cert-err34-c	src/cl_dll/static_props_draw.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	map keys and test commands: 0 for text that is no number is the engine's rule
 clang-tidy	cert-err34-c	src/cl_dll/statusbar.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	2	
 clang-tidy	cert-err34-c	src/cl_dll/updater/updater_core.cpp	'sscanf' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	atoi/atof on key values: SDK KeyValue idiom
 clang-tidy	cert-err34-c	src/cl_dll/updater/updater_install.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	2	atoi/atof on key values: SDK KeyValue idiom
@@ -277,14 +289,15 @@ clang-tidy	cert-err34-c	src/cl_dll/vgui2/sbo_ui_style.cpp	'atof' used to convert
 clang-tidy	cert-err34-c	src/cl_dll/vgui2/sbo_worldscreen_editor.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	1	atoi on key values / text (SDK KeyValue idiom), quiet check
 clang-tidy	cert-err34-c	src/cl_dll/vgui2/sbo_worldscreen_editor.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	3	atoi on key values / text (SDK KeyValue idiom), quiet check
 clang-tidy	cert-err34-c	src/cl_dll/vgui2/sbo_worldscreen_editor.cpp	'sscanf' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	atoi on key values / text (SDK KeyValue idiom), quiet check
-clang-tidy	cert-err34-c	src/cl_dll/vgui2/score_panel.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	atoi/atof on key values: SDK KeyValue idiom
+clang-tidy	cert-err34-c	src/cl_dll/vgui2/score_panel.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	2	atoi/atof on key values: SDK KeyValue idiom
 clang-tidy	cert-err34-c	src/cl_dll/vgui2/world_screen_panel.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	1	atoi/atof on key values: SDK KeyValue idiom
+clang-tidy	cert-err34-c	src/cl_dll/view.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	map keys and test commands: 0 for text that is no number is the engine's rule
 clang-tidy	cert-err34-c	src/cl_dll/weapon_hand.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	1	atoi/atof on key values: SDK KeyValue idiom
 clang-tidy	cert-err34-c	src/cl_dll/worldscreen/worldscreen.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	atoi/atof on key values: SDK KeyValue idiom
 clang-tidy	cert-err34-c	src/dlls/alias.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	4	atoi on key values / text (SDK KeyValue idiom), quiet check
 clang-tidy	cert-err34-c	src/dlls/apache.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	1	atoi/atof on key values: SDK KeyValue idiom
 clang-tidy	cert-err34-c	src/dlls/apache.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	atoi/atof on key values: SDK KeyValue idiom
-clang-tidy	cert-err34-c	src/dlls/barney.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	2	atoi/atof on key values: SDK KeyValue idiom
+clang-tidy	cert-err34-c	src/dlls/barney.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	3	atoi/atof on key values: SDK KeyValue idiom
 clang-tidy	cert-err34-c	src/dlls/bmodels.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	5	
 clang-tidy	cert-err34-c	src/dlls/bmodels.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	3	atoi/atof on key values: SDK KeyValue idiom
 clang-tidy	cert-err34-c	src/dlls/br.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	
@@ -314,6 +327,7 @@ clang-tidy	cert-err34-c	src/dlls/env_model.cpp	'atoi' used to convert a string t
 clang-tidy	cert-err34-c	src/dlls/env_overlay.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	5	atoi on key values / text (SDK KeyValue idiom), quiet check
 clang-tidy	cert-err34-c	src/dlls/env_overlay.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	atoi on key values / text (SDK KeyValue idiom), quiet check
 clang-tidy	cert-err34-c	src/dlls/env_particle.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	
+clang-tidy	cert-err34-c	src/dlls/env_static.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	1	map keys and test commands: 0 for text that is no number is the engine's rule
 clang-tidy	cert-err34-c	src/dlls/env_tutor.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	4	
 clang-tidy	cert-err34-c	src/dlls/env_tutor.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	7	
 clang-tidy	cert-err34-c	src/dlls/env_tutor.cpp	'sscanf' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	
@@ -385,9 +399,9 @@ clang-tidy	cert-err34-c	src/dlls/player_calc_ratio.cpp	'atoi' used to convert a 
 clang-tidy	cert-err34-c	src/dlls/point_worldtext.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	3	
 clang-tidy	cert-err34-c	src/dlls/point_worldtext.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	3	
 clang-tidy	cert-err34-c	src/dlls/point_worldtext.cpp	'sscanf' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	
-clang-tidy	cert-err34-c	src/dlls/sbo_test.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	15	atoi/atof on key values: SDK KeyValue idiom
-clang-tidy	cert-err34-c	src/dlls/sbo_test.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	20	atoi/atof on key values: SDK KeyValue idiom
-clang-tidy	cert-err34-c	src/dlls/sbo_test.cpp	'atol' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	2	
+clang-tidy	cert-err34-c	src/dlls/sbo_test.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	16	atoi/atof on key values: SDK KeyValue idiom
+clang-tidy	cert-err34-c	src/dlls/sbo_test.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	21	atoi/atof on key values: SDK KeyValue idiom
+clang-tidy	cert-err34-c	src/dlls/sbo_test.cpp	'atol' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	3	
 clang-tidy	cert-err34-c	src/dlls/scientist.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	
 clang-tidy	cert-err34-c	src/dlls/scripted.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	9	atoi/atof on key values: SDK KeyValue idiom
 clang-tidy	cert-err34-c	src/dlls/scripted.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	14	atoi/atof on key values: SDK KeyValue idiom
@@ -410,7 +424,7 @@ clang-tidy	cert-err34-c	src/dlls/trigger_random.cpp	'atoi' used to convert a str
 clang-tidy	cert-err34-c	src/dlls/trigger_sensor.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	1	atoi/atof on key values: SDK KeyValue idiom
 clang-tidy	cert-err34-c	src/dlls/trigger_sensor.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	7	atoi/atof on key values: SDK KeyValue idiom
 clang-tidy	cert-err34-c	src/dlls/triggers.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	19	atoi/atof on key values: SDK KeyValue idiom
-clang-tidy	cert-err34-c	src/dlls/triggers.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	9	atoi/atof on key values: SDK KeyValue idiom
+clang-tidy	cert-err34-c	src/dlls/triggers.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	10	atoi/atof on key values: SDK KeyValue idiom
 clang-tidy	cert-err34-c	src/dlls/turret.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	1	
 clang-tidy	cert-err34-c	src/dlls/turret.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	4	
 clang-tidy	cert-err34-c	src/dlls/util.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	3	
@@ -419,7 +433,7 @@ clang-tidy	cert-err34-c	src/dlls/vehicle.cpp	'atof' used to convert a string to 
 clang-tidy	cert-err34-c	src/dlls/vehicle.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	5	atoi/atof on key values: SDK KeyValue idiom
 clang-tidy	cert-err34-c	src/dlls/version_gate.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	atoi/atof on key values: SDK KeyValue idiom
 clang-tidy	cert-err34-c	src/dlls/vgui_screen.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	4	atoi/atof on key values: SDK KeyValue idiom
-clang-tidy	cert-err34-c	src/dlls/vgui_screen.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	6	atoi/atof on key values: SDK KeyValue idiom
+clang-tidy	cert-err34-c	src/dlls/vgui_screen.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	9	atoi/atof on key values: SDK KeyValue idiom
 clang-tidy	cert-err34-c	src/dlls/weapons.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	
 clang-tidy	cert-err34-c	src/dlls/world.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	2	
 clang-tidy	cert-err34-c	src/dlls/world.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	6	atoi/atof on key values: SDK KeyValue idiom
@@ -427,6 +441,9 @@ clang-tidy	cert-err34-c	src/game_shared/voice_gamemgr.cpp	'atoi' used to convert
 clang-tidy	cert-err34-c	src/game_shared/voice_gamemgr.cpp	'sscanf' used to convert a string to an unsigned integer value, but function will not report conversion errors; consider using 'strtoul' instead	1	
 clang-tidy	cert-err34-c	src/game_shared/voice_status.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	1	
 clang-tidy	cert-err34-c	src/pm_shared/pm_shared.c	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	4	
+clang-tidy	cert-flp30-c	src/cl_dll/mover_prediction.cpp	loop induction expression should not have floating-point type	1	few steps, the end value is not needed exactly
+clang-tidy	cert-flp30-c	src/cl_dll/static_props_studio.cpp	loop induction expression should not have floating-point type	1	few steps, the end value is not needed exactly
+clang-tidy	cert-flp30-c	src/cl_dll/vgui2/world_screen_panel.cpp	loop induction expression should not have floating-point type	1	few steps, the end value is not needed exactly
 clang-tidy	cert-flp30-c	src/dlls/guide_monsters.cpp	loop induction expression should not have floating-point type	1	float loop counter, style
 clang-tidy	cert-flp30-c	src/dlls/monsters.cpp	loop induction expression should not have floating-point type	1	
 clang-tidy	cert-flp30-c	src/pm_shared/pm_shared.c	loop induction expression should not have floating-point type	13	
@@ -436,6 +453,8 @@ clang-tidy	clang-analyzer-core.CallAndMessage	src/dlls/player.cpp	Nst function c
 clang-tidy	clang-analyzer-core.CallAndMessage	src/dlls/triggers.cpp	Called C++ object pointer is null	1	infeasible: Logic_IsPlayerInPlay(NULL) returns FALSE before the call
 clang-tidy	clang-analyzer-core.CallAndMessage	src/pm_shared/pm_materials.c	Nst function call argument is an uninitialized value	1	infeasible path: an empty directive word is "" and the compare stops at index 0
 clang-tidy	clang-analyzer-core.NonNullParamChecker	src/dlls/vehicle.cpp	Forming reference to null pointer	1	
+clang-tidy	clang-analyzer-core.NullDereference	src/cl_dll/static_props_draw.cpp	Array access (from variable 'c') results in a null pointer dereference	1	c is NULL only without a bake, and then no mesh has SPS_LIGHT_BAKED
+clang-tidy	clang-analyzer-core.NullDereference	src/cl_dll/static_props_light.cpp	Access to field 'normindex' results in a dereference of a null pointer (loaded from variable 'sub')	1	a submodel of a loaded model, never NULL
 clang-tidy	clang-analyzer-core.NullDereference	src/cl_dll/vgui2/controls/sbo_tool_window.cpp	Access to field 'm_iArrowKind' results in a dereference of a null pointer (loaded from variable 'w')	1	infeasible: s_Open holds no null window
 clang-tidy	clang-analyzer-core.NullDereference	src/dlls/coop.cpp	Access to field 'm_iTeamKills' results in a dereference of a null pointer (loaded from variable 'peKiller')	1	IsPlayer() implies CLASS_PLAYER, so peKiller is set (1.38 code)
 clang-tidy	clang-analyzer-core.NullDereference	src/dlls/dm.cpp	Access to field 'm_bHunted' results in a dereference of a null pointer (loaded from variable 'peKiller')	2	
@@ -454,6 +473,7 @@ clang-tidy	clang-analyzer-core.UndefinedBinaryOperatorResult	src/dlls/vector.h	T
 clang-tidy	clang-analyzer-core.UndefinedBinaryOperatorResult	src/dlls/vector.h	The right operand of '-' is a garbage value	1	
 clang-tidy	clang-analyzer-core.uninitialized.Assign	src/cl_dll/message.cpp	Assigned value is garbage or undefined	1	
 clang-tidy	clang-analyzer-core.uninitialized.Assign	src/cl_dll/view.cpp	Assigned value is garbage or undefined	1	
+clang-tidy	clang-analyzer-core.uninitialized.Branch	src/cl_dll/static_props_light.cpp	Branch condition evaluates to a garbage value	1	blend is saved: with a bake only additive meshes have the engine's light (SPS_MeshDraw), and those are drawn after SaveBlend
 clang-tidy	clang-analyzer-core.uninitialized.Branch	src/dlls/func_break.cpp	Branch condition evaluates to a garbage value	1	
 clang-tidy	clang-analyzer-cplusplus.NewDeleteLeaks	src/cl_dll/vgui2/client_vgui.cpp	Potential memory leak	2	
 clang-tidy	clang-analyzer-cplusplus.NewDeleteLeaks	src/cl_dll/vgui2/hud_chat.cpp	Potential memory leak	1	
@@ -549,6 +569,7 @@ clang-tidy	clang-analyzer-deadcode.DeadStores	src/pm_shared/pm_shared.c	Value st
 clang-tidy	clang-analyzer-deadcode.DeadStores	src/pm_shared/pm_shared.c	Value stored to 'duckpressed' during its initialization is never read	1	
 clang-tidy	clang-analyzer-deadcode.DeadStores	src/pm_shared/pm_shared.c	Value stored to 'i' is never read	1	
 clang-tidy	clang-analyzer-deadcode.DeadStores	src/pm_shared/pm_shared.c	Value stored to 'trace' is never read	1	
+clang-tidy	clang-analyzer-security.FloatLoopCounter	src/cl_dll/vgui2/world_screen_panel.cpp	Variable 't' with floating point type 'double' should not be used as a loop counter	1	few steps, the end value is not needed exactly
 clang-tidy	clang-analyzer-security.FloatLoopCounter	src/dlls/guide_monsters.cpp	Variable 'want' with floating point type 'float' should not be used as a loop counter	1	float loop counter, style
 clang-tidy	clang-analyzer-security.FloatLoopCounter	src/dlls/monsters.cpp	Variable 'flStep' with floating point type 'float' should not be used as a loop counter	1	
 clang-tidy	clang-analyzer-security.FloatLoopCounter	src/pm_shared/pm_shared.c	Variable 'x' with floating point type 'float' should not be used as a loop counter	3	
@@ -692,6 +713,11 @@ cppcheck	duplInheritedMember	src/dlls/grunt_hunter.cpp	The class 'CHgrunt_hunter
 cppcheck	duplInheritedMember	src/dlls/grunt_hunter.cpp	The class 'CHgrunt_hunter' defines member variable with name 'm_SaveData' also defined in its parent class 'CSquadMonster'.	1	
 cppcheck	duplInheritedMember	src/dlls/grunt_hunter.cpp	The class 'CHgrunt_hunter' defines member variable with name 'm_flLastEnemySightTime' also defined in its parent class 'CSquadMonster'.	1	
 cppcheck	duplInheritedMember	src/dlls/grunt_hunter.cpp	The class 'CHgrunt_hunter' defines member variable with name 'm_scheduleList' also defined in its parent class 'CBaseMonster'.	1	
+cppcheck	duplInheritedMember	src/dlls/grunt_hunter.cpp	The class 'CHgrunt_hunterRepel' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseAnimating'.	1	each class's own m_SaveData save table (SDK pattern)
+cppcheck	duplInheritedMember	src/dlls/grunt_hunter.cpp	The class 'CHgrunt_hunterRepel' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseDelay'.	1	each class's own m_SaveData save table (SDK pattern)
+cppcheck	duplInheritedMember	src/dlls/grunt_hunter.cpp	The class 'CHgrunt_hunterRepel' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseEntity'.	1	each class's own m_SaveData save table (SDK pattern)
+cppcheck	duplInheritedMember	src/dlls/grunt_hunter.cpp	The class 'CHgrunt_hunterRepel' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseMonster'.	1	each class's own m_SaveData save table (SDK pattern)
+cppcheck	duplInheritedMember	src/dlls/grunt_hunter.cpp	The class 'CHgrunt_hunterRepel' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseToggle'.	1	each class's own m_SaveData save table (SDK pattern)
 cppcheck	duplInheritedMember	src/dlls/h_battery.cpp	The class 'CRecharge' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseAnimating'.	1	
 cppcheck	duplInheritedMember	src/dlls/h_battery.cpp	The class 'CRecharge' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseDelay'.	1	
 cppcheck	duplInheritedMember	src/dlls/h_battery.cpp	The class 'CRecharge' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseEntity'.	1	
@@ -721,6 +747,11 @@ cppcheck	duplInheritedMember	src/dlls/hgrunt.cpp	The class 'CHGrunt' defines mem
 cppcheck	duplInheritedMember	src/dlls/hgrunt.cpp	The class 'CHGrunt' defines member variable with name 'm_SaveData' also defined in its parent class 'CSquadMonster'.	1	
 cppcheck	duplInheritedMember	src/dlls/hgrunt.cpp	The class 'CHGrunt' defines member variable with name 'm_flLastEnemySightTime' also defined in its parent class 'CSquadMonster'.	1	
 cppcheck	duplInheritedMember	src/dlls/hgrunt.cpp	The class 'CHGrunt' defines member variable with name 'm_scheduleList' also defined in its parent class 'CBaseMonster'.	1	
+cppcheck	duplInheritedMember	src/dlls/hgrunt.cpp	The class 'CHGruntRepel' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseAnimating'.	1	each class's own m_SaveData save table (SDK pattern)
+cppcheck	duplInheritedMember	src/dlls/hgrunt.cpp	The class 'CHGruntRepel' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseDelay'.	1	each class's own m_SaveData save table (SDK pattern)
+cppcheck	duplInheritedMember	src/dlls/hgrunt.cpp	The class 'CHGruntRepel' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseEntity'.	1	each class's own m_SaveData save table (SDK pattern)
+cppcheck	duplInheritedMember	src/dlls/hgrunt.cpp	The class 'CHGruntRepel' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseMonster'.	1	each class's own m_SaveData save table (SDK pattern)
+cppcheck	duplInheritedMember	src/dlls/hgrunt.cpp	The class 'CHGruntRepel' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseToggle'.	1	each class's own m_SaveData save table (SDK pattern)
 cppcheck	duplInheritedMember	src/dlls/hunter.cpp	The class 'CISlave' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseAnimating'.	1	
 cppcheck	duplInheritedMember	src/dlls/hunter.cpp	The class 'CISlave' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseDelay'.	1	
 cppcheck	duplInheritedMember	src/dlls/hunter.cpp	The class 'CISlave' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseEntity'.	1	
@@ -1049,8 +1080,8 @@ cppcheck	memsetClassFloat	src/cl_dll/hud_spectator.cpp	Using memset() on struct 
 cppcheck	memsetClassFloat	src/cl_dll/input.cpp	Using memset() on class which contains a floating point number.	1	
 cppcheck	memsetClassFloat	src/cl_dll/input.cpp	Using memset() on struct which contains a floating point number.	1	
 cppcheck	memsetClassFloat	src/cl_dll/light_origin.cpp	Using memset() on class which contains a floating point number.	1	memset to zero of plain structs with floats / Vector (SDK idiom)
-cppcheck	memsetClassFloat	src/cl_dll/mover_prediction.cpp	Using memset() on class which contains a floating point number.	2	memset to zero of plain structs with floats / Vector (SDK idiom)
-cppcheck	memsetClassFloat	src/cl_dll/mover_prediction.cpp	Using memset() on struct which contains a floating point number.	2	memset to zero of plain structs with floats / Vector (SDK idiom)
+cppcheck	memsetClassFloat	src/cl_dll/mover_prediction.cpp	Using memset() on class which contains a floating point number.	3	memset to zero of plain structs with floats / Vector (SDK idiom)
+cppcheck	memsetClassFloat	src/cl_dll/mover_prediction.cpp	Using memset() on struct which contains a floating point number.	3	memset to zero of plain structs with floats / Vector (SDK idiom)
 cppcheck	memsetClassFloat	src/cl_dll/objecthint.cpp	Using memset() on class which contains a floating point number.	2	zeroing plain structs (floats, Vector, EHANDLE) with memset: SDK idiom
 cppcheck	memsetClassFloat	src/cl_dll/objecthint.cpp	Using memset() on struct which contains a floating point number.	2	zeroing plain structs (floats, Vector, EHANDLE) with memset: SDK idiom
 cppcheck	memsetClassFloat	src/cl_dll/objective_core.cpp	Using memset() on struct which contains a floating point number.	2	memset to zero of plain structs with floats / Vector (SDK idiom)
@@ -1164,6 +1195,10 @@ cppcheck	normalCheckLevelMaxBranches	src/cl_dll/sniper.cpp	Limiting analysis of 
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/spray_anim.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note: analysis depth limit, not a finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/spray_anim_core.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note: analysis depth limit, not a finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/static_props.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
+cppcheck	normalCheckLevelMaxBranches	src/cl_dll/static_props_draw.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	note of the tool, no finding
+cppcheck	normalCheckLevelMaxBranches	src/cl_dll/static_props_light.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	note of the tool, no finding
+cppcheck	normalCheckLevelMaxBranches	src/cl_dll/static_props_light_file.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	note of the tool, no finding
+cppcheck	normalCheckLevelMaxBranches	src/cl_dll/static_props_studio.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	note of the tool, no finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/statusbar.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/studio_fullbright_gl.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/text_message.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
@@ -1196,7 +1231,6 @@ cppcheck	normalCheckLevelMaxBranches	src/cl_dll/weapon_hand.cpp	Limiting analysi
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/worldscreen/worldscreen.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note: analysis depth limit, not a finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/worldscreen/worldscreen_bsp.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note: analysis depth limit, not a finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/worldscreen/worldscreen_gl.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note: analysis depth limit, not a finding
-cppcheck	normalCheckLevelMaxBranches	src/cl_dll/worldscreen/worldscreen_layout_doc.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note (analysis depth limit), not a finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/worldscreen/worldscreen_video.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note: analysis depth limit, not a finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/worldtext.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/worldtext_core.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
@@ -1208,6 +1242,7 @@ cppcheck	normalCheckLevelMaxBranches	src/dlls/baselogic.cpp	Limiting analysis of
 cppcheck	normalCheckLevelMaxBranches	src/dlls/ben.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/dlls/bmodels.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/dlls/br.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
+cppcheck	normalCheckLevelMaxBranches	src/dlls/bsp_leafs.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	note of the tool, no finding
 cppcheck	normalCheckLevelMaxBranches	src/dlls/buttons.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/dlls/cbase.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/dlls/chainsaw.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
@@ -1302,6 +1337,7 @@ cppcheck	normalCheckLevelMaxBranches	src/dlls/werewolf_hunter.cpp	Limiting analy
 cppcheck	normalCheckLevelMaxBranches	src/dlls/zombies_hunter.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/game_shared/voice_gamemgr.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/game_shared/voice_status.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
+cppcheck	normalCheckLevelMaxBranches	src/game_shared/worldscreen_layout_doc.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note (analysis depth limit), not a finding
 cppcheck	normalCheckLevelMaxBranches	src/pm_shared/pm_debug.c	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/pm_shared/pm_materials.c	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note: analysis depth limit, not a finding
 cppcheck	normalCheckLevelMaxBranches	src/pm_shared/pm_shared.c	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
@@ -1672,6 +1708,7 @@ cppcheck	uninitMemberVar	src/game_shared/voice_status.cpp	Member variable 'CVoic
 cppcheck	uninitMemberVar	src/game_shared/voice_status.cpp	Member variable 'CVoiceStatus::m_pParentPanel' is not initialized in the constructor.	1	
 cppcheck	uninitvar	src/cl_dll/hl/hl_weapons.cpp	Uninitialized variable: x	1	
 cppcheck	uninitvar	src/cl_dll/hl/hl_weapons.cpp	Uninitialized variable: y	1	
+cppcheck	uninitvar	src/cl_dll/static_props_light.cpp	Uninitialized variable: hide	1	hide is filled for every mesh before it is read
 cppcheck	uninitvar	src/cl_dll/vgui2/stb_image.h	Uninitialized variable: lencodes	1	third-party stb_image.h
 cppcheck	uninitvar	src/dlls/combat.cpp	Uninitialized variable: x	1	
 cppcheck	uninitvar	src/dlls/combat.cpp	Uninitialized variable: y	1	

@@ -6,7 +6,8 @@
 // itself (src/cl_dll/worldscreen/). Clients get every screen in the WScreen message after their HUD was
 // (re)initialised, through the shared per-client send queue (client_sendqueue.h), and the changes as they happen. A
 // button's command comes back as the client command "vgui_screen_command <entindex> <command>", which fires the
-// screen's targets.
+// screen's targets; the click itself as "vgui_screen_click <entindex> <button> <number>", which every player gets, so
+// that all of them see the same screen.
 //=========================================================
 
 #ifndef VGUI_SCREEN_H
@@ -23,15 +24,11 @@ class CBasePlayer;
 #define VGUI_SCREEN_DEFAULT_MOVIE_RADIUS	1250	// "radius" (Source's ambient_generic "Max Audible Distance")
 
 #define VGUI_SCREEN_MAX_COMMAND_TARGETS	16	// "~<command>" keys per screen
-#define VGUI_SCREEN_MAX_CONTROLS		64	// controls a screen keeps the latest state of, for players who join later
-#define VGUI_SCREEN_MAX_ANIM_GROUPS		16	// animation state groups it keeps the latest sequence of
+#define VGUI_SCREEN_MAX_BUTTONS			512	// buttons of a layout whose clicks are shared
+#define VGUI_SCREEN_MAX_KEPT			512	// changes a screen keeps, for players who join later
 
-// m_iControlFlags: which properties of a kept control the map has set, and the set enabled / visible values
-#define VGUI_CONTROL_HAS_TEXT		1	// text or value (WSCREEN_CONTROL_TEXT)
-#define VGUI_CONTROL_HAS_ENABLED	2
-#define VGUI_CONTROL_ENABLED		4
-#define VGUI_CONTROL_HAS_VISIBLE	8
-#define VGUI_CONTROL_VISIBLE		16
+// m_iKeptOp: a WSCREEN_CONTROL_* (a change by the map), or a player's click on a button
+#define VGUI_KEPT_CLICK		-1
 
 class CVGuiScreen : public CPointEntity
 {
@@ -41,6 +38,7 @@ public:
 	void	Activate( void );
 	void	KeyValue( KeyValueData *pkvd );
 	void	Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
+	void	UpdateOnRemove( void );
 
 	virtual int		Save( CSave &save );
 	virtual int		Restore( CRestore &restore );
@@ -56,19 +54,31 @@ public:
 	void	SetControl( string_t control, int op, string_t value );
 	// vgui_screen_command from a player: checked, then the targets are fired
 	void	PlayerCommand( CBasePlayer *pPlayer, const char *command );
+	// vgui_screen_click from a player: checked, then sent to everybody and kept; number is the player's own count
+	void	PlayerClick( CBasePlayer *pPlayer, const char *button, int number );
+	// A round starts: what the players clicked is gone, what the map changed stays
+	void	RoundReset( void );
 
 private:
+	BOOL	CanUse( CBasePlayer *pPlayer );			// an active screen that takes input, a living player in reach
 	BOOL	InReach( CBasePlayer *pPlayer );
+	void	ReadButtons( const byte *layout, int length );	// the names of the layout's controls with a "command"
+	int		FindButton( const char *name );			// its index, -1 if the layout has none
+	BOOL	SharesClicks( void ) { return m_iButtons > 0 && !IsMovie() && !( pev->spawnflags & SF_VGUI_SCREEN_INPUT_DISABLED ); }
+	void	Keep( int op, string_t name, string_t value );	// the latest change, moved to the end of the list
+	void	RemoveKept( int i );
+	void	Restart( CBasePlayer *pPlayer );		// this screen again from its layout, for one player
 	// Bound mode: the carrier brush entity, or NULL (removed since)
 	CBaseEntity	*Carrier( void ) { return m_bBound ? (CBaseEntity *)m_hCarrier : NULL; }
 	void	SendState( void );
 	int		DefineSize( void );						// the DEFINE message's size in bytes
-	int		SendDefine( CBasePlayer *pPlayer );		// returns the message's size in bytes
-	int		SendControl( CBasePlayer *pPlayer, string_t control, int op, const char *value );
-	// one kept item to one player, returns its size (0 if it is not set); pPlayer NULL: only its size
-	int		SendKept( CBasePlayer *pPlayer, int item );
-	BOOL	KeptControl( int item, string_t &control, int &op, const char *&value );	// a kept CONTROL item, if set
-	int		KeptItems( void ) { return 1 + 3 * m_iControls + m_iAnims; }	// the DEFINE, then the kept items
+	void	SendDefine( CBasePlayer *pPlayer );
+	void	SendReset( CBasePlayer *pPlayer );
+	void	SendControl( CBasePlayer *pPlayer, string_t control, int op, const char *value, int age );
+	int		KeptItems( void ) { return 1 + m_iKept; }	// the DEFINE, then the kept changes in the order they were made
+	int		KeptSize( int item, BOOL bReset );			// the size in bytes of an item's message
+	void	SendKept( CBasePlayer *pPlayer, int item, BOOL bReset );
+	int		KeptAge( int i );							// WSCREEN_AGE_PER_SECOND
 
 	string_t	m_iszPanelName;		// "panelname": ui/scripts/screens/<panelname>.res on the client
 	// Movie screen (docs/WORLD_SCREENS.md, "Movie screens"; key names of Source's vgui_movie_display and
@@ -82,6 +92,7 @@ private:
 	float		m_flWidth;			// "width", world units
 	float		m_flHeight;			// "height"
 	float		m_flInputDistance;	// "inputdistance"
+	int			m_iUpdateDist;		// "updatedist": repainted within this many units; 0 the client's worldscreen_update_dist, -1 no limit
 	BOOL		m_bNoCursor;		// "showcursor" 0: no cursor while aimed at it (default -1 and 1: the cursor)
 	BOOL		m_bActive;
 	string_t	m_iszSurface;		// "surface": targetname of the carrier brush entity (bound mode; docs/WORLD_SCREENS.md)
@@ -93,18 +104,26 @@ private:
 	string_t	m_iszCommands[ VGUI_SCREEN_MAX_COMMAND_TARGETS ];
 	string_t	m_iszCommandTargets[ VGUI_SCREEN_MAX_COMMAND_TARGETS ];
 
-	// the latest state of each control the map changed (vgui_control_proxy)
-	int			m_iControls;
-	string_t	m_iszControlNames[ VGUI_SCREEN_MAX_CONTROLS ];
-	string_t	m_iszControlTexts[ VGUI_SCREEN_MAX_CONTROLS ];
-	int			m_iControlFlags[ VGUI_SCREEN_MAX_CONTROLS ];	// VGUI_CONTROL_*
-	// the latest animation sequence per state group
-	int			m_iAnims;
-	string_t	m_iszAnimGroups[ VGUI_SCREEN_MAX_ANIM_GROUPS ];
-	string_t	m_iszAnimSequences[ VGUI_SCREEN_MAX_ANIM_GROUPS ];
+	// the layout's buttons, read with it in Precache (not saved)
+	int			m_iButtons;
+	string_t	m_iszButtons[ VGUI_SCREEN_MAX_BUTTONS ];
+	byte		m_bButtonAnim[ VGUI_SCREEN_MAX_BUTTONS ];	// a click changes the screen: it is kept
+
+	// What changed since the map start, oldest first, each kind of change once (its latest): per control its text,
+	// enabled and visible state, per animation state group its sequence, per button its last click. A sequence sets
+	// fixed values, so the later one of two that touch the same control decides, and in this order a player who joins
+	// later ends with what the others see.
+	int			m_iKept;
+	int			m_iKeptOp[ VGUI_SCREEN_MAX_KEPT ];		// WSCREEN_CONTROL_* or VGUI_KEPT_CLICK
+	string_t	m_iszKeptName[ VGUI_SCREEN_MAX_KEPT ];	// control, state group or button
+	string_t	m_iszKeptValue[ VGUI_SCREEN_MAX_KEPT ];
+	float		m_flKeptTime[ VGUI_SCREEN_MAX_KEPT ];
+	BOOL		m_bKeptFull;							// the note about a full list was printed
+	int			m_iRestart;								// bit (player index - 1): to be started again for them (not saved)
 };
 
-// ClientCommand "vgui_screen_command <entindex> <command>"
+// ClientCommand "vgui_screen_command <entindex> <command>" and "vgui_screen_click <entindex> <button> <number>"
 void VGuiScreen_ClientCommand( CBasePlayer *pPlayer );
+void VGuiScreen_ClientClick( CBasePlayer *pPlayer );
 
 #endif // VGUI_SCREEN_H

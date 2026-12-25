@@ -25,6 +25,7 @@
 #include "shake.h"
 #include "player.h"	// SoHL env_sky: CEnvSky::SendState
 #include "com_model.h"	// SoHL env_sky: MAX_EDICTS (the sky room's entities)
+#include "static_props_shared.h"	// SBO 2.3 env_sky "zones": STATICPROP_MAX_ZONES
 #include "animation.h"	// SBO 2.0: env_sprite with a studio model
 #include "locus.h"	// SBO 2.0: Locus keys of gibshooter / env_shooter
 
@@ -2807,9 +2808,29 @@ void CItemSoda::CanTouch ( CBaseEntity *pOther )
 // SBO 2.1 (Source's sky_camera fog): each env_sky may have a fog of its own for the sky room, with the keys of env_fog
 // ("rendercolor", "density", in sky-room units); density 0, the default, is no fog, as before. It travels with SetSky,
 // and the client draws the sky pass with it (cl_dll/tri.cpp RenderSkyFog).
+// SBO 2.3: flag 2 "Activator only": triggering the env_sky changes the sky of the player who triggered it, and of no
+// one else (a trigger_multiple at each entrance of an area gives the players in that area its sky); Off gives him the
+// 2D sky. Each player's own sky is kept here (s_iPlayerSky) and sent again with every HUD initialisation; it ends with
+// his life, every spawn starts with the map's sky (EnvSky_PlayerSpawn). A spectator who watches a player sees that
+// player's (s_iSkyTarget). The sky that is on for the map goes only to the players without a sky of their own. Each
+// env_sky in use lists the entities of its sky room in its own bit (s_iSkyEntityMask), and a player gets the entities
+// of the sky he sees.
+// SBO 2.3: "zones" (func_prop_zone names, as env_static / env_model): an env_sky with zones is the sky of each player
+// whose view point is inside one of its zones (EnvSky_UpdateView from SetupVisibility, once per client and frame:
+// the eye, a tracking spectator's target's eye, a roaming spectator's own), whatever triggers did; no trigger needed,
+// so walking, noclip, teleports, respawn and spectating all get it. It is never the map's sky; On / Off / Toggle
+// switch it on and off (Start off: off at the start). In other zones a player sees what he would without it; in no
+// zone at all (a gap between two) he keeps the sky of the zones he was last in, as the props with zones do.
 //=========================================================
 #define SF_ENVSKY_START_OFF		0x0001
+#define SF_ENVSKY_ACTIVATOR_ONLY	0x0002	// SBO 2.3: only the player who triggers it gets (On) or loses (Off) this sky
+#define ENVSKY_MAX_SLOTS		32		// env_sky entities that can list their sky room's entities (one bit each)
 #define ENVSKY_RESCAN_INTERVAL	1.0f	// how often the env_sky that is on lists the entities of its sky room again
+
+// SBO 2.3: func_prop_zone boxes (env_static.cpp)
+int EnvStatic_ZoneIds( const char *szNames, unsigned char *pIds, int maxIds, const char *szWho );
+bool EnvStatic_PointInZones( const unsigned char *pIds, int count, const Vector &p );
+bool EnvStatic_PointInAnyZone( const Vector &p );
 
 extern int gmsgSetSky;
 
@@ -2825,7 +2846,14 @@ public:
 	virtual int		Restore( CRestore &restore );
 	static	TYPEDESCRIPTION m_SaveData[];
 
-	void	SendState( CBasePlayer *pPlayer );	// NULL: to all
+	void	SendState( CBasePlayer *pPlayer, int iMode = -1 );	// NULL: to every player who sees the map's sky;
+														// iMode 0 / 1 forces off / on (a player's own sky)
+	void	SendOwnState( int iOwner, int iMode );	// SBO 2.3: this player's own sky changed
+	int		SkySlot( void );	// SBO 2.3: this env_sky's bit in s_iSkyEntityMask (-1: none left)
+	BOOL	InUse( void );		// SBO 2.3: on for the map, or some player's own sky
+	// SBO 2.3: can it be the sky of the whole map? Not one with zones (the sky of the players in them), nor one with flag
+	// "Activator only" (the sky of the players who triggered it)
+	BOOL	IsMapSky( void ) { return !IsZoned() && !FBitSet( pev->spawnflags, SF_ENVSKY_ACTIVATOR_ONLY ); }
 	void	EXPORT SkyEntitiesThink( void );
 	void	KeyValue( KeyValueData *pkvd );
 	CKeyValue GetKeyValue( const char *keyName );		// SBO 2.1
@@ -2835,6 +2863,15 @@ public:
 	BOOL	m_fActive;
 	float	m_flFogDensity;	// SBO 2.1: the sky room's fog ("density", 0-0.01 like env_fog; 0 none), color rendercolor
 	int		m_iSkyboxFog;	// SBO 2.1: "fogskybox", how much the sky fog covers the 2D skybox: 0 none, 1 partial, 2 full
+
+	// SBO 2.3: "zones": the sky of the players whose view is in one of these func_prop_zone boxes. Read at map start
+	// (Spawn, Activate): the key does nothing when it is changed later, as on env_static and env_model
+	BOOL	IsZoned( void ) { return m_fZoned; }
+	string_t	m_iszZones;
+	BOOL	m_fZoned;
+	int		m_iNumZones;
+	unsigned char m_iZones[ STATICPROP_MAX_ZONES ];
+	int		m_iSlot;		// SBO 2.3: SkySlot() + 1; 0: none given yet (not saved: SkySlot gives it again)
 };
 
 LINK_ENTITY_TO_CLASS( env_sky, CEnvSky );
@@ -2844,31 +2881,143 @@ TYPEDESCRIPTION	CEnvSky::m_SaveData[] =
 	DEFINE_FIELD( CEnvSky, m_fActive, FIELD_BOOLEAN ),
 	DEFINE_FIELD( CEnvSky, m_flFogDensity, FIELD_FLOAT ),
 	DEFINE_FIELD( CEnvSky, m_iSkyboxFog, FIELD_INTEGER ),
+	DEFINE_FIELD( CEnvSky, m_iszZones, FIELD_STRING ),
+	DEFINE_FIELD( CEnvSky, m_fZoned, FIELD_BOOLEAN ),
 };
 
 IMPLEMENT_SAVERESTORE( CEnvSky, CPointEntity );
 
-// The entities of the sky room of the env_sky that is on: by entity index, the edict's serial number when it was
-// listed (the engine changes it when the slot is freed, so a new entity in that slot is not on the list), else -1.
+// The entities of the sky rooms of the env_sky entities in use: by entity index, the edict's serial number when it was
+// listed (the engine changes it when the slot is freed, so a new entity in that slot is not on the list), and the bits
+// of the env_sky entities (SkySlot) whose sky room it is in.
 static int s_iSkyEntitySerial[ MAX_EDICTS ];
+static unsigned int s_iSkyEntityMask[ MAX_EDICTS ];
 static int s_iSkyEntities = 0;	// how many are listed (0: none; AddToFullPack does nothing more)
+static unsigned int s_iSkySlots = 0;	// the bits given to env_sky entities (SkySlot)
+
+// SBO 2.3: each player's own sky (flag "Activator only"): the env_sky's entity index and serial number; 0 none (he
+// sees the map's sky), ENVSKY_PLAYER_OFF the 2D sky. s_iHostSkyMask: the bit of the sky each player sees (EnvSky_UpdateMasks).
+#define ENVSKY_PLAYER_OFF	-1
+static int s_iPlayerSky[ MAX_CLIENTS + 1 ];
+static int s_iPlayerSkySerial[ MAX_CLIENTS + 1 ];
+static unsigned int s_iHostSkyMask[ MAX_CLIENTS + 1 ];
+static int s_iSkyTarget[ MAX_CLIENTS + 1 ];	// SBO 2.3: the player he watches as a spectator (0: none): that player's own sky counts
+
+// SBO 2.3: the env_sky with zones each player's view is in (entity index and serial number; 0 none), and the env_sky
+// entities with zones (Activate)
+static int s_iZoneSky[ MAX_CLIENTS + 1 ];
+static int s_iZoneSkySerial[ MAX_CLIENTS + 1 ];
+static int s_iZonedSky[ ENVSKY_MAX_SLOTS ];
+static int s_iZonedSkySerial[ ENVSKY_MAX_SLOTS ];
+static int s_iZonedSkies = 0;
+
+static void EnvSky_UpdateMasks( void );
 
 void EnvSky_ClearEntities( void )
 {
+	memset( s_iPlayerSky, 0, sizeof( s_iPlayerSky ) );
+	memset( s_iPlayerSkySerial, 0, sizeof( s_iPlayerSkySerial ) );
+	memset( s_iHostSkyMask, 0, sizeof( s_iHostSkyMask ) );
+	memset( s_iSkyTarget, 0, sizeof( s_iSkyTarget ) );
+	memset( s_iZoneSky, 0, sizeof( s_iZoneSky ) );
+	memset( s_iZoneSkySerial, 0, sizeof( s_iZoneSkySerial ) );
+	s_iZonedSkies = 0;
+	s_iSkySlots = 0;
+
 	if ( !s_iSkyEntities )
 		return;
 
 	for ( int i = 0; i < MAX_EDICTS; i++ )
+	{
 		s_iSkyEntitySerial[ i ] = -1;
+		s_iSkyEntityMask[ i ] = 0;
+	}
 	s_iSkyEntities = 0;
 }
 
-// SoHL 1.9 (CBasePlayer::UpdateClientData): every entity in the PVS of the env_sky, which is in the sky room
-static void EnvSky_ListEntities( CBaseEntity *pSky )
+// the env_sky at this entity index if it is still the one with this serial number, or NULL
+static CEnvSky *EnvSky_ByIndex( int e, int serial )
 {
-	for ( int i = 0; i < MAX_EDICTS; i++ )
-		s_iSkyEntitySerial[ i ] = -1;
+	if ( e <= 0 || e >= MAX_EDICTS )
+		return NULL;
+
+	edict_t *pent = INDEXENT( e );
+	if ( FNullEnt( pent ) || pent->free || pent->serialnumber != serial )
+		return NULL;
+
+	CBaseEntity *pEntity = CBaseEntity::Instance( pent );
+	if ( !pEntity || !FClassnameIs( pent, "env_sky" ) )
+		return NULL;
+	return static_cast<CEnvSky *>( pEntity );
+}
+
+// the env_sky that is some player's own sky, or NULL (none, or it was removed)
+static CEnvSky *EnvSky_PlayerSky( int iPlayer )
+{
+	if ( iPlayer < 1 || iPlayer > MAX_CLIENTS || s_iPlayerSky[ iPlayer ] <= 0 )
+		return NULL;
+	return EnvSky_ByIndex( s_iPlayerSky[ iPlayer ], s_iPlayerSkySerial[ iPlayer ] );
+}
+
+// SBO 2.3: the env_sky with zones the player's view is in, or NULL
+static CEnvSky *EnvSky_ZoneSky( int iPlayer )
+{
+	if ( iPlayer < 1 || iPlayer > MAX_CLIENTS || s_iZoneSky[ iPlayer ] <= 0 )
+		return NULL;
+	return EnvSky_ByIndex( s_iZoneSky[ iPlayer ], s_iZoneSkySerial[ iPlayer ] );
+}
+
+static CEnvSky *EnvSky_Active( void );
+
+// SBO 2.3: the player whose own sky counts for this one: he, or the player he watches; 0 none
+static int EnvSky_Owner( int iPlayer )
+{
+	if ( iPlayer < 1 || iPlayer > MAX_CLIENTS )
+		return 0;
+	return s_iSkyTarget[ iPlayer ] ? s_iSkyTarget[ iPlayer ] : iPlayer;
+}
+
+// SBO 2.3: the sky a player sees: the env_sky with zones his view is in, else his own (flag "Activator only"; a
+// spectator: the watched player's) or the 2D sky he was given, else the map's. 1: *ppSky is on for him; 0: the 2D sky
+// (*ppSky NULL)
+static int EnvSky_Seen( int iPlayer, CEnvSky **ppSky )
+{
+	*ppSky = EnvSky_ZoneSky( iPlayer );
+	if ( *ppSky )
+		return 1;
+	const int iOwner = EnvSky_Owner( iPlayer );
+	if ( s_iPlayerSky[ iOwner ] == ENVSKY_PLAYER_OFF )
+		return 0;
+	*ppSky = EnvSky_PlayerSky( iOwner );
+	if ( *ppSky )
+		return 1;
+	*ppSky = EnvSky_Active();
+	return *ppSky ? 1 : 0;
+}
+
+// SoHL 1.9 (CBasePlayer::UpdateClientData): every entity in the PVS of the env_sky, which is in the sky room;
+// fListed FALSE takes this env_sky's bit off every entity (not in use)
+static void EnvSky_ListEntities( CEnvSky *pSky, BOOL fListed = TRUE )
+{
+	const int iSlot = fListed ? pSky->SkySlot() : pSky->m_iSlot - 1;
+
+	if ( iSlot < 0 )
+		return;
+
+	const unsigned int bit = 1u << iSlot;
+
 	s_iSkyEntities = 0;
+	for ( int i = 0; i < MAX_EDICTS; i++ )
+	{
+		s_iSkyEntityMask[ i ] &= ~bit;
+		if ( s_iSkyEntityMask[ i ] )
+			s_iSkyEntities++;
+		else
+			s_iSkyEntitySerial[ i ] = -1;
+	}
+
+	if ( !fListed )
+		return;
 
 	for ( edict_t *pent = UTIL_EntitiesInPVS( pSky->edict() ); !FNullEnt( pent ); pent = pent->v.chain )
 	{
@@ -2880,22 +3029,39 @@ static void EnvSky_ListEntities( CBaseEntity *pSky )
 			|| ( pent->v.flags & ( FL_CLIENT | FL_FAKECLIENT | FL_SPECTATOR | FL_CUSTOMENTITY ) ) )
 			continue;
 
-		s_iSkyEntitySerial[ e ] = pent->serialnumber;
-		s_iSkyEntities++;
+		if ( s_iSkyEntitySerial[ e ] != pent->serialnumber )
+		{
+			s_iSkyEntitySerial[ e ] = pent->serialnumber;
+			s_iSkyEntityMask[ e ] = 0;
+		}
+		if ( !s_iSkyEntityMask[ e ] )
+			s_iSkyEntities++;
+		s_iSkyEntityMask[ e ] |= bit;
 	}
 }
 
-// SBO 2.0: AddToFullPack (client.cpp): is this entity in the sky room of the env_sky that is on?
-bool EnvSky_IsSkyEntity( int e, const edict_t *ent )
+// SBO 2.0: AddToFullPack (client.cpp): is this entity in the sky room of the sky the receiving player sees?
+bool EnvSky_IsSkyEntity( int e, const edict_t *ent, const edict_t *host )
 {
-	return s_iSkyEntities && e > 0 && e < MAX_EDICTS && s_iSkyEntitySerial[ e ] == ent->serialnumber;
+	if ( !s_iSkyEntities || e <= 0 || e >= MAX_EDICTS || s_iSkyEntitySerial[ e ] != ent->serialnumber )
+		return false;
+
+	const int h = ENTINDEX( (edict_t *)host );
+	unsigned int mask;
+
+	if ( h >= 1 && h <= MAX_CLIENTS && !( host->v.flags & FL_PROXY ) )
+		mask = s_iHostSkyMask[ h ];
+	else
+		mask = ~0u;	// the spectator proxy, which gets every entity: every sky's are marked, so none shows above the map
+
+	return ( s_iSkyEntityMask[ e ] & mask ) != 0;
 }
 
 void CEnvSky :: SetActive( BOOL fActive )
 {
 	m_fActive = fActive;
 
-	if ( fActive )
+	if ( InUse() )
 	{
 		EnvSky_ListEntities( this );
 		SetThink( &CEnvSky::SkyEntitiesThink );
@@ -2903,28 +3069,62 @@ void CEnvSky :: SetActive( BOOL fActive )
 	}
 	else
 	{
-		EnvSky_ClearEntities();
+		EnvSky_ListEntities( this, FALSE );
 		SetThink( NULL );
 	}
+
+	EnvSky_UpdateMasks();
 }
 
 void CEnvSky :: SkyEntitiesThink( void )
 {
-	if ( !m_fActive )
+	if ( !InUse() )
+	{
+		EnvSky_ListEntities( this, FALSE );
+		EnvSky_UpdateMasks();
 		return;
+	}
 
 	EnvSky_ListEntities( this );
 	pev->nextthink = gpGlobals->time + ENVSKY_RESCAN_INTERVAL;
 }
 
-// the env_sky that is on, if any
+// SBO 2.3: each env_sky keeps the bit it is given here until it is removed: the players and the listed entities hold
+// these bits, so another env_sky that goes must not change them
+int CEnvSky :: SkySlot( void )
+{
+	for ( int i = 0; i < ENVSKY_MAX_SLOTS && !m_iSlot; i++ )
+	{
+		if ( !( s_iSkySlots & ( 1u << i ) ) )
+		{
+			s_iSkySlots |= 1u << i;
+			m_iSlot = i + 1;
+		}
+	}
+	return m_iSlot - 1;
+}
+
+BOOL CEnvSky :: InUse( void )
+{
+	if ( m_fActive && IsMapSky() )
+		return TRUE;
+
+	for ( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		if ( EnvSky_PlayerSky( i ) == this || EnvSky_ZoneSky( i ) == this )
+			return TRUE;
+	}
+	return FALSE;
+}
+
+// the env_sky that is on for the map, if any (one with zones or flag "Activator only" never is)
 static CEnvSky *EnvSky_Active( void )
 {
 	CBaseEntity *pEntity = NULL;
 
 	while ( ( pEntity = UTIL_FindEntityByClassname( pEntity, "env_sky" ) ) != NULL )
 	{
-		if ( static_cast<CEnvSky *>( pEntity )->m_fActive )
+		if ( static_cast<CEnvSky *>( pEntity )->m_fActive && static_cast<CEnvSky *>( pEntity )->IsMapSky() )
 			return static_cast<CEnvSky *>( pEntity );
 	}
 
@@ -2935,9 +3135,11 @@ void CEnvSky :: Spawn( void )
 {
 	CPointEntity::Spawn();
 	pev->effects |= EF_NODRAW;
+	m_fZoned = !FStringNull( m_iszZones );
 
-	// the env_sky entities spawn in the order of the map
-	m_fActive = !FBitSet( pev->spawnflags, SF_ENVSKY_START_OFF ) && !EnvSky_Active();
+	// the env_sky entities spawn in the order of the map; SBO 2.3: one with zones is on for its zones only, and one with
+	// flag "Activator only" waits for a player who triggers it
+	m_fActive = !FBitSet( pev->spawnflags, SF_ENVSKY_START_OFF ) && ( IsZoned() || ( IsMapSky() && !EnvSky_Active() ) );
 }
 
 // ServerActivate (the map's entities have all spawned; also after loading a saved game): the sky room's entities
@@ -2945,12 +3147,74 @@ void CEnvSky :: Activate( void )
 {
 	CPointEntity::Activate();
 
+	// SBO 2.3: its zone boxes (the func_prop_zone brushes have spawned), and its place in the list EnvSky_UpdateView
+	// goes through
+	if ( IsZoned() )
+	{
+		char who[96];
+		snprintf( who, sizeof( who ), "env_sky \"%s\"", FStringNull( pev->targetname ) ? "" : STRING( pev->targetname ) );
+		m_iNumZones = EnvStatic_ZoneIds( STRING( m_iszZones ), m_iZones, STATICPROP_MAX_ZONES, who );
+		if ( !m_iNumZones )
+			ALERT( at_console, "%s: none of its zones \"%s\" exists, never shown\n", who, STRING( m_iszZones ) );
+		else if ( s_iZonedSkies < ENVSKY_MAX_SLOTS )
+		{
+			s_iZonedSky[ s_iZonedSkies ] = entindex();
+			s_iZonedSkySerial[ s_iZonedSkies ] = edict()->serialnumber;
+			s_iZonedSkies++;
+		}
+		return;
+	}
+
 	if ( m_fActive )
 		SetActive( TRUE );
 }
 
 void CEnvSky :: Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
 {
+	// SBO 2.3: one with zones is switched on or off for its zones (the players in them change sky at their next frame)
+	if ( IsZoned() )
+	{
+		m_fActive = ShouldToggle( useType, m_fActive ) ? !m_fActive : m_fActive;
+		return;
+	}
+
+	// SBO 2.3: "Activator only": the player who triggered it gets this sky (any use type but Off) or the 2D sky (Off)
+	if ( FBitSet( pev->spawnflags, SF_ENVSKY_ACTIVATOR_ONLY ) )
+	{
+		if ( !pActivator || !pActivator->IsPlayer() )
+			return;
+
+		const int iPlayer = pActivator->entindex();
+		if ( iPlayer < 1 || iPlayer > MAX_CLIENTS )
+			return;
+
+		CEnvSky *pOld = EnvSky_PlayerSky( iPlayer );
+		const BOOL fOff = ( useType == USE_OFF );
+
+		if ( fOff )
+		{
+			if ( s_iPlayerSky[ iPlayer ] == ENVSKY_PLAYER_OFF )
+				return;
+			s_iPlayerSky[ iPlayer ] = ENVSKY_PLAYER_OFF;
+			s_iPlayerSkySerial[ iPlayer ] = 0;
+		}
+		else
+		{
+			if ( pOld == this )
+				return;
+			s_iPlayerSky[ iPlayer ] = entindex();
+			s_iPlayerSkySerial[ iPlayer ] = edict()->serialnumber;
+		}
+
+		// the sky he leaves stops listing its room if no one sees it any more; this one lists its room
+		if ( pOld && pOld != this )
+			pOld->SetActive( pOld->m_fActive );
+		SetActive( m_fActive );
+
+		SendOwnState( iPlayer, fOff ? 0 : 1 );
+		return;
+	}
+
 	// SoHL: triggering sends the sky again (it was lost after loading a saved game), whatever the use type.
 	// SBO 2.0: off switches it off; anything else makes this the sky, and the one that was on goes off.
 	if ( useType == USE_OFF )
@@ -2985,6 +3249,11 @@ void CEnvSky :: KeyValue( KeyValueData *pkvd )
 		if ( !( m_flFogDensity >= 0 && m_flFogDensity <= 0.01 ) )
 			m_flFogDensity = 0;
 
+		pkvd->fHandled = TRUE;
+	}
+	else if ( FStrEq( pkvd->szKeyName, "zones" ) )	// SBO 2.3: the sky of the players in these func_prop_zone areas
+	{
+		m_iszZones = pkvd->szValue[0] ? ALLOC_STRING( pkvd->szValue ) : iStringNull;
 		pkvd->fHandled = TRUE;
 	}
 	else if ( FStrEq( pkvd->szKeyName, "fogskybox" ) )
@@ -3023,27 +3292,63 @@ CKeyValue CEnvSky :: GetKeyValue( const char *keyName )
 }
 
 // SBO 2.1: a key changed at run time (trigger_changevalue / trigger_copyvalue: "origin", the scale "frags", the fog
-// "rendercolor" / "density" / "fogskybox"): the sky
-// that is on goes to every client again, and a moved camera lists the entities of its new sky room. One that is off
-// sends its keys when it comes on.
+// "rendercolor" / "density" / "fogskybox"): a moved camera lists the entities of its new sky room, and the sky goes
+// again to every player who sees it (as the map's, as his own or in its zones). The others get its keys with it when it
+// becomes their sky.
 void CEnvSky :: RuntimeKeyValueChanged( const char *keyName )
 {
-	if ( !m_fActive )
+	if ( !InUse() )
 		return;
 
 	if ( !stricmp( keyName, "origin" ) )
 		EnvSky_ListEntities( this );
-	SendState( NULL );
+
+	for ( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CEnvSky *pSeen;
+		CBaseEntity *pPlayer = UTIL_PlayerByIndex( i );
+		if ( pPlayer && pPlayer->IsPlayer() && EnvSky_Seen( i, &pSeen ) && pSeen == this )
+			SendState( static_cast<CBasePlayer *>( pPlayer ), 1 );
+	}
 }
 
 void CEnvSky :: UpdateOnRemove( void )
 {
-	// killtarget: no sky (it was this one)
-	if ( m_fActive )
+	const BOOL fWasMapSky = m_fActive && IsMapSky();
+
+	// SBO 2.3: the players who had it as their own sky get the 2D sky
+	for ( int i = 1; i <= gpGlobals->maxClients; i++ )
 	{
-		SetActive( FALSE );
-		SendState( NULL );
+		if ( EnvSky_PlayerSky( i ) != this )
+			continue;
+
+		s_iPlayerSky[ i ] = ENVSKY_PLAYER_OFF;
+		s_iPlayerSkySerial[ i ] = 0;
+		SendOwnState( i, 0 );
 	}
+
+	m_fActive = FALSE;
+	m_fZoned = FALSE;
+	EnvSky_ListEntities( this, FALSE );
+	if ( m_iSlot )
+		s_iSkySlots &= ~( 1u << ( m_iSlot - 1 ) );
+	m_iSlot = 0;
+
+	// SBO 2.3: the players in its zones get what they see without it
+	for ( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		if ( EnvSky_ZoneSky( i ) != this )
+			continue;
+		s_iZoneSky[ i ] = 0;
+		s_iZoneSkySerial[ i ] = 0;
+		CBaseEntity *pPlayer = UTIL_PlayerByIndex( i );
+		if ( pPlayer && pPlayer->IsPlayer() )
+			EnvSky_SendState( static_cast<CBasePlayer *>( pPlayer ) );
+	}
+
+	EnvSky_UpdateMasks();
+	if ( fWasMapSky )	// killtarget: the map has no 3D sky any more
+		SendState( NULL );
 
 	CPointEntity::UpdateOnRemove();
 }
@@ -3052,14 +3357,29 @@ void CEnvSky :: UpdateOnRemove( void )
 // else the camera moves 1/scale of the view's offset from the map origin; the "frags" key). SBO 2.1: then the sky
 // room's fog as the Fog message has it (CBasePlayer::SendFog): bytes r g b, the density float as 4 bytes (0: none),
 // then a byte Skybox fog (0 none, 1 partial, 2 full).
-void CEnvSky :: SendState( CBasePlayer *pPlayer )
+void CEnvSky :: SendState( CBasePlayer *pPlayer, int iMode )
 {
-	if ( pPlayer )
-		MESSAGE_BEGIN( MSG_ONE, gmsgSetSky, NULL, pPlayer->pev );
-	else
-		MESSAGE_BEGIN( MSG_ALL, gmsgSetSky );
+	if ( !pPlayer )
+	{
+		// SBO 2.3: the map's sky goes to every player who sees neither a zone's nor a player's own
+		for ( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBaseEntity *pEntity = UTIL_PlayerByIndex( i );
+			const int iOwner = EnvSky_Owner( i );
+			if ( !pEntity || !pEntity->IsPlayer() || s_iPlayerSky[ iOwner ] == ENVSKY_PLAYER_OFF || EnvSky_PlayerSky( iOwner )
+				|| EnvSky_ZoneSky( i ) )
+				continue;
+			SendState( static_cast<CBasePlayer *>( pEntity ), iMode );
+		}
+		return;
+	}
 
-		WRITE_BYTE( m_fActive ? 1 : 0 );
+	if ( FNullEnt( pPlayer->edict() ) || !( pPlayer->pev->flags & ( FL_CLIENT | FL_FAKECLIENT ) ) )
+		return;
+
+	MESSAGE_BEGIN( MSG_ONE, gmsgSetSky, NULL, pPlayer->pev );
+
+		WRITE_BYTE( iMode >= 0 ? iMode : ( m_fActive ? 1 : 0 ) );
 		WRITE_COORD( pev->origin.x );
 		WRITE_COORD( pev->origin.y );
 		WRITE_COORD( pev->origin.z );
@@ -3083,15 +3403,157 @@ void CEnvSky :: SendState( CBasePlayer *pPlayer )
 	MESSAGE_END();
 }
 
+// SBO 2.3: the own sky of this player changed (iMode 1: to this one, 0: to the 2D sky): it goes to him and to the
+// spectators who watch him, but not to one in the zones of an env_sky with zones: he gets it when he leaves them
+void CEnvSky :: SendOwnState( int iOwner, int iMode )
+{
+	for ( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBaseEntity *pPlayer = UTIL_PlayerByIndex( i );
+		if ( pPlayer && pPlayer->IsPlayer() && EnvSky_Owner( i ) == iOwner && !EnvSky_ZoneSky( i ) )
+			SendState( static_cast<CBasePlayer *>( pPlayer ), iMode );
+	}
+}
+
 // SBO 2.0: the state of the map's 3D sky for one player whose HUD is initialised (CBasePlayer::UpdateClientData). The
 // client's InitHUD, sent just before, clears it; nothing is sent on a map without env_sky.
 void EnvSky_SendState( CBasePlayer *pPlayer )
 {
-	CEnvSky *pSky = EnvSky_Active();
+	// SBO 2.3: the sky he sees (EnvSky_Seen); the 2D sky goes as any env_sky's state with mode 0
+	CEnvSky *pSky;
+	const int iMode = EnvSky_Seen( pPlayer->entindex(), &pSky );
 
 	if ( !pSky )
 		pSky = static_cast<CEnvSky *>( UTIL_FindEntityByClassname( NULL, "env_sky" ) );
 
 	if ( pSky )
-		pSky->SendState( pPlayer );
+		pSky->SendState( pPlayer, iMode );
+}
+
+// SBO 2.3: the bit of the sky each player sees (his own, the 2D sky he was given, or the map's), for AddToFullPack
+static void EnvSky_UpdateMasks( void )
+{
+	CEnvSky *pGlobal = EnvSky_Active();
+	const int iGlobalSlot = pGlobal ? pGlobal->SkySlot() : -1;
+
+	for ( int i = 1; i <= MAX_CLIENTS; i++ )
+	{
+		int iSlot = -1;
+		CEnvSky *pZone = EnvSky_ZoneSky( i );
+		const int iOwner = EnvSky_Owner( i );
+
+		if ( pZone )
+			iSlot = pZone->SkySlot();
+		else if ( s_iPlayerSky[ iOwner ] == ENVSKY_PLAYER_OFF )
+			iSlot = -1;
+		else if ( s_iPlayerSky[ iOwner ] > 0 )
+		{
+			CEnvSky *pOwn = EnvSky_PlayerSky( iOwner );
+			iSlot = pOwn ? pOwn->SkySlot() : -1;
+		}
+		else
+			iSlot = iGlobalSlot;
+
+		s_iHostSkyMask[ i ] = iSlot >= 0 ? ( 1u << iSlot ) : 0;
+	}
+}
+
+// SBO 2.3: the env_sky with zones this view point is in (the first one that is on, in map order), or NULL
+static CEnvSky *EnvSky_FindZoneSky( const Vector &vecView )
+{
+	for ( int k = 0; k < s_iZonedSkies; k++ )
+	{
+		CEnvSky *pSky = EnvSky_ByIndex( s_iZonedSky[ k ], s_iZonedSkySerial[ k ] );
+		if ( pSky && pSky->m_fActive && pSky->IsZoned()
+			&& EnvStatic_PointInZones( pSky->m_iZones, pSky->m_iNumZones, vecView ) )
+			return pSky;
+	}
+	return NULL;
+}
+
+// SBO 2.3: the player goes to this env_sky with zones (NULL: to none); the sky rooms are listed, his entities picked
+static void EnvSky_SetZoneSky( int iPlayer, CEnvSky *pNew )
+{
+	CEnvSky *pOld = EnvSky_ZoneSky( iPlayer );
+
+	s_iZoneSky[ iPlayer ] = pNew ? pNew->entindex() : 0;
+	s_iZoneSkySerial[ iPlayer ] = pNew ? pNew->edict()->serialnumber : 0;
+
+	if ( pOld )
+		pOld->SetActive( pOld->m_fActive );	// stops listing its room if no one else sees it
+	if ( pNew )
+		pNew->SetActive( pNew->m_fActive );
+	EnvSky_UpdateMasks();
+}
+
+// SBO 2.3: CBasePlayer::Spawn, once he is at his spawn spot: every life (and a new connection in this slot) starts with
+// the sky of that place, the env_sky with zones there or the map's. It goes to him with the HUD, which starts again too
+// (EnvSky_SendState)
+void EnvSky_PlayerSpawn( int iPlayer, const Vector &vecView )
+{
+	if ( iPlayer < 1 || iPlayer > MAX_CLIENTS )
+		return;
+
+	CEnvSky *pOwn = EnvSky_PlayerSky( iPlayer );
+	const BOOL fHadOwn = s_iPlayerSky[ iPlayer ] != 0;
+
+	s_iPlayerSky[ iPlayer ] = 0;
+	s_iPlayerSkySerial[ iPlayer ] = 0;
+	s_iSkyTarget[ iPlayer ] = 0;
+	if ( pOwn )
+		pOwn->SetActive( pOwn->m_fActive );
+	EnvSky_SetZoneSky( iPlayer, EnvSky_FindZoneSky( vecView ) );
+
+	// the spectators who watch him: their HUD does not start again
+	for ( int i = 1; i <= gpGlobals->maxClients && fHadOwn; i++ )
+	{
+		CBaseEntity *pPlayer = UTIL_PlayerByIndex( i );
+		if ( i != iPlayer && EnvSky_Owner( i ) == iPlayer && !EnvSky_ZoneSky( i ) && pPlayer && pPlayer->IsPlayer() )
+			EnvSky_SendState( static_cast<CBasePlayer *>( pPlayer ) );
+	}
+}
+
+// SBO 2.3: SetupVisibility, once per client and frame: the env_sky with zones the view point is in, and the player a
+// spectator watches (iTarget; 0 none), whose own sky he sees. A change sends him the sky.
+void EnvSky_UpdateView( int iPlayer, const Vector &vecView, int iTarget )
+{
+	if ( iPlayer < 1 || iPlayer > MAX_CLIENTS )
+		return;
+
+	const BOOL fNewTarget = iTarget != s_iSkyTarget[ iPlayer ];
+	if ( !s_iZonedSkies && !fNewTarget )
+		return;
+
+	CEnvSky *pNew = EnvSky_FindZoneSky( vecView );
+	CEnvSky *pOld = EnvSky_ZoneSky( iPlayer );
+
+	// in no zone at all (a gap between two, a jump above one) the sky stays: it must not change there and back. A
+	// spectator who goes to another player takes that player's; a bot has none, the engine asks for a client's view only:
+	// the map's sky
+	if ( !pNew )
+	{
+		CEnvSky *pLast = pOld;
+		if ( fNewTarget && iTarget )
+		{
+			CBaseEntity *pTarget = UTIL_PlayerByIndex( iTarget );
+			pLast = ( pTarget && !FBitSet( pTarget->pev->flags, FL_FAKECLIENT ) ) ? EnvSky_ZoneSky( iTarget ) : NULL;
+		}
+		if ( pLast && pLast->m_fActive && !EnvStatic_PointInAnyZone( vecView ) )
+			pNew = pLast;
+	}
+
+	if ( pOld == pNew && !fNewTarget )
+		return;
+
+	CEnvSky *pSaw, *pSees;
+	const int iSaw = EnvSky_Seen( iPlayer, &pSaw );
+
+	s_iSkyTarget[ iPlayer ] = iTarget;
+	EnvSky_SetZoneSky( iPlayer, pNew );
+	if ( EnvSky_Seen( iPlayer, &pSees ) == iSaw && pSees == pSaw )
+		return;	// another player under the same sky
+
+	CBaseEntity *pPlayer = UTIL_PlayerByIndex( iPlayer );
+	if ( pPlayer && pPlayer->IsPlayer() )
+		EnvSky_SendState( static_cast<CBasePlayer *>( pPlayer ) );
 }

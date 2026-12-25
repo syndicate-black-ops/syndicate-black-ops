@@ -117,3 +117,21 @@ def train1(t):
     t.expect.value('a', 'tr', 'velocity', [0, 0, 0], tol=0.5)
     t.expect.value('b', 'tr', 'velocity.x', 100, tol=1)
     t.expect.value('c', 'tr', 'velocity', [0, 0, 0], tol=0.5)
+
+
+@S.test('func_door flag 256 Use Only with mode 1 and mode 2: a player\'s +use (USE_SET) opens it, as Toggle does',
+        doc=DOC, players=1,
+        covers=('func_door.m_iObeyTriggerMode=1', 'func_door.m_iObeyTriggerMode=2', 'func_door:256'))
+def use_only_player(t):
+    for name, mode, x in (('d1', '1', -80), ('d2', '2', 80)):
+        t.brush('func_door', targetname=name, size=(96, 16, 96), at=(x, 120, 0), tex='666MURMETAL',
+                angles='-90 0 0', speed='400', lip='8', wait='-1', spawnflags='256', m_iObeyTriggerMode=mode)
+    for name, x in (('d1', -80), ('d2', 80)):
+        t.teleport('player1', (x, 70, 0), yaw=90)
+        t.wait(0.2)
+        t.look('player1', 0, 90)
+        t.move('player1', 0, 0, 10, '+use')
+        t.wait(0.6)
+        t.snap('open_' + name, name, 'origin')
+    t.expect.value('open_d1', 'd1', 'origin.z', 88, tol=0.5)
+    t.expect.value('open_d2', 'd2', 'origin.z', 88, tol=0.5)

@@ -51,7 +51,7 @@ engine_studio_api_t IEngineStudio;
 // the point it is given (the entity's origin and the rotation matrix's origin); a model whose map entity names a
 // marker gets the marker's position for this call only, then its own again (dynamic and entity lights after it
 // measure from where the model really is).
-static void StudioDynamicLight_LightOrigin( cl_entity_t *ent, alight_t *lighting, float (*rotation)[3][4] )
+void StudioDynamicLight_LightOrigin( cl_entity_t *ent, alight_t *lighting, float (*rotation)[3][4] )
 {
 	vec3_t lightOrigin;
 	if ( !LightOrigin_Get( ent, lightOrigin ) )
@@ -76,6 +76,8 @@ static void StudioDynamicLight_LightOrigin( cl_entity_t *ent, alight_t *lighting
 /////////////////////
 // Implementation of CStudioModelRenderer.h
 
+static cvar_t *s_shadows;
+
 /*
 ====================
 Init
@@ -85,6 +87,7 @@ Init
 void CStudioModelRenderer::Init( void )
 {
 	// Set up some variables shared with engine
+	s_shadows = IEngineStudio.GetCvar( "r_shadows" );
 	m_pCvarHiModels			= IEngineStudio.GetCvar( "cl_himodels" );
 	m_pCvarDeveloper		= IEngineStudio.GetCvar( "developer" );
 	m_pCvarDrawEntities		= IEngineStudio.GetCvar( "r_drawentities" );
@@ -2209,8 +2212,8 @@ StudioHasFullbright
 SBO 2.0: fullbright model textures (docs/MODEL_FULLBRIGHT.md). Whether the current header (the entity's model, or a
 player's weapon model) has a texture with STUDIO_NF_FULLBRIGHT that StudioRenderFullbright should draw: OpenGL only
 (the software renderer draws the model as before), not with r_drawentities 2 - 4 (bones, hulls), not with forced
-face flags (the glow shell pass). Textures in a separate <model>T.mdl are not looked at (the header has none).
-Sets m_iHiddenTexture.
+face flags (the glow shell pass), not for an env_static that is drawn with its baked light (StudioDrawBakedProp).
+Textures in a separate <model>T.mdl are not looked at (the header has none). Sets m_iHiddenTexture.
 ====================
 */
 int CStudioModelRenderer::StudioHasFullbright( void )
@@ -2239,6 +2242,11 @@ int CStudioModelRenderer::StudioHasFullbright( void )
 	if ( i == m_pStudioHeader->numtextures )
 		return 0;
 
+	// SBO 2.3: an env_static with baked light draws its fullbright textures itself, in one pass with the others
+	studiohdr_t *ptexhdr;
+	if ( StudioBakedLight( &ptexhdr ) )
+		return 0;
+
 	m_iHiddenTexture = StudioFullbrightGL_HiddenTexture();
 	return m_iHiddenTexture != 0;
 }
@@ -2253,8 +2261,8 @@ with one is drawn twice: first with the lighting the caller set up and its fullb
 fullbright textures, at full light (the light vector zero: every face as bright as the engine draws). A texture is
 hidden for a pass by binding the empty texture (studio_fullbright_gl.cpp) and drawing it additive: it adds nothing.
 The texture table is the model's own (in the engine's model cache); it is put back right after the two passes. The
-caller's lighting is set up again afterwards (a player's weapon model, the glow shell pass). Every other model, and
-any model on the software renderer, goes through StudioRenderFinal as before.
+caller's lighting is set up again afterwards (a player's weapon model, the glow shell pass). Every other model, any
+model on the software renderer and an env_static with baked light go through StudioRenderFinal once.
 ====================
 */
 #define MAX_FULLBRIGHT_TEXTURES		256
@@ -2304,13 +2312,16 @@ void CStudioModelRenderer::StudioRenderFullbright( void )
 
 		if ( pass == 1 )
 		{
-			// full light, the same for every face (halflife-featureful's values, the engine's highest)
+			// full light, the same for every face (the engine's highest). The color is a 0 - 1 scale, as the
+			// engine's own lighting sets it: the engine multiplies each vertex light by it, and with a dynamic
+			// light near (a muzzle flash) it looks the result up in its 1024-entry gamma table, so a value past
+			// 1 drew the texture black
 			alight_t full;
 			float lightvec[3] = { 0, 0, 0 };
 
 			full.ambientlight = 128;
 			full.shadelight = 192;
-			full.color[0] = full.color[1] = full.color[2] = 255;
+			full.color[0] = full.color[1] = full.color[2] = 1.0f;
 			full.plightvec = lightvec;
 			IEngineStudio.StudioSetupLighting( &full );
 		}
@@ -2323,6 +2334,8 @@ void CStudioModelRenderer::StudioRenderFullbright( void )
 		ptexture[i].index = savedindex[i];
 		ptexture[i].flags = savedflags[i];
 	}
+
+	m_iHiddenTexture = 0;
 
 	// the caller's lighting back
 	IEngineStudio.StudioSetupLighting( &m_lighting );
@@ -2375,6 +2388,96 @@ void CStudioModelRenderer::StudioRenderFinal_Software( void )
 
 /*
 ====================
+StudioDrawPointsWithout
+
+SBO 2.3: the engine's StudioDrawPoints for the current submodel (StudioSetupModel) without the meshes hide[] names.
+Keep the mesh and normal ranges in place (the engine advances its lighting cursor across them), but submit no strips
+for those meshes. Restore the shared cache before any shadow or subsequent draw.
+====================
+*/
+void CStudioModelRenderer::StudioDrawPointsWithout( mstudiomodel_t *model, const bool *hide )
+{
+	if ( model->nummesh > MAXSTUDIOMESHES )
+	{
+		IEngineStudio.StudioDrawPoints();
+		return;
+	}
+
+	byte *base = (byte *)m_pStudioHeader;
+	mstudiomesh_t *meshes = (mstudiomesh_t *)( base + model->meshindex );
+	struct SavedMesh { int index, offset, count; } saved[MAXSTUDIOMESHES];
+	int hidden = 0;
+	for ( int i = 0; i < model->nummesh; ++i )
+	{
+		if ( !hide[i] )
+			continue;
+		mstudiomesh_t &m = meshes[i];
+		SavedMesh &item = saved[hidden++];
+		item.index = i;
+		item.offset = m.triindex;
+		item.count = m.numtris;
+		// A zero triangle count doubles as an empty strip list.
+		m.numtris = 0;
+		m.triindex = (int)( (byte *)&m.numtris - base );
+	}
+	if ( hidden < model->nummesh )
+		IEngineStudio.StudioDrawPoints();
+	for ( int j = 0; j < hidden; ++j )
+	{
+		mstudiomesh_t &m = meshes[saved[j].index];
+		m.triindex = saved[j].offset;
+		m.numtris = saved[j].count;
+	}
+}
+
+// The two lighting passes hide some materials by substituting a transparent
+// additive texture: submit no strips for those materials. Without strips they
+// need no blending either, and an additive mesh, even an empty one, leaves the
+// engine's flat shading on for the meshes after it: they have no flags here.
+void CStudioModelRenderer::StudioDrawLightingPass( int part, int body, unsigned int hidden, int skin )
+{
+	studiohdr_t *hdr = m_pStudioHeader;
+	byte *base = (byte *)hdr;
+	mstudiobodyparts_t *bp = (mstudiobodyparts_t *)( base + hdr->bodypartindex ) + part;
+	if ( bp->nummodels <= 0 || bp->base <= 0 || body < 0 ||
+		skin < 0 || skin >= hdr->numskinfamilies || hdr->numskinref <= 0 )
+	{
+		IEngineStudio.StudioDrawPoints();
+		return;
+	}
+	mstudiomodel_t *model = (mstudiomodel_t *)( base + bp->modelindex ) + ( body / bp->base ) % bp->nummodels;
+	if ( model->nummesh <= 0 || model->nummesh > MAXSTUDIOMESHES )
+	{
+		IEngineStudio.StudioDrawPoints();
+		return;
+	}
+
+	mstudiomesh_t *meshes = (mstudiomesh_t *)( base + model->meshindex );
+	mstudiotexture_t *textures = (mstudiotexture_t *)( base + hdr->textureindex );
+	short *refs = (short *)( base + hdr->skinindex ) + skin * hdr->numskinref;
+	bool hide[MAXSTUDIOMESHES];
+	int savedflags[MAXSTUDIOMESHES];
+	for ( int i = 0; i < model->nummesh; ++i )
+	{
+		int ref = meshes[i].skinref;
+		int t = ref >= 0 && ref < hdr->numskinref ? refs[ref] : -1;
+		hide[i] = t >= 0 && t < hdr->numtextures && textures[t].index == (int)hidden;
+		if ( hide[i] )
+		{
+			savedflags[i] = textures[t].flags;
+			textures[t].flags = 0;
+		}
+	}
+	StudioDrawPointsWithout( model, hide );
+	for ( int i = model->nummesh - 1; i >= 0; --i )	// backwards: meshes can share a texture
+	{
+		if ( hide[i] )
+			textures[ refs[ meshes[i].skinref ] ].flags = savedflags[i];
+	}
+}
+
+/*
+====================
 StudioRenderFinal_Hardware
 
 ====================
@@ -2395,7 +2498,7 @@ void CStudioModelRenderer::StudioRenderFinal_Hardware( void )
 	{
 		IEngineStudio.StudioDrawHulls();
 	}
-	else
+	else if ( !StudioDrawBakedProp() )	// SBO 2.0: env_static baked vertex light
 	{
 		// SBO 2.1: env_entity_glow: a glow target's pose and submodels for the glow pass (not its reflections, nor
 		// the glow shell's second draw)
@@ -2413,7 +2516,10 @@ void CStudioModelRenderer::StudioRenderFinal_Hardware( void )
 			}
 
 			IEngineStudio.GL_SetRenderMode( rendermode );
-			IEngineStudio.StudioDrawPoints();
+			if ( m_iHiddenTexture && ( !s_shadows || !s_shadows->value ) && rendermode == kRenderNormal )
+				StudioDrawLightingPass( i, m_pCurrentEntity->curstate.body, m_iHiddenTexture, m_pCurrentEntity->curstate.skin );
+			else
+				IEngineStudio.StudioDrawPoints();
 			if ( !m_fMirrorPass )	// SBO 2.0: env_mirror: no shadow under a reflection
 				IEngineStudio.GL_StudioDrawShadow();
 		}

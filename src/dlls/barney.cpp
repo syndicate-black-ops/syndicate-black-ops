@@ -80,6 +80,7 @@ public:
 
 	// SBO 2.0 (Featureful key): "bodystate" -1 random, 0 gun holstered (HL), 1 gun drawn
 	int		m_iBodyState;
+	int		m_iFf;	// SBO 2.4.0: "Ff" keyvalue; 1 = don't take damage from allies, as CHGrunt's
 	
 	virtual int		Save( CSave &save );
 	virtual int		Restore( CRestore &restore );
@@ -627,6 +628,13 @@ int CBarney :: TakeDamage( entvars_t* pevInflictor, entvars_t* pevAttacker, floa
 	if ( ScriptInvulnerable() )
 		return 0;
 
+	if ( m_iFf == 1 )
+	{
+		CBaseEntity *pAttacker = CBaseEntity::Instance( pevAttacker );
+		if ( pAttacker && IRelationship( pAttacker ) == R_AL )
+			return 0;
+	}
+
 	// SBO 2.0: XP for damage to a living barney (2 per point), before the damage, as CHGrunt::TakeDamage and
 	// the other monsters give it
 	if ( IsAlive() )
@@ -763,6 +771,11 @@ void CBarney::KeyValue( KeyValueData *pkvd )
 	if ( FStrEq( pkvd->szKeyName, "bodystate" ) )	// SBO 2.0 (Featureful)
 	{
 		m_iBodyState = atoi( pkvd->szValue );
+		pkvd->fHandled = TRUE;
+	}
+	else if ( FStrEq( pkvd->szKeyName, "Ff" ) )
+	{
+		m_iFf = atoi( pkvd->szValue );
 		pkvd->fHandled = TRUE;
 	}
 	else

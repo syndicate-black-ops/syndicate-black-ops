@@ -1,6 +1,7 @@
 """Monster flags and the AI fixes of SBO 2.0 that need the real AI (sight, PVS, the sound list): Prisoner (16),
 MonsterClip (4), Fade Corpse (512), SquadLeader (32); scientist voice pitch per head (b028c82e); func_tank picking the
-best visible player among several (7cd935a0); hearing a player after other players died (03c2ff48, VS#1652)
+best visible player among several (7cd935a0); hearing a player after other players died (03c2ff48, VS#1652); a
+path_corner route that goes on after a way round something
 (GAPS.md tier 2 "AI and monster fixes"). The stub-runner ones (sentry orientation, sentence on a button, maker slot,
 dead pose clamp, triggered dying monster) are map-test cases 100l-100p and 102.
 
@@ -10,7 +11,7 @@ soundent test last): a named monster waits for its trigger (SCHED_WAIT_TRIGGER) 
 from etest import Suite
 
 SUITE = Suite('monster_ai_fixes', 'Monster flags 4 / 16 / 32 / 512, scientist voice pitch, func_tank target choice, '
-              'hearing after deaths', players=3)
+              'hearing after deaths, patrol round a crate', players=3)
 S = SUITE
 
 FL_MONSTERCLIP = 1 << 23
@@ -126,6 +127,36 @@ def scientist_pitch(t):
     kill(t, 'slick', 'luther')
     t.expect.sound('SC_HELLO0', ent='slick', after='go', pitch=(100, 103))
     t.expect.sound('SC_HELLO0', ent='luther', after='go', pitch=(95, 98))
+
+
+@S.test('Patrol round something in the way: the barney goes round the crate, turns at the first path_corner and walks on '
+        'to the second one', players=1, covers=('monster_barney.target', 'path_corner.target'))
+def patrol_detour(t):
+    t.brush('func_wall', size=(48, 48, 64), at=(-60, -150, 0), tex='666CEMENT')
+    t.point('path_corner', targetname='c1', at=(100, -150, 0), target='c2')
+    t.point('path_corner', targetname='c2', at=(100, 100, 0))
+    t.flags('player1', '+FL_NOTARGET')
+    t.teleport('player1', (-200, 200, 0))
+    # the walker is made here: a placed one would set off at the map start. The placed copy precaches the class
+    t.point('monster_barney', targetname='pre', at=(-100, 200, 0), angles='0 270 0')
+    t.point('trigger_relay', targetname='rm', killtarget='pre')
+    t.fire('rm')
+    t.wait(0.2)
+    p = t._abs((-180, -150, 0))
+    t.console('test_create monster_barney %g %g %g 0 target %s spawnflags 16' % (p[0], p[1], p[2], t.name('c1')))
+    t.wait(0.2)
+    name(t, '@monster_barney', 'walker')
+    labels = []
+    for k in range(14):                 # 550 units at a barney's walk
+        t.wait(1.0)
+        labels.append('s%d' % k)
+        t.snap(labels[-1], 'walker', 'origin', 'schedule')
+        t.snap(labels[-1], 'c1', 'origin')
+        t.snap(labels[-1], 'c2', 'origin')
+    kill(t, 'walker')
+    t.flags('player1', '-FL_NOTARGET')
+    t.expect.distance_any(labels, 'walker', 'c1', 0, 60)
+    t.expect.distance(labels[-1], 'walker', 'c2', 0, 40)
 
 
 @S.test('func_tank (Active, automatic) with two players: the nearer one is behind a wall (in the PVS, not visible), '

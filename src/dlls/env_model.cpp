@@ -42,6 +42,7 @@ public:
 	void Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
 	void RoundReset( void );
 	void UpdateOnRemove( void );
+	void Activate( void );	// SBO 2.3: "zones" (every func_prop_zone has spawned)
 	// SBO 2.1 (Spirit of Half-Life): On while it plays its "on" sequence, Off while it is off ("Initially Off")
 	STATE GetState( CBaseEntity *pActivator ) { return ( pev->spawnflags & SF_ENVMODEL_OFF ) ? STATE_OFF : STATE_ON; }
 	int	ObjectCaps( void ) { return CBaseEntity::ObjectCaps() & ~FCAP_ACROSS_TRANSITION; }
@@ -68,6 +69,7 @@ public:
 	BOOL m_bRoundReset;		// SBO 2.0: "round_reset"
 	int m_iSpawnFlags;		// SBO 2.0: the spawnflags of the map (Initially Off is the state)
 	float m_flStartFrame;
+	string_t m_iszZones;	// SBO 2.3: "zones", names of func_prop_zone brushes (env_static.cpp)
 	BOOL m_bHitboxSolid;	// SBO 2.0: collides with its hitboxes (SOLID_BBOX) while on, SOLID_NOT while off
 	int m_iMaterial;		// SBO 2.0: "material" (func_breakable's list): bullet impacts on the hitboxes
 	BOOL m_bMaterialSet;	// SBO 2.0: the map gave "material" (else Cinder Block)
@@ -86,6 +88,7 @@ TYPEDESCRIPTION CEnvModel::m_SaveData[] =
 	DEFINE_FIELD( CEnvModel, m_bRoundReset, FIELD_BOOLEAN ),
 	DEFINE_FIELD( CEnvModel, m_iSpawnFlags, FIELD_INTEGER ),
 	DEFINE_FIELD( CEnvModel, m_flStartFrame, FIELD_FLOAT ),
+	DEFINE_FIELD( CEnvModel, m_iszZones, FIELD_STRING ),
 	DEFINE_FIELD( CEnvModel, m_bHitboxSolid, FIELD_BOOLEAN ),
 	DEFINE_FIELD( CEnvModel, m_iMaterial, FIELD_INTEGER ),
 };
@@ -115,9 +118,25 @@ static char EnvModel_MaterialLetter( int material )
 	return letters[ material ];
 }
 
+// SBO 2.3 (env_static.cpp): env_model "zones"
+void EnvStatic_SetEntityZones( CBaseEntity *pEntity, const char *szNames );
+void EnvStatic_ClearEntityZones( int e );
+
+void CEnvModel::Activate( void )
+{
+	CBaseAnimating::Activate();
+	if ( !FStringNull( m_iszZones ) )
+		EnvStatic_SetEntityZones( this, STRING( m_iszZones ) );
+}
+
 void CEnvModel::KeyValue( KeyValueData *pkvd )
 {
-	if ( FStrEq( pkvd->szKeyName, "m_iszSequence_On" ) )
+	if ( FStrEq( pkvd->szKeyName, "zones" ) )	// SBO 2.3: sent only to players in these func_prop_zone areas
+	{
+		m_iszZones = pkvd->szValue[0] ? ALLOC_STRING( pkvd->szValue ) : iStringNull;
+		pkvd->fHandled = TRUE;
+	}
+	else if ( FStrEq( pkvd->szKeyName, "m_iszSequence_On" ) )
 	{
 		m_iszSequence_On = ALLOC_STRING( pkvd->szValue );
 		pkvd->fHandled = TRUE;
@@ -241,6 +260,7 @@ void CEnvModel::UpdateOnRemove( void )
 	int index = entindex();
 	if ( index > 0 && index < MAX_EDICTS )
 		g_bAlwaysSend[ index ] = FALSE;	// SBO: the slot's next entity is not sent everywhere
+	EnvStatic_ClearEntityZones( index );	// SBO 2.3
 	CBaseAnimating::UpdateOnRemove();
 }
 
@@ -706,4 +726,5 @@ void CEnvModel::UpdateHitboxSolid( void )
 		return;
 	pev->solid = solid;
 	UTIL_SetOrigin( pev, pev->origin );	// relink: in or out of the solid lists
+	MonsterWays_Changed();	// SBO 2.3
 }

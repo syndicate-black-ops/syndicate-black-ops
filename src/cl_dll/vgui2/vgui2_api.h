@@ -50,6 +50,10 @@ bool VGui2_MenuHidesCenterText();
 // SBO 2.0: true if the game folder itself (gamedir, e.g. "syndicate") has the file, not a fallback folder (valve/);
 // also true when it cannot be told (no file system), so callers only act on a sure "no"
 bool VGui2_GameDirHasFile(const char *file);
+// SBO 2.4 (sbo_key_bindings.cpp, docs/DEFAULT_BINDS.md): a player with a config.cfg of his own (ownConfig) gets the
+// default keys of the objectives (H) and the map briefing (B) once, where they are free; remembered in sbomenus.vdf.
+// A new player (false) has them from default.cfg and only gets the mark. Call it after the engine's startup config.
+void VGui2_GiveDefaultKeysOnce(bool ownConfig);
 
 // cdll_int.cpp HUD_Frame(): frame counter for the ESC guard (see client_viewport.cpp).
 void VGui2_Frame();
@@ -291,6 +295,9 @@ void VGui2_Spectator_SetState(const SboSpectatorState &state);
 void VGui2_Spectator_SetSuppressed(bool bSuppressed);
 //! The top of the spectator bars' bottom part (bottom bar, watched player's box) in screen pixels, 0: not shown
 int VGui2_Spectator_BottomTop();
+//! Moves a box (screen pixels) off the spectator bars, the watched player's box and the picture-in-picture, gap pixels
+//! from them; nothing while they are not shown
+void VGui2_Spectator_KeepClear(int &x, int &y, int wide, int tall, int gap);
 
 //-----------------------------------------------------------------------------
 // CS:CZ tutor window (tutor_text_window.cpp; server: src/dlls/tutor.cpp, env_tutor.cpp; docs/TUTOR_PORT.md)

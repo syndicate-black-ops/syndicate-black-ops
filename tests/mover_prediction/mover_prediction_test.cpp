@@ -13,6 +13,7 @@
 #include "movewith_client.h"
 #include "mover_prediction.h"
 
+#include <vector>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -24,7 +25,7 @@
 #define NUM_ENTS	64
 static cl_entity_t s_Ents[ NUM_ENTS ];
 static bool s_bPresent[ NUM_ENTS ];
-static Vector s_Mins[ NUM_ENTS ], s_Maxs[ NUM_ENTS ];	// each entity's box about its origin (no rotation needed here)
+static Vector s_Mins[ NUM_ENTS ], s_Maxs[ NUM_ENTS ];	// each entity's box about its origin
 static model_t s_Brush;
 static model_t s_Models[ NUM_ENTS ];	// each brush entity's model, with its box as the model's bounds
 static double s_flReal = 100.0;
@@ -42,7 +43,8 @@ static void Stub_Con_DPrintf( const char *fmt, ... )
 static int Stub_AddCommand( const char *, void ( * )( void ) ) { return 1; }
 // the engine's client time: the same for all commands of one frame; the absolute time runs on between them
 static double s_flAbsDrift = 0;
-static float Stub_GetClientTime( void ) { return (float)s_flReal; }
+static double s_flClientBehind = 0;	// the client time moves on when the engine reads the frame's packets
+static float Stub_GetClientTime( void ) { return (float)( s_flReal - s_flClientBehind ); }
 static double Stub_GetAbsoluteTime( void ) { s_flAbsDrift += 0.00001; return s_flReal + s_flAbsDrift; }
 static int Stub_Cmd_Argc( void ) { return 0; }
 static const char *Stub_Cmd_Argv( int ) { return ""; }
@@ -78,7 +80,7 @@ static int TestPosition( float *pos, int ( *pfnIgnore )( physent_t *pe ) )
 	for ( int i = 1; i < s_PlayerMove.numphysent; i++ )
 	{
 		physent_t *pe = &s_PlayerMove.physents[i];
-		if ( pe->player || pe->solid == SOLID_NOT || ( pfnIgnore && pfnIgnore( pe ) ) )
+		if ( pe->info <= Stub_GetMaxClients() || pe->solid == SOLID_NOT || ( pfnIgnore && pfnIgnore( pe ) ) )
 			continue;
 		Vector mins = Vector( pe->origin ) + s_Mins[ pe->info ], maxs = Vector( pe->origin ) + s_Maxs[ pe->info ];
 		bool overlap = true;
@@ -96,6 +98,65 @@ static int TestPosition( float *pos, int ( *pfnIgnore )( physent_t *pe ) )
 static int Stub_TestPlayerPositionEx( float *pos, pmtrace_t *ptrace, int ( *pfnIgnore )( physent_t *pe ) )
 {
 	return TestPosition( pos, pfnIgnore );
+}
+
+// A trace of the player's hull (usehull 0, 1: ducked, 2: a point) against one entity's box, as the engine clips a
+// rotated brush model: in the model's frame, against its box grown by the hull there
+static void TraceBox( const physent_t *pe, const Vector &start, const Vector &end, pmtrace_t *tr )
+{
+	float half = s_PlayerMove.usehull == 2 ? 0 : 16, tall = s_PlayerMove.usehull == 2 ? 0 : s_PlayerMove.usehull == 1 ? 18 : 36;
+	float axis[3][3];
+	Stub_AngleVectors( pe->angles, axis[0], axis[1], axis[2] );
+	for ( int k = 0; k < 3; k++ )
+		axis[1][k] = -axis[1][k];
+	float enter = -1, leave = 1, s[3], e[3], sign = 1;
+	int normal = -1;
+	bool startOut = false;
+	for ( int k = 0; k < 3; k++ )
+	{
+		s[k] = DotProduct( start - Vector( pe->origin ), axis[k] );
+		e[k] = DotProduct( end - Vector( pe->origin ), axis[k] );
+		float grow = ( k == 2 ) ? tall : half;
+		for ( int side = 0; side < 2; side++ )
+		{
+			float d1 = side ? s[k] - ( s_Maxs[ pe->info ][k] + grow ) : ( s_Mins[ pe->info ][k] - grow ) - s[k];
+			float d2 = side ? e[k] - ( s_Maxs[ pe->info ][k] + grow ) : ( s_Mins[ pe->info ][k] - grow ) - e[k];
+			if ( d1 >= 0 )
+				startOut = true;
+			if ( d1 >= 0 && d2 >= d1 )
+				return;
+			if ( d1 < 0 && d2 <= 0 )
+				continue;
+			float f = d1 / ( d1 - d2 );
+			if ( d1 > d2 )
+			{
+				if ( f > enter )
+				{
+					enter = f;
+					normal = k;
+					sign = side ? 1.0f : -1.0f;
+				}
+			}
+			else
+			{
+				leave = fminf( leave, f );
+			}
+		}
+	}
+	if ( !startOut )
+	{
+		tr->startsolid = 1;
+		return;
+	}
+	if ( normal < 0 || enter >= leave || enter >= tr->fraction )
+		return;
+	tr->fraction = fmaxf( enter, 0 );
+	tr->ent = (int)( pe - s_PlayerMove.physents );
+	for ( int k = 0; k < 3; k++ )
+	{
+		tr->plane.normal[k] = sign * axis[normal][k];
+		tr->endpos[k] = start[k] + ( end[k] - start[k] ) * tr->fraction;
+	}
 }
 
 // the world: open, or a ceiling at s_flCeiling (a player's top stops there), or a wall at x s_flWallX (his +x side
@@ -124,6 +185,12 @@ static pmtrace_t Stub_PlayerTraceEx( float *start, float *end, int traceFlags, i
 		for ( int k = 0; k < 3; k++ )
 			tr.endpos[k] = start[k] + ( end[k] - start[k] ) * f;
 		tr.ent = 0;
+	}
+	for ( int i = 1; i < s_PlayerMove.numphysent; i++ )
+	{
+		physent_t *pe = &s_PlayerMove.physents[i];
+		if ( pe->info > Stub_GetMaxClients() && pe->solid != SOLID_NOT && !( pfnIgnore && pfnIgnore( pe ) ) )
+			TraceBox( pe, Vector( start[0], start[1], start[2] ), Vector( end[0], end[1], end[2] ), &tr );
 	}
 	return tr;
 }
@@ -175,7 +242,9 @@ static cl_entity_t *Brush( int i, Vector origin, Vector mins, Vector maxs, Vecto
 	return e;
 }
 
-// the physents the engine builds from the received states (once per frame; every command of the frame reuses them)
+// the physents the engine builds from the received states (once per frame; every command of the frame reuses them).
+// It never clears physent_t::player: s_iStalePlayer 1 = every slot held a player before.
+static int s_iStalePlayer = 0;
 static void BuildPhysents( void )
 {
 	s_PlayerMove.numphysent = 1;	// slot 0: the world
@@ -186,6 +255,7 @@ static void BuildPhysents( void )
 			continue;
 		physent_t *pe = &s_PlayerMove.physents[ s_PlayerMove.numphysent++ ];
 		memset( pe, 0, sizeof( *pe ) );
+		pe->player = s_iStalePlayer;
 		pe->info = i;
 		pe->solid = s_Ents[i].curstate.solid;
 		pe->movetype = s_Ents[i].curstate.movetype;
@@ -201,6 +271,17 @@ static int SlotOf( int index )
 		if ( s_PlayerMove.physents[i].info == index )
 			return i;
 	return -1;
+}
+
+// a new state from the server: every entity in it
+static void NewState( void )
+{
+	for ( int i = 1; i < NUM_ENTS; i++ )
+		if ( s_bPresent[i] )
+		{
+			s_Ents[i].curstate.messagenum++;
+			s_Ents[i].curstate.msg_time = (float)s_flReal;
+		}
 }
 
 // one frame's drawing (movewith learns that the map has client-placed children)
@@ -269,7 +350,7 @@ extern "C++" __attribute__(( weak )) void MoverPrediction_CreateEntities( void )
 // a studio parent's attachments (movewith_client.cpp): the brush movers here have none
 extern "C++" __attribute__(( weak )) bool StudioAttachments_ModelSpace( struct cl_entity_s *, int, float * ) { return false; }
 // the drawing clock's view (the same): older sources leave the view where the prediction put it
-extern "C++" __attribute__(( weak )) void MoverPrediction_ViewOrigin( float * ) {}
+extern "C++" __attribute__(( weak )) void MoverPrediction_ViewOrigin( float *, float * ) {}
 
 // a mover's predicted physent pose after one pass of `n` commands of 10 ms starting at startMs; the player stands far
 // away (he doesn't interact with it)
@@ -363,7 +444,7 @@ static void TestTurnEndsAtLinearStop( void )
 	cl_entity_t *e = Brush( 10, Vector( 0, 0, 0 ), Vector( -32, -32, -8 ), Vector( 32, 32, 8 ), Vector( 0, 0, 100 ) );
 	e->curstate.startpos[1] = 90;
 	e->curstate.iuser1 = 3;
-	e->curstate.impacttime = 10;
+	e->curstate.fuser1 = 10;
 	physent_t *pe = NULL;
 	for ( int f = 0; f < 10; f++ )
 	{
@@ -477,6 +558,9 @@ static void TestOtherRiderOnTurntable( void )
 	{
 		s_flReal += 0.05;
 		tt->curstate.angles = Vector( 0.0f, 30.0f + 2.0f * f, 0.0f );	// the server's turntable at the received time
+		float a = ( 30.0f + 2.0f * f ) * (float)M_PI / 180.0f;			// he stands on its top, 40 units out
+		other->curstate.origin = Vector( 40.0f * cosf( a ), 40.0f * sinf( a ), 36.0f );
+		NewState();
 		BuildPhysents();
 		s_PlayerMove.origin = Vector( 120, 0, 36 );		// next to it
 		s_PlayerMove.onground = -1;
@@ -491,7 +575,7 @@ static void TestOtherRiderOnTurntable( void )
 		}
 		tt->origin = tt->curstate.origin;
 		tt->angles = tt->curstate.angles;
-		other->origin = Vector( 40.0f, 0.0f, 36.0f );	// standing on its top, 40 units out
+		other->origin = other->curstate.origin;			// the engine's interpolation: here the received one
 		MoverPrediction_AddEntity( ET_NORMAL, tt );
 		MoverPrediction_CreateEntities();
 	}
@@ -499,8 +583,8 @@ static void TestOtherRiderOnTurntable( void )
 	float dyaw = atan2f( other->origin[1], other->origin[0] ) * 180.0f / (float)M_PI;
 	float r = sqrtf( other->origin[0] * other->origin[0] + other->origin[1] * other->origin[1] );
 	CHECK( turned > 5, "the turntable is drawn at its predicted pose (%.1f degrees ahead of the engine's)", turned );
-	CHECK( fabsf( dyaw - turned ) < 0.5f && fabsf( r - 40 ) < 0.5f, "the player on it is drawn turned with it: %.1f degrees round, radius %.1f (expected %.1f, 40)",
-		dyaw, r, turned );
+	CHECK( fabsf( dyaw - tt->angles[1] ) < 0.5f && fabsf( r - 40 ) < 0.5f, "the player on it is drawn turned with it: %.1f degrees round, radius %.1f (expected %.1f, 40)",
+		dyaw, r, tt->angles[1] );
 }
 
 // R23, a carry cut short: a deck carries the player +x toward a world wall while a rail of the same chain behind him
@@ -525,6 +609,13 @@ static void TestCarryCutByWall( void )
 
 // R34: another player standing on the low part of a tilted deck (a drawbridge turning about x, rolled 20 degrees) is
 // drawn moved with it: what counts is the deck's top under his feet, not the box's highest corner
+static Vector OnDeck( const cl_entity_t *deck, const Vector &angles, const Vector &local, float up )
+{
+	float fw[3], rt[3], u[3];
+	Stub_AngleVectors( angles, fw, rt, u );
+	return Vector( deck->curstate.origin ) + Vector( fw ) * local.x - Vector( rt ) * local.y + Vector( u ) * ( local.z + up );
+}
+
 static void OtherRiderOnTiltedDeck( float tilt )
 {
 	Reset();
@@ -541,6 +632,9 @@ static void OtherRiderOnTiltedDeck( float tilt )
 	{
 		s_flReal += 0.05;
 		deck->curstate.angles = Vector( 0.0f, 0.0f, tilt + 0.5f * f );
+		// the engine clips his box in the deck's frame: his middle rests 36 units above the face, along its normal
+		other->curstate.origin = OnDeck( deck, deck->curstate.angles, feetLocal, 36.0f );
+		NewState();
 		BuildPhysents();
 		s_PlayerMove.origin = Vector( 0, -60, 36 );		// at the hinge, next to it
 		s_PlayerMove.onground = -1;
@@ -555,34 +649,23 @@ static void OtherRiderOnTiltedDeck( float tilt )
 		}
 		deck->origin = deck->curstate.origin;
 		deck->angles = deck->curstate.angles;
-		float fw[3], rt[3], up[3];
-		Stub_AngleVectors( deck->angles, fw, rt, up );
-		// his box rests on its lowest edge: the middle of his feet is 16 x tan(slope) above the face, straight up
-		float slope = acosf( fminf( 1.0f, fabsf( up[2] ) ) );
-		Vector feet = Vector( fw ) * feetLocal.x - Vector( rt ) * feetLocal.y + Vector( up ) * feetLocal.z
-			+ Vector( 0.0f, 0.0f, 16.0f * tanf( slope ) );
-		other->origin = feet + Vector( 0, 0, 36 );
+		other->origin = other->curstate.origin;
 		MoverPrediction_AddEntity( ET_NORMAL, deck );
 		MoverPrediction_CreateEntities();
 	}
+	// his feet move with the deck (their place in the deck's frame, turned by the deck's predicted turn) and he stays
+	// upright: expected from where he stood at the engine's pose, turned with the deck
 	float fw[3], rt[3], up[3];
 	Stub_AngleVectors( deck->angles, fw, rt, up );
-	float slopeNow = acosf( fminf( 1.0f, fabsf( up[2] ) ) );
-	// his feet move with the deck (the point of the face under him, turned by the deck's predicted turn) and he stays
-	// upright: expected from where he stood at the engine's pose, turned with the deck
-	(void)slopeNow;
 	float fwI[3], rtI[3], upI[3];
 	Stub_AngleVectors( deck->curstate.angles, fwI, rtI, upI );
-	float slopeI = acosf( fminf( 1.0f, fabsf( upI[2] ) ) );
-	Vector feetI = Vector( fwI ) * feetLocal.x - Vector( rtI ) * feetLocal.y + Vector( upI ) * feetLocal.z
-		+ Vector( 0.0f, 0.0f, 16.0f * tanf( slopeI ) );
-	// in the deck's frame at the engine's pose, then out at the drawn pose
-	Vector dI = feetI - Vector( deck->curstate.origin );
+	Vector dI = Vector( other->curstate.origin ) - Vector( 0, 0, 36 ) - Vector( deck->curstate.origin );
 	Vector loc( DotProduct( dI, Vector( fwI ) ), -DotProduct( dI, Vector( rtI ) ), DotProduct( dI, Vector( upI ) ) );
 	Vector expect = Vector( deck->origin ) + Vector( fw ) * loc.x - Vector( rt ) * loc.y + Vector( up ) * loc.z + Vector( 0, 0, 36 );
 	float rolled = deck->angles[2] - deck->curstate.angles[2];
 	CHECK( rolled > 1, "tilted %.0f: the deck is drawn at its predicted pose (%.1f degrees ahead)", tilt, rolled );
-	CHECK( ( Vector( other->origin ) - expect ).Length() < 0.6f, "tilted %.0f: the player on its low part is drawn with it: off by %.2f",
+	// (his place is the one of 0.1 s ago, as the engine draws him: 1 degree of tilt earlier, which is 0.6 units)
+	CHECK( ( Vector( other->origin ) - expect ).Length() < 1.0f, "tilted %.0f: the player on its low part is drawn with it: off by %.2f",
 		tilt, ( Vector( other->origin ) - expect ).Length() );
 }
 
@@ -637,6 +720,83 @@ static void TestDebugLineReportsPass( void )
 	CHECK( p && fabsf( lead - 0.29f ) < 0.02f, "the developer line reports the whole pass: \"%s\"", s_szLastDPrint );
 }
 
+// A lift that is a small room (a floor, a roof, a wall behind his back: movewith children of a mover beside it), going
+// down at 200 u/s, and the local player next to it. Another player in it is drawn on its floor, also while he jumps;
+// one standing still beside it, and one who walked off, are left where the engine has them.
+static void TestOtherRiderInRoom( void )
+{
+	Reset();
+	cl_entity_t *root = Brush( 10, Vector( 200, 0, 0 ), Vector( -8, -8, -8 ), Vector( 8, 8, 8 ), Vector( 0, 0, -200 ) );
+	cl_entity_t *part[3];
+	part[0] = Brush( 11, Vector( -200, 0, 0 ), Vector( -64, -64, -8 ), Vector( 64, 64, 0 ), Vector( 0, 0, 0 ), 10 );
+	part[1] = Brush( 12, Vector( -200, 0, 0 ), Vector( -64, -64, 128 ), Vector( 64, 64, 136 ), Vector( 0, 0, 0 ), 10 );
+	part[2] = Brush( 13, Vector( -200, 0, 0 ), Vector( -64, -64, 0 ), Vector( -56, 64, 128 ), Vector( 0, 0, 0 ), 10 );
+	s_bPresent[1] = true;
+	s_Ents[1].player = 1;
+	cl_entity_t *other[3];
+	for ( int p = 0; p < 3; p++ )
+	{
+		other[p] = &s_Ents[2 + p];
+		s_bPresent[2 + p] = true;
+		other[p]->player = 1;
+		other[p]->model = &s_Brush;
+	}
+	DrawFrame();
+
+	float over[3] = { 0, 0, 0 }, jumping = 0, moved = 0;
+	for ( int f = 0; f < 30; f++ )
+	{
+		s_flReal += 0.05;
+		root->curstate.origin = Vector( 200.0f, 0.0f, -10.0f * f );
+		float floorZ = -10.0f * f, jump = ( f >= 14 && f < 18 ) ? 30.0f : 0.0f;
+		other[0]->curstate.origin = Vector( -40.0f, 0.0f, floorZ + 36 + jump );	// his back at the wall; jumps
+		other[1]->curstate.origin = Vector( 0.0f, 120.0f, 36.0f );				// on the world beside it
+		other[2]->curstate.origin = Vector( f < 20 ? 20.0f : 100.0f, 0.0f, f < 20 ? floorZ + 36 : -164.0f );	// walks off
+		NewState();
+		BuildPhysents();
+		s_PlayerMove.origin = Vector( 240.0f, 0.0f, floorZ + 36 );	// near the root
+		s_PlayerMove.onground = -1;
+		s_PlayerMove.time = (float)( 12000 + f * 50 );
+		for ( int k = 0; k < 30; k++ )
+		{
+			MoverPrediction_PlaceMovers( &s_PlayerMove );
+			MoveWith_PlayerMove( &s_PlayerMove );
+			MoverPrediction_MovePlayer( &s_PlayerMove );
+			MoverPrediction_PostMove( &s_PlayerMove );
+			s_PlayerMove.time += 10;
+		}
+		root->origin = root->curstate.origin;
+		for ( int p = 0; p < 3; p++ )
+			other[p]->origin = other[p]->curstate.origin;
+		MoverPrediction_AddEntity( ET_NORMAL, root );
+		MoveWith_AddEntity( ET_NORMAL, root );
+		for ( int k = 0; k < 3; k++ )
+		{
+			part[k]->origin = part[k]->curstate.origin;
+			MoveWith_AddEntity( ET_NORMAL, part[k] );
+		}
+		MoveWith_CreateEntities();
+		MoverPrediction_CreateEntities();
+
+		float drawnFloor = part[0]->origin[2];
+		if ( f == 12 )
+		{
+			moved = floorZ - drawnFloor;
+			for ( int p = 0; p < 3; p++ )
+				over[p] = other[p]->origin[2] - 36 - ( p == 1 ? 0 : drawnFloor );
+		}
+		if ( f == 16 )
+			jumping = other[0]->origin[2] - 36 - drawnFloor;
+	}
+	CHECK( moved > 40, "the room is drawn at its predicted pose (%.1f below the engine's)", moved );
+	CHECK( fabsf( over[0] ) < 0.5f, "a rider under a roof, a wall at his back, is drawn on its floor: %.1f over it", over[0] );
+	CHECK( fabsf( over[2] ) < 0.5f, "a rider in the middle too: %.1f over it", over[2] );
+	CHECK( fabsf( over[1] ) < 0.1f, "one beside it stays where he stands: moved %.1f", over[1] );
+	CHECK( fabsf( jumping - 30 ) < 0.5f, "a rider who jumps is drawn as high over the floor as he is: %.1f, expected 30", jumping );
+	CHECK( ( Vector( other[2]->origin ) - Vector( other[2]->curstate.origin ) ).Length() < 0.1f,
+		"one who walked off is drawn where the engine has him" );
+}
+
 static void TestReversalNoSnap( void )
 {
 	ReversalCase( false );
@@ -661,6 +821,8 @@ static void TestOtherRiderDrawnOnMover( void )
 	{
 		s_flReal += 0.05;
 		lift->curstate.origin = Vector( 0.0f, 0.0f, 5.0f * f );	// the server's lift, 100 u/s, at the received time
+		other->curstate.origin = Vector( 10.0f, 0.0f, 5.0f * f + 36 );		// his feet on its top
+		NewState();
 		BuildPhysents();
 		s_PlayerMove.origin = Vector( 100, 0, 36 );		// next to the lift
 		s_PlayerMove.onground = -1;
@@ -720,7 +882,8 @@ static void TestDrawnSmoothAtJitter( void )
 		MoverPrediction_AddEntity( ET_NORMAL, deck );
 		MoverPrediction_CreateEntities();
 		float view[3] = { s_PlayerMove.origin[0], s_PlayerMove.origin[1], s_PlayerMove.origin[2] };
-		MoverPrediction_ViewOrigin( view );
+		float rise;
+		MoverPrediction_ViewOrigin( view, &rise );
 		if ( f >= 40 )
 		{
 			float step = deck->origin[0] - lastDrawn;
@@ -776,6 +939,497 @@ static void TestRiderOnChildDrawsRoot( void )
 	CHECK( fabsf( gap ) < 3, "the deck is drawn under his predicted feet: feet %.1f above its top", gap );
 }
 
+// A rider's view (docs/MOVER_PREDICTION.md "A rider's view"). A lift and a player on it, on a server and on a client
+// with this delay each way: the server moves the lift every 9 ms and runs the commands that have arrived, a state goes
+// out every 18 ms; the client makes a command every 10 ms frame. As in the engine it predicts the ones not acknowledged
+// when it has made one (CL_Move) and again when a state arrives (CL_RedoPrediction), and the origin for the view is
+// behind the predicted player for 0.1 s after every error over 0.25 units (CL_CheckPredictionError, CL_PredictMove).
+// The stair smoothing is V_CalcNormalRefdef's.
+struct ride_t
+{
+	// the ride
+	double	delay;			// s, one way
+	float	speed;			// of the lift, up (+) or down (-)
+	double	start, stop;	// s: when it moves
+	int		jump;			// the command he jumps with (-1: none)
+	int		push;			// the server's frame another player pushes him 10 units along x in (-1: none)
+
+	// what came out
+	float	worstFeet;		// grounded: the eye's height over the drawn floor, off from where it belongs by at most this
+	float	worstStep;		// the largest change of the eye's height over the drawn floor in one frame while he is grounded
+	float	worstEyeStep;	// the largest change of the eye's height in the world in one frame
+	float	worstPushStep;	// the same for x
+	float	lastX;
+	bool	bodyOff;		// his own body (third person) was not where his view is
+};
+
+static ride_t RideOf( double delay, float speed, int jump, int push )
+{
+	ride_t r;
+	memset( &r, 0, sizeof( r ) );
+	r.delay = delay;
+	r.speed = speed;
+	r.start = 1.0;
+	r.stop = 3.0;
+	r.jump = jump;
+	r.push = push;
+	return r;
+}
+
+struct ride_player_t
+{
+	Vector	origin;
+	float	vz;
+	bool	grounded;
+};
+
+static float RideLift( const ride_t *r, double t )
+{
+	double moved = ( t < r->start ) ? 0 : fmin( t, r->stop ) - r->start;
+	return (float)( r->speed * moved );
+}
+
+#define RIDE_FEET	36.03125f	// of his origin over the floor he stands on: the engine keeps 1/32 unit between them
+
+// his own move for a command, on a floor at this height: in the air while he goes up faster than 180 u/s, and the last
+// 2 units down to a floor are taken in one step (PM_CatagorizePosition)
+static void RideMove( ride_player_t *p, bool jump, float floorZ )
+{
+	if ( p->grounded && jump )
+	{
+		p->grounded = false;
+		p->vz = 268;
+	}
+	if ( !p->grounded )
+	{
+		p->origin.z += p->vz * 0.01f;
+		p->vz -= 8;
+		if ( p->vz <= 180 && p->origin.z - RIDE_FEET <= floorZ + 2 )
+			p->grounded = true;
+	}
+	if ( p->grounded )
+	{
+		p->origin.z = floorZ + RIDE_FEET;
+		p->vz = 0;
+	}
+}
+
+struct ride_state_t
+{
+	double			sent;
+	float			lift;
+	bool			moving;
+	ride_player_t	player;
+	int				ack;	// the newest command the server had run
+};
+
+// the client predicts the commands after the acknowledged one up to this one
+static ride_player_t RidePredict( const ride_t *r, const ride_state_t *s, int newest, ride_player_t *predicted )
+{
+	ride_player_t p = s->player;
+	if ( s->ack >= newest )
+		return p;
+
+	BuildPhysents();
+	s_PlayerMove.origin = p.origin;
+	s_PlayerMove.onground = p.grounded ? SlotOf( 10 ) : -1;
+	s_PlayerMove.time = (float)( ( 100.0 + s->sent ) * 1000.0 );
+	s_PlayerMove.cmd.msec = 10;
+	for ( int k = s->ack + 1; k <= newest; k++ )
+	{
+		MoverPrediction_PlaceMovers( &s_PlayerMove );
+		MoveWith_PlayerMove( &s_PlayerMove );
+		MoverPrediction_MovePlayer( &s_PlayerMove );
+		p.origin = s_PlayerMove.origin;
+		RideMove( &p, k == r->jump, s_PlayerMove.physents[ SlotOf( 10 ) ].origin[2] );
+		s_PlayerMove.origin = p.origin;
+		s_PlayerMove.onground = p.grounded ? SlotOf( 10 ) : -1;
+		MoverPrediction_PostMove( &s_PlayerMove );
+		s_PlayerMove.time += 10;
+		predicted[k] = p;
+	}
+	return p;
+}
+
+static void Ride( ride_t *r )
+{
+	Reset();
+	cl_entity_t *lift = Brush( 10, Vector( 0, 0, 0 ), Vector( -64, -64, -16 ), Vector( 64, 64, 0 ), Vector( 0, 0, 0 ) );
+	s_bPresent[1] = true;
+	s_Ents[1].player = 1;
+
+	const int frames = 400;
+	static ride_player_t predicted[frames + 1];		// after each command, as last predicted
+	static ride_state_t states[512];
+	int numStates = 0, current = -1, serverFrame = 0, ran = -1;
+	ride_player_t server = { Vector( 0.0f, 0.0f, RIDE_FEET ), 0, true };
+	float serverLift = 0;
+
+	Vector engine = server.origin;	// pparams->simorg
+	float correction = 0, oldz = RIDE_FEET, lastEye = 0, lastOver = 0;
+	bool lastGrounded = false;
+	r->worstFeet = r->worstStep = r->worstEyeStep = r->worstPushStep = 0;
+
+	for ( int f = 0; f < frames; f++ )
+	{
+		double now = f * 0.010;
+		s_flReal = 500.0 + now;
+
+		// the server up to now
+		for ( ; serverFrame * 0.009 <= now; serverFrame++ )
+		{
+			double t = serverFrame * 0.009;
+			float z = RideLift( r, t );
+			if ( server.grounded || server.origin.z - RIDE_FEET < z )	// it carries him, or runs into him
+				server.origin.z += z - serverLift;
+			serverLift = z;
+			if ( serverFrame == r->push )
+				server.origin.x += 10;
+			while ( ran < f && ( ran + 1 ) * 0.010 + r->delay <= t )
+			{
+				ran++;
+				RideMove( &server, ran == r->jump, serverLift );
+			}
+			if ( ( serverFrame & 1 ) == 0 && numStates < 512 )
+			{
+				ride_state_t s = { t, serverLift, t >= r->start && t < r->stop, server, ran };
+				states[numStates++] = s;
+			}
+		}
+
+		// the command of this frame
+		ride_player_t p = server;
+		if ( current >= 0 )
+		{
+			s_flClientBehind = 0.010;
+			p = RidePredict( r, &states[current], f, predicted );
+			s_flClientBehind = 0;
+			correction = fmaxf( 0, correction - 0.010f );
+			engine = engine + ( p.origin - engine ) * ( 1 - correction / 0.1f );
+		}
+
+		// the newest state that has arrived
+		int newest = current;
+		while ( newest + 1 < numStates && states[newest + 1].sent + r->delay <= now )
+			newest++;
+		if ( newest < 0 )
+			continue;
+		if ( newest != current )
+		{
+			current = newest;
+			const ride_state_t *s = &states[current];
+			s_Ents[10].curstate.messagenum = s_Ents[1].curstate.messagenum = current + 1;
+			lift->curstate.origin = Vector( 0.0f, 0.0f, s->lift );
+			lift->curstate.basevelocity = Vector( 0.0f, 0.0f, s->moving ? r->speed : 0.0f );
+			lift->curstate.iuser1 = s->moving ? 1 : 0;
+			lift->curstate.fuser1 = s->moving ? fabsf( RideLift( r, r->stop ) ) : 0;
+
+			p = RidePredict( r, s, f, predicted );
+			engine = engine + ( p.origin - engine ) * ( 1 - correction / 0.1f );
+			if ( s->ack >= 0 && ( Vector( s->player.origin ) - predicted[s->ack].origin ).Length() > 0.25f )
+				correction = 0.1f;
+		}
+
+		// drawn, and the view
+		lift->origin = lift->curstate.origin;
+		MoverPrediction_AddEntity( ET_NORMAL, lift );
+		MoverPrediction_CreateEntities();
+		float view[3] = { engine.x, engine.y, engine.z };
+		float rise = 0;
+		s_Ents[1].origin = engine;
+		MoverPrediction_ViewOrigin( view, &rise );
+		if ( s_Ents[1].origin[2] != view[2] )
+			r->bodyOff = true;
+
+		oldz += rise;
+		if ( p.grounded && view[2] - oldz > 0 )
+		{
+			oldz = fminf( oldz + 0.010f * 150, view[2] );
+			oldz = fmaxf( oldz, view[2] - 18 );
+		}
+		else
+		{
+			oldz = view[2];
+		}
+		float eye = oldz + 28, over = eye - lift->origin[2] - ( RIDE_FEET + 28 );
+
+		if ( f >= 30 )		// the first frames: the drawing blends in
+		{
+			if ( p.grounded && lastGrounded )
+			{
+				r->worstStep = fmaxf( r->worstStep, fabsf( over - lastOver ) );
+				if ( r->jump < 0 )
+					r->worstFeet = fmaxf( r->worstFeet, fabsf( over ) );
+			}
+			r->worstEyeStep = fmaxf( r->worstEyeStep, fabsf( eye - lastEye ) );
+			r->worstPushStep = fmaxf( r->worstPushStep, fabsf( view[0] - r->lastX ) );
+		}
+		lastEye = eye;
+		lastOver = over;
+		lastGrounded = p.grounded;
+		r->lastX = view[0];
+	}
+}
+
+static void TestRiderView( void )
+{
+	const double delays[] = { 0, 0.030, 0.060, 0.150 };
+	for ( int d = 0; d < 4; d++ )
+	{
+		for ( int up = 0; up < 2; up++ )
+		{
+			// a ride of 2 s at 256 u/s, from its start to its stop
+			ride_t r = RideOf( delays[d], up ? 256.0f : -256.0f, -1, -1 );
+			Ride( &r );
+			CHECK( r.worstFeet < 1.0f, "%d ms, %s: the eye stays 64 units over the lift's drawn floor: off by %.2f",
+				(int)( delays[d] * 2000 ), up ? "up" : "down", r.worstFeet );
+			CHECK( !r.bodyOff, "%d ms, %s: his own body is where his view is", (int)( delays[d] * 2000 ), up ? "up" : "down" );
+			CHECK( r.worstEyeStep < 8.0f, "%d ms, %s: it moves with the lift (2.6 units a frame, twice that while it catches up): largest step %.2f",
+				(int)( delays[d] * 2000 ), up ? "up" : "down", r.worstEyeStep );
+
+			// a jump on it: he falls up to 7.7 units a frame and takes the last 2 in one step; no step beyond that
+			ride_t j = RideOf( delays[d], up ? 256.0f : -256.0f, 150, -1 );
+			Ride( &j );
+			CHECK( j.worstEyeStep < 10.0f, "%d ms, %s: a jump on it: largest step of the eye %.2f", (int)( delays[d] * 2000 ),
+				up ? "up" : "down", j.worstEyeStep );
+		}
+
+		// another player pushes him 10 units aside: seen as a glide over 0.1 s, not as a jump, and he gets there
+		ride_t p = RideOf( delays[d], 256.0f, -1, 200 );
+		Ride( &p );
+		CHECK( p.worstPushStep < 3.5f, "%d ms: pushed 10 units on the lift: largest step %.2f", (int)( delays[d] * 2000 ), p.worstPushStep );
+		CHECK( fabsf( p.lastX - 10 ) < 0.1f, "%d ms: and the view is where he was pushed to: %.2f", (int)( delays[d] * 2000 ), p.lastX );
+	}
+}
+
+// A train on path_tracks as the server moves it (CFuncTrackTrain::Next, every 10 ms): it steers for the point 0.1 s
+// ahead on its track and turns to the one its length ahead, by a tenth of a second's share of the angle left.
+struct track_t { double p[3]; double speed; };
+struct track_train_t
+{
+	const track_t *nodes;
+	int		count;			// path_tracks in use (a disabled one ends the track)
+	int		node;			// the one behind it
+	double	origin[3], angles[2], velocity[3], turn[2], speed;	// angles: pitch, yaw
+	bool	stopped;
+};
+
+static const double TRACK_LENGTH = 50;
+
+static double TrackAngle( double a, double b ) { return remainder( a - b, 360 ); }
+
+// the point dist ahead on the track; the path_track behind it (-1: the end, unless it only looks)
+static int TrackAhead( const track_train_t *t, double dist, bool look, double *out )
+{
+	double from[3] = { t->origin[0], t->origin[1], t->origin[2] };
+	for ( int i = t->node; ; i++ )
+	{
+		double d[3], len = 0;
+		const bool end = i + 1 >= t->count;
+		if ( end && !look )
+		{
+			memcpy( out, from, sizeof( from ) );
+			return -1;
+		}
+		for ( int k = 0; k < 3; k++ )
+		{
+			d[k] = end ? t->nodes[i].p[k] - t->nodes[i - 1].p[k] : t->nodes[i + 1].p[k] - from[k];
+			len += d[k] * d[k];
+		}
+		len = sqrt( len );
+		if ( end || len > dist )
+		{
+			for ( int k = 0; k < 3; k++ )
+				out[k] = from[k] + d[k] * dist / len;
+			return i;
+		}
+		dist -= len;
+		memcpy( from, t->nodes[i + 1].p, sizeof( from ) );
+	}
+}
+
+// its turn to the point its length ahead
+static void TrackTurn( const track_train_t *t, double *turn )
+{
+	double front[3];
+	TrackAhead( t, TRACK_LENGTH, true, front );
+	double d[3] = { front[0] - t->origin[0], front[1] - t->origin[1], front[2] - t->origin[2] };
+	turn[0] = TrackAngle( atan2( d[2], hypot( d[0], d[1] ) ) * 180 / M_PI, t->angles[0] ) * 10;
+	turn[1] = TrackAngle( atan2( d[1], d[0] ) * 180 / M_PI + 180, t->angles[1] ) * 10;
+}
+
+static void TrackNext( track_train_t *t )
+{
+	double next[3];
+	memset( t->velocity, 0, sizeof( t->velocity ) );
+	memset( t->turn, 0, sizeof( t->turn ) );
+	if ( t->stopped )
+		return;
+
+	int node = TrackAhead( t, t->speed * 0.1, false, next );
+	for ( int k = 0; k < 3; k++ )
+		t->velocity[k] = ( next[k] - t->origin[k] ) * 10;
+	if ( node < 0 )
+	{
+		// it reaches the end at its speed
+		double left = sqrt( t->velocity[0] * t->velocity[0] + t->velocity[1] * t->velocity[1] + t->velocity[2] * t->velocity[2] ) / 10;
+		if ( left < t->speed * 0.01 )
+			t->stopped = true;
+		else
+			for ( int k = 0; k < 3; k++ )
+				t->velocity[k] *= t->speed * 0.1 / left;
+		if ( t->stopped )
+			memset( t->velocity, 0, sizeof( t->velocity ) );
+		return;
+	}
+	TrackTurn( t, t->turn );
+	if ( node != t->node && t->nodes[node].speed != 0 )
+		t->speed = t->nodes[node].speed;
+	t->node = node;
+}
+
+static void TrackStep( track_train_t *t )
+{
+	for ( int k = 0; k < 3; k++ )
+		t->origin[k] += t->velocity[k] * 0.01;
+	for ( int k = 0; k < 2; k++ )
+		t->angles[k] += t->turn[k] * 0.01;
+	TrackNext( t );
+}
+
+// the state the server sends of it (MoverPrediction_FillState, CFuncTrackTrain::MoverCourse), as delta.lst encodes it
+static float TrackSent( double v ) { return (float)( floor( v * 8 + 0.5 ) / 8 ); }
+static void TrackState( const track_train_t *t, bool announce, entity_state_t *st )
+{
+	st->origin = Vector( TrackSent( t->origin[0] ), TrackSent( t->origin[1] ), TrackSent( t->origin[2] ) );
+	st->angles = Vector( (float)t->angles[0], (float)t->angles[1], 0.0f );
+	st->basevelocity = Vector( TrackSent( t->velocity[0] ), TrackSent( t->velocity[1] ), TrackSent( t->velocity[2] ) );
+	st->startpos = Vector( TrackSent( t->turn[0] ), TrackSent( t->turn[1] ), 0.0f );
+	st->endpos = Vector( 0, 0, 0 );
+	st->iuser1 = 0;
+	st->fuser1 = st->fuser2 = 0;
+	if ( !announce || t->stopped || ( !t->velocity[0] && !t->velocity[1] && !t->velocity[2] ) || t->node + 1 >= t->count )
+		return;
+
+	const double *to = t->nodes[t->node + 1].p;
+	double d[3] = { to[0] - t->origin[0], to[1] - t->origin[1], to[2] - t->origin[2] }, turn[2], change[3];
+	double len = sqrt( d[0] * d[0] + d[1] * d[1] + d[2] * d[2] );
+	if ( len <= 0 )
+		return;
+	TrackTurn( t, turn );
+	st->basevelocity = Vector( TrackSent( d[0] / len * t->speed ), TrackSent( d[1] / len * t->speed ), TrackSent( d[2] / len * t->speed ) );
+	st->startpos = Vector( TrackSent( turn[0] ), TrackSent( turn[1] ), 0.0f );
+	const bool more = t->node + 2 < t->count;
+	for ( int k = 0; k < 3; k++ )
+		change[k] = to[k] - ( more ? d[k] / len * fmin( t->speed * 0.1, len ) : 0 );
+	if ( more )
+	{
+		const double *then = t->nodes[t->node + 2].p;
+		double a[3] = { then[0] - change[0], then[1] - change[1], then[2] - change[2] };
+		double al = sqrt( a[0] * a[0] + a[1] * a[1] + a[2] * a[2] );
+		double speed = t->nodes[t->node + 1].speed != 0 ? t->nodes[t->node + 1].speed : t->speed;
+		st->endpos = Vector( TrackSent( a[0] / al * speed ), TrackSent( a[1] / al * speed ), TrackSent( a[2] / al * speed ) );
+	}
+	Vector dir = st->basevelocity.Normalize();
+	st->fuser1 = TrackSent( change[0] * dir[0] + change[1] * dir[1] + change[2] * dir[2] );
+	st->fuser2 = (float)TRACK_LENGTH;
+	st->iuser1 = 1 | 4 | 8;
+}
+
+static const track_t s_Tracks[] =
+{
+	{ { 0, 0, 0 }, 200 }, { { 400, 0, 0 }, 300 }, { { 700, 400, 0 }, 300 }, { { 700, 900, 150 }, 500 },
+	{ { 200, 1400, 150 }, 125 }, { { 200, 1700, 150 }, 0 }
+};
+
+enum { TRACK_RIDE, TRACK_CUT, TRACK_SLOWER, TRACK_BLOCKED };
+
+// how far the predicted train is off the server's at that command's time, on the way and once it stands
+struct track_error_t { double way, pitch, yaw, end; };
+
+static track_error_t TrackRide( bool announce, int event )
+{
+	Reset();
+	cl_entity_t *e = Brush( 10, Vector( 0, 0, 0 ), Vector( -64, -64, -8 ), Vector( 64, 64, 8 ), Vector( 0, 0, 0 ) );
+	track_train_t t;
+	memset( &t, 0, sizeof( t ) );
+	t.nodes = s_Tracks;
+	t.count = 6;
+	t.speed = s_Tracks[0].speed;
+	t.angles[1] = 180;
+	TrackNext( &t );
+
+	std::vector<track_train_t> way;
+	bool done = false;
+	for ( int i = 0; i < 1600; i++ )
+	{
+		way.push_back( t );
+		TrackStep( &t );
+		// 2: the corner at (700,400) is where the train goes on to the next track within the next 20 ms
+		double left = hypot( 700 - t.origin[0], 400 - t.origin[1] );
+		if ( !done && t.node == 1 && left < 300 * 0.12 )
+		{
+			done = true;
+			if ( event == TRACK_CUT )
+				t.count = 3;		// the path_track behind the corner is disabled: the train ends at the corner
+			else if ( event == TRACK_SLOWER )
+				t.speed = 60;
+			else if ( event == TRACK_BLOCKED )
+				t.stopped = true;
+			TrackNext( &t );
+		}
+	}
+
+	track_error_t err = { 0, 0, 0, 0 };
+	const int commands = 12;		// the newest is 110 ms ahead
+	for ( size_t i = 0; i + commands < way.size(); i++ )
+	{
+		s_flReal += 0.01;
+		TrackState( &way[i], announce, &e->curstate );
+		const physent_t *pe = PassFarAway( 10, 1000 + i * 10.0, commands );
+		const track_train_t *w = &way[i + commands - 1];
+		double off = 0;
+		for ( int k = 0; k < 3; k++ )
+			off += ( pe->origin[k] - w->origin[k] ) * ( pe->origin[k] - w->origin[k] );
+		off = sqrt( off );
+		if ( i > 60 )		// the lead has grown
+		{
+			err.way = fmax( err.way, off );
+			err.pitch = fmax( err.pitch, fabs( TrackAngle( pe->angles[0], w->angles[0] ) ) );
+			err.yaw = fmax( err.yaw, fabs( TrackAngle( pe->angles[1], w->angles[1] ) ) );
+		}
+		err.end = off;
+	}
+	return err;
+}
+
+// A func_tracktrain: the server says where it goes on to the next path_track. The client follows it round the corners,
+// up the slope and to the end; a train cut short, slowed or blocked right at the announced corner is no further off
+// than one that announces nothing (a server without this, and what the clients did before), and is right in the end.
+static void TestTrainOnTracks( void )
+{
+	track_error_t plain = TrackRide( false, TRACK_RIDE ), told = TrackRide( true, TRACK_RIDE );
+	CHECK( plain.way > 20 && plain.yaw > 15, "not announced, the train is off in the corners: %.1f units, turn %.1f", plain.way, plain.yaw );
+	printf( "  a train round corners and up a slope: off by at most %.1f units, turn %.1f, pitch %.1f (not announced: %.1f, %.1f, %.1f)\n",
+		told.way, told.yaw, told.pitch, plain.way, plain.yaw, plain.pitch );
+	// the server goes on to the next track at the frame after it sees it: a frame or two of the change of speed
+	CHECK( told.way < 7, "announced, the train is where the server has it: off by %.1f units", told.way );
+	CHECK( told.yaw < 6, "it turns as on the server: off by %.1f", told.yaw );
+	CHECK( told.pitch < 3, "it pitches as on the server: off by %.1f", told.pitch );
+	CHECK( told.end < 0.3 && plain.end < 0.3, "it stands at the end of the track: off by %.2f, %.2f", told.end, plain.end );
+
+	static const char *names[] = { "", "the next track disabled", "slowed down", "blocked" };
+	for ( int event = TRACK_CUT; event <= TRACK_BLOCKED; event++ )
+	{
+		plain = TrackRide( false, event );
+		told = TrackRide( true, event );
+		printf( "  a train %s at the corner: off by at most %.1f units, turn %.1f (not announced: %.1f, %.1f)\n", names[event],
+			told.way, told.yaw, plain.way, plain.yaw );
+		CHECK( told.way <= plain.way + 1, "%s: off by %.1f units, not announced %.1f", names[event], told.way, plain.way );
+		CHECK( told.end < 0.3, "%s: right in the end: off by %.2f", names[event], told.end );
+	}
+}
+
 int main( void )
 {
 	TestDeckCarries();
@@ -791,7 +1445,17 @@ int main( void )
 	TestCarryCutByWall();
 	TestOtherRiderOnTiltedDeck();
 	TestOtherRiderDrawnOnMover();
+	TestOtherRiderInRoom();
 	TestDrawnSmoothAtJitter();
+	TestRiderOnChildDrawsRoot();
+	TestRiderView();
+	TestTrainOnTracks();
+
+	// the same in slots the engine left marked as a player's
+	s_iStalePlayer = 1;
+	TestDeckCarries();
+	TestLiftCarries();
+	TestOtherRiderDrawnOnMover();
 	TestRiderOnChildDrawsRoot();
 	printf( "%d checks, %d failed\n", s_iChecks, s_iFailures );
 	return s_iFailures ? 1 : 0;

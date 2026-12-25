@@ -64,8 +64,10 @@ class Expectations:
         self._add('used', ent=ent, caller=caller, activator=activator, use=use, count=count, min=min,
                   after=after, within=within)
 
-    def not_used(self, ent, after=None, within=None):
-        self._add('used', ent=ent, caller=None, activator=None, use=None, count=0, min=0, after=after, within=within)
+    def not_used(self, ent, after=None, within=None, until=None):
+        """No Use of the entity after the mark `after`. until: a mark; its whole frame counts, thinks included."""
+        self._add('used', ent=ent, caller=None, activator=None, use=None, count=0, min=0, after=after, within=within,
+                  **({'until': until} if until else {}))
 
     def order(self, first, then, gap=None):
         """The first firing of `first` comes before the first firing of `then`; gap (lo, hi): that many seconds
@@ -120,6 +122,12 @@ class Expectations:
         of game time between two of them (e.g. a mover sent to a client steps no further than its speed)."""
         self._add('max_rate', labels=list(labels), ent=ent, field=field, rate=rate)
 
+    def heading(self, label, ent, field, point, speed, tol=0.3):
+        """In snapshot `label` (which holds the entity's origin), the velocity `field` goes from that origin straight to
+        `point` (relative to the room's floor center) at `speed`, within tol per component. For a mover whose place at a
+        moment depends on the length of the server's frames."""
+        self._add('heading', label=label, ent=ent, field=field, point=self._t._abs(point), speed=speed, tol=tol)
+
     def still_offset(self, labels, child, parent, offset, tol=0.05, min_still=3):
         """In every snapshot of `labels` (each holding `origin` and `velocity` of `parent`, `origin` of `child`) where
         the parent stands still (velocity 0), child origin - parent origin == offset within tol; at least `min_still`
@@ -145,10 +153,24 @@ class Expectations:
         self._add('save_same', label=label, ent1=ent1, ent2=ent2, noise=list(noise) if noise else None,
                   ignore=list(ignore), differ=differ)
 
-    def msg(self, name, to=None, min=1, count=None, fields=None, after=None, within=None, max=None):
-        """A user message `name` was sent (to: a player reference). fields: decoded values that must match.
-        max: at most that many (with min: a range)."""
-        self._add('msg', name=name, to=to, min=min, count=count, fields=fields, after=after, within=within, max=max)
+    def msg(self, name, to=None, min=1, count=None, fields=None, after=None, within=None, max=None, until=None):
+        """A user message `name` was sent (to: a player reference). fields: decoded values that must match ('index:<name>'
+        is that entity's index).
+        max: at most that many (with min: a range). until: a mark; only messages up to its frame count."""
+        self._add('msg', name=name, to=to, min=min, count=count, fields=fields, after=after, within=within, max=max,
+                  **({'until': until} if until else {}))
+
+    def msg_order(self, name, rows, where=None, to=None, after=None, within=None, until=None):
+        """The user messages `name` (with these decoded fields `where`; to: what this player got, messages to everybody
+        included) are exactly `rows`, in this order: a list of decoded fields that must match."""
+        self._add('msg_order', name=name, rows=list(rows), where=where, to=to, after=after, within=within,
+                  **({'until': until} if until else {}))
+
+    def msg_bytes(self, name, most, to=None, after=None, within=None, until=None):
+        """The user messages `name` that were sent in one frame are never more than `most` bytes together, with 3 more
+        for each (the engine's number and length)."""
+        self._add('msg_bytes', name=name, most=most, to=to, after=after, within=within,
+                  **({'until': until} if until else {}))
 
     def spread(self, name, center, lo, hi, fields=None, min=1, after=None, within=None):
         """Messages `name` (with these decoded `fields`) that carry a position ('pos', e.g. the temp entities of
@@ -157,8 +179,11 @@ class Expectations:
         self._add('spread', name=name, center=list(center), lo=lo, hi=hi, fields=fields, min=min, after=after,
                   within=within)
 
-    def no_msg(self, name, to=None, after=None, within=None):
-        self._add('msg', name=name, to=to, min=0, count=0, fields=None, after=after, within=within)
+    def no_msg(self, name, to=None, after=None, within=None, until=None):
+        """No user message `name` after the mark `after`. within shrinks by the frame times at both ends: it does not
+        see a message sent in the mark's own frame (a trigger fired right after the mark); until, a mark, does."""
+        self._add('msg', name=name, to=to, min=0, count=0, fields=None, after=after, within=within,
+                  **({'until': until} if until else {}))
 
     def sound(self, sample, ent=None, min=1, count=None, after=None, within=None, flags=None, attn=None, vol=None,
               pitch=None, ambient=None, chan=None, max=None, until=None):
@@ -475,6 +500,14 @@ class Test:
         snapshot `label` of `ent` with `hit` (1: this entity was hit), `hitgroup`, `fraction`, `endpos`."""
         self._step('test_hitscan', '%s:%s' % (self.id, label), self.ref(ent),
                    *(['%g' % c for c in frm] + ['%g' % c for c in to]))
+
+    def route(self, label, monster, target, detour=False):
+        """The monster looks for a way to `target` as its enemy, as its schedules do, or with detour=True for one around
+        what stands in the straight way there (test_route); it stays where it is. A snapshot `label` of the monster with
+        `route` (1: found), `ways_searched` and `ways_known` (how often it has searched a way around so far, and how
+        often it knew that there is none)."""
+        self._step('test_route', '%s:%s' % (self.id, label), self.ref(monster), self.ref(target),
+                   *(['detour'] if detour else []))
 
     def mark(self, label):
         self._step('test_mark', '%s:%s' % (self.id, label))

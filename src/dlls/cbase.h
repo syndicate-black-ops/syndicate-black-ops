@@ -443,7 +443,7 @@ public:
 
 	// SBO 2.0 (Featureful 30a71721 / c1b65f78): a door's "ignore_corpses" / "instant_gib_corpses" /
 	// "handle_tiny_creatures". ShouldCollide: FALSE lets pOther pass through this entity (the engine's
-	// pfnShouldCollide, DispatchShouldCollide in cbase.cpp); only doors say FALSE
+	// pfnShouldCollide, DispatchShouldCollide in cbase.cpp); only doors and func_playerclip say FALSE
 	virtual BOOL IsCorpse( void ) { return pev->deadflag == DEAD_DEAD; }
 	virtual BOOL IsTinyCreature( void ) { return FALSE; }
 	virtual BOOL ShouldCollide( CBaseEntity *pOther ) { return TRUE; }

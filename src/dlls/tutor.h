@@ -9,7 +9,7 @@
 // trigger them by name (like game_text / env_message).
 //
 // Every human player has his own window and queue; tutor messages are always shown (no client setting turns them
-// off). Players in spectator mode get none.
+// off). Who gets them: CEnvTutor::IsFor.
 //=========================================================
 
 #ifndef TUTOR_H
@@ -22,7 +22,7 @@ class CBasePlayer;
 
 // env_tutor spawnflags
 #define SF_TUTOR_ACTIVATOR_ONLY		1	// only the activator (a player) sees it; default: all players
-#define SF_TUTOR_ALIVE_ONLY			2	// SBO 2.0: always on (CEnvTutor::CanShowTo: only players alive and in play); kept for maps that set it
+#define SF_TUTOR_ALIVE_ONLY			2	// not used and not in the FGD (it asked for alive players only)
 #define SF_TUTOR_ON_SPAWN			4	// shown to every player when he spawns ("start on", map intros)
 #define SF_TUTOR_REPEATABLE			8	// a player can see it again (up to "maxshows"); default: once per player
 
@@ -54,7 +54,7 @@ enum TutorIcon
 };
 
 // TutorText's flags byte
-#define TUTOR_FLAG_DEAD				(1 << 0)	// the player is dead or observing (window below the spectator bars)
+#define TUTOR_FLAG_DEAD				(1 << 0)	// the player was dead or observing when it was sent (window 1/8 from the edge)
 #define TUTOR_FLAG_TEXT_COLOR		(1 << 1)	// r g b follow
 #define TUTOR_FLAG_ICON_COLOR		(1 << 2)	// r g b follow
 #define TUTOR_FLAG_BG_COLOR			(1 << 3)	// r g b a follow
@@ -112,7 +112,9 @@ public:
 	virtual int		Restore( CRestore &restore );
 	static	TYPEDESCRIPTION m_SaveData[];
 
-	// May this player be shown the message now (filters, maxshows)?
+	// Is the message for this player, as he is now (alive, dead, spectating, in the menus)?
+	BOOL	IsFor( CBasePlayer *pPlayer );
+	// May this player be shown the message now (IsFor, maxshows)?
 	BOOL	CanShowTo( CBasePlayer *pPlayer );
 	void	RegisterShown( int playerIndex );
 	void	ForgetPlayer( int playerIndex );
@@ -134,7 +136,7 @@ private:
 };
 
 // Queues the message for a player (the window shows one message at a time). False if it can't be shown to him
-// (always for a player who is not alive and in play: dead, waiting, in the menus, spectating).
+// (it is not for him now, CEnvTutor::IsFor, or he has seen it).
 BOOL Tutor_Show( CBasePlayer *pPlayer, CEnvTutor *pTutor );
 // Closes the message for a player (if shown) and takes it out of his queue
 void Tutor_Close( CBasePlayer *pPlayer, CEnvTutor *pTutor );

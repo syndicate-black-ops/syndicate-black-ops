@@ -7,7 +7,7 @@
 // the command runs (up to one round trip later). Here, client side only:
 //  - every MOVETYPE_PUSH SOLID_BSP physent is placed at its pose L seconds after the received one, L = the time from
 //    the first predicted command to this one, from the velocity / angular velocity and the stop the server sends
-//    (dlls/client.cpp MoverPrediction_FillState: basevelocity, startpos, impacttime / starttime + iuser1, endpos);
+//    (dlls/client.cpp MoverPrediction_FillState: basevelocity, startpos, fuser1 / fuser2 + iuser1, endpos);
 //    a stop is exact, a mover without one is extrapolated, at most MP_MAX_EXTRAPOLATE;
 //  - the player is carried / pushed by that pose change like the engine's SV_PushMove / SV_PushRotate do it on the
 //    server (grounded on it: moved with it; inside its new pose: pushed out; still inside: the mover is blocked and
@@ -42,13 +42,23 @@
 #include <math.h>
 #include <stdlib.h>
 
+#ifndef M_PI
+#define M_PI		3.14159265358979323846	// not in the Windows math.h
+#endif
+
 // the same as dlls/client.cpp
 #define MOVER_STOP_LINEAR	1
 #define MOVER_STOP_ANGULAR	2
+#define MOVER_TRACK			4	// a train on path_tracks (with the linear stop: it goes straight on or ends there)
+#define MOVER_TRACK_PITCH	8	// it also pitches along its track
 
 #define MP_MAX_ENTS				2048	// AddToFullPack sends no entity index beyond (11 bits)
 #define MP_MAX_LEAD				1.0		// s: never predict a mover further ahead than this
 #define MP_MAX_EXTRAPOLATE		0.5		// s: a mover without a known stop moves on at its velocity at most this long
+#define MP_TRACK_LOOK			0.1		// s: a train on path_tracks steers for where it is this much later, and turns
+										// to its track by 1 / this of the angle left each second (CFuncTrackTrain::Next)
+#define MP_TRACK_STEP			0.01	// s: its turn is followed in steps of this
+#define MP_TRACK_MIN_STEP		0.00001	// s: and none shorter than this
 #define MP_CATCHUP_RATE			2.0		// the allowed lead grows at this x real time after a correction
 #define MP_CONTINUITY_DIST		1.0		// units: the received data contradicts the shown pose by more: a correction
 #define MP_CONTINUITY_ANGLE		1.0		// degrees, the same for angles
@@ -60,7 +70,14 @@
 #define MP_CLOCK_SMOOTH		0.5		// s: the drawing clock takes up a change of the lead over about this long
 #define MP_CLOCK_RESET		0.25	// s: a drawing clock further off than this (a lag spike, a new server) is set anew
 #define MP_CLOCK_MAX_SHIFT	0.1		// s: the drawing clock shows a mover at most this far from its predicted pose
-#define MP_VIEW_BLEND_TIME	0.1		// s: a rider's view takes up / lets go of the drawing clock's shift over this
+#define MP_VIEW_MAX_ERROR	64.0	// units: a rider's view follows a larger jump at once (a teleport), as the engine's does
+#define MP_VIEW_HAND_OVER	0.1		// units: off the mover, the engine has the view again once its own is this near
+#define MP_VIEW_GAP			0.25	// s: after a longer time without a view (spectating, paused) it starts anew
+#define MP_SPLIT_MSEC		25		// the engine cuts a command over 50 ms in halves: a piece has at least this
+#define MP_STAND_REACH		3.0f	// units: another player whose floor is this near his feet stands on it
+#define MP_JUMP_REACH		72.0f	// units: one who jumped on a mover is still on his way back to it at most this high
+#define MP_RIDER_BLEND_TIME	0.1		// s: another player gets on / off a mover drawn at its predicted pose over this
+#define MP_MOVED_TIME		0.5		// s: a mover that stopped is this long still drawn catching up with its stop
 
 struct mover_pose_t
 {
@@ -80,6 +97,8 @@ struct mover_t
 	Vector	velocityAfter;	// after the stop: going straight on (func_train corner); zero: it stops
 	float	stopLead;		// s after the anchor it reaches its stop; < 0: no known stop
 	int		stopAngular;	// the turning ends at the stop (an angular stop, or a linear one the turn ends with)
+	int		track;			// MOVER_TRACK, MOVER_TRACK_PITCH: a train on path_tracks (MP_TrackAngles)
+	float	wheels;			// its length: how far ahead on the track it points
 	double	anchorTau;		// the pass's first command time
 	double	limitTau;		// the furthest (command) time it may be shown at; catches up after a correction
 	double	rampReal;		// real time limitTau last grew
@@ -89,6 +108,7 @@ struct mover_t
 	int		placed;			// s_command when candidate was set (this command)
 	mover_pose_t candidate;	// this command's pose (MoverPrediction_PlaceMovers), committed by MoverPrediction_MovePlayer
 	double	candidateEffTau;
+	double	movingReal;		// real time it was last moving
 	mover_pose_t passPose;	// at the previous command
 	double	passTau;
 	double	passEffTau;		// the time passPose is the mover's pose of
@@ -108,17 +128,14 @@ struct mover_t
 	float	drawBlend;		// 0: drawn where the engine interpolates it, 1: at the predicted pose
 	double	drawReal;
 
-	// this frame's drawing, when it is drawn off the engine's pose (MoverPrediction_CreateEntities moves the other
-	// players standing on it the same way)
+	// this frame's drawing, when it is drawn off the engine's pose (MoverPrediction_CreateEntities puts the other
+	// players riding it there)
 	int		drawnFrame;
-	mover_pose_t drawInterp;	// where the engine had it (interpolated)
 	mover_pose_t drawPose;		// where it is drawn
 	mover_pose_t smooth;		// its predicted pose at the drawing clock (MP_SmoothPose)
 };
 
 static int		s_drawFrame = 1;			// counts HUD_CreateEntities calls
-static int		s_drawn[64];				// movers drawn off the engine's pose this frame
-static int		s_numDrawn;
 
 static mover_t s_movers[MP_MAX_ENTS];
 
@@ -131,6 +148,31 @@ struct child_t
 };
 static child_t s_children[MP_MAX_ENTS];
 static int		s_command;		// counts HUD_PlayerMove calls (one per predicted command)
+
+// The other players, by entity index: the mover each one rides (its chain's root) and his place on it, per received
+// state. He is drawn at that place, interpolated like the engine does it for his origin (ex_interp in the past), on the
+// mover as it is drawn
+#define MP_RIDER_HISTORY	64		// states (HISTORY_MAX of cl_entity.h); a power of 2
+struct ride_state_t
+{
+	float	time;			// the state's server time; 0: unused
+	int		root;			// 0: none
+	Vector	feet;			// in the root's frame
+	float	height;			// of his origin over his feet
+};
+struct rider_t
+{
+	ride_state_t states[MP_RIDER_HISTORY];
+	int		newest;
+	int		drawRoot;		// the mover he is drawn on, by this much, and where
+	float	blend;
+	Vector	drawFeet;
+	float	drawHeight;
+};
+static rider_t	s_riders[MAX_CLIENTS + 1];
+static int		s_ridersMessage = -1;	// the received state the newest ones are from
+static double	s_ridersReal;			// the last frame they were drawn
+static cvar_t	*s_pInterp;				// ex_interp
 static const Vector s_vecZero( 0, 0, 0 );
 
 static playermove_t *s_pmove;
@@ -145,7 +187,7 @@ static double	s_lastPassReal = -1.0;
 static double	s_debugReal;
 // the pass that ran last, for the developer line (written once the pass is complete: the line at a command would show
 // the lead of that command, which for the first command of a pass is always 0)
-static int		s_passCommands, s_passMovers;
+static int		s_passCommands, s_passMsec, s_passMovers;
 static float	s_passLastLead;
 static double	s_passLastTau, s_passFrameTime;
 
@@ -163,10 +205,36 @@ static double	s_clockReal = -1.0;
 static int		s_clockValid;
 static int		s_clockFrame;
 static float	s_clockShift;	// this frame: the clock - the newest command's time
-// the mover the local player's view rides this frame (its chain root), and how much of the shift it takes
-static int		s_viewMover = -1;
-static float	s_viewBlend;
+
+// A rider's view (docs/MOVER_PREDICTION.md "A rider's view"). The engine's origin for the view (pparams->simorg) is
+// the predicted player behind a filter: for cl_smoothtime (0.1 s) after a prediction error it closes in on him step
+// by step, so the error is not seen as a jump. On a mover nearly every packet has a small error, because the mover is
+// at another place each time the same command is predicted. The engine turns the filter off while the entity under him
+// moves sideways (CL_PredictMove compares its last two origins, x and y only). On one that goes straight up or down,
+// or on a movewith child (sent with its place on the parent), the filter then never ends, and the view trails behind
+// the mover (17 to 19 units at 256 u/s, at any ping): a player going up on a lift sees from inside its floor. So
+// while he stands on a moving mover, his view is his predicted place on it, as it is drawn, and the errors are taken
+// in the mover's frame, where the mover's own motion is none: only a real one (another player pushed him, the server
+// put him elsewhere) is smoothed, by the same rule. The view goes over from the engine's and back to it without a jump.
+static int		s_viewActive;
+static int		s_viewPass;			// the pass the last view was worked out from
 static double	s_viewReal;
+static int		s_viewRoot;			// the moving mover he stood on then (its chain root), 0: none
+static Vector	s_viewPlace;		// where the newest command left him then: in the mover's frame (0: the world's)
+static mover_pose_t s_viewPose;		// how the mover was drawn then
+static Vector	s_viewError;		// the error still to take out, and for how long
+static float	s_viewErrorTime;
+static cvar_t	*s_pSmoothTime;
+
+// where he was before each of the last commands of this pass, in the frame of s_viewRoot
+struct view_step_t
+{
+	int		valid;
+	int		msec;
+	Vector	place;
+};
+static view_step_t s_steps[4];
+static int		s_numSteps;
 
 static int		s_filterIndex;
 
@@ -214,6 +282,80 @@ static float MP_AngleDiff( float a, float b )
 	return d;
 }
 
+// the way a train on path_tracks points when it looks along dir (UTIL_VecToAngles, and it "points west")
+static void MP_TrackHeading( const Vector &dir, float *pitch, float *yaw )
+{
+	float flat = sqrt( dir[0] * dir[0] + dir[1] * dir[1] );
+	*yaw = atan2( dir[1], dir[0] ) * ( 180.0 / M_PI ) + 180.0f;
+	*pitch = atan2( dir[2], flat ) * ( 180.0 / M_PI );
+}
+
+/*
+=================
+MP_TrackAngles
+
+A train on path_tracks (func_tracktrain) lead seconds after the anchor: CFuncTrackTrain::Next turns it every server
+frame, by the angle left to a point its length ahead on the track x 10. So its turn is no steady one: it begins when
+that point passes the next path_track, and dies out behind it. The server sends the turn of the moment, where it goes
+on to the next track (the linear stop, the velocity after it) and its length.
+=================
+*/
+static void MP_TrackAngles( const mover_t *m, float lead, Vector &angles )
+{
+	const float speed = m->velocity.Length(), speedAfter = m->velocityAfter.Length();
+	Vector dir = s_vecZero, dirAfter = s_vecZero;
+	if ( speed > 0 )
+		dir = m->velocity * ( 1.0f / speed );
+	if ( speedAfter > 0 )
+		dirAfter = m->velocityAfter * ( 1.0f / speedAfter );
+
+	// what it turns to now
+	float pitchTo = m->anchor.angles[0] + m->avelocity[0] * MP_TRACK_LOOK;
+	float yawTo = m->anchor.angles[1] + m->avelocity[1] * MP_TRACK_LOOK;
+	const int pitches = ( m->track & MOVER_TRACK_PITCH ) != 0;
+
+	float step;
+	for ( float t = 0; lead - t > MP_TRACK_MIN_STEP; t += step )
+	{
+		step = fminf( lead - t, MP_TRACK_STEP );
+
+		// one step ends where it goes on to the next track. No step is shorter than the least one, so t always grows
+		const float toChange = m->stopLead - t;
+		const bool changed = toChange <= MP_TRACK_MIN_STEP;
+		if ( !changed && toChange < step )
+			step = toChange;
+
+		if ( speedAfter > 0 )
+		{
+			// the path_track is what it looks at when it goes on to the next one
+			float left = speed * ( toChange + MP_TRACK_LOOK );
+			float pitch, yaw;
+			if ( changed )
+			{
+				MP_TrackHeading( dirAfter, &pitch, &yaw );
+				yawTo = yaw;
+				if ( pitches )
+					pitchTo = pitch;
+			}
+			else if ( left < m->wheels )
+			{
+				MP_TrackHeading( dir * left + dirAfter * ( m->wheels - left ), &pitch, &yaw );
+				yawTo = yaw;
+				if ( pitches )
+					pitchTo = pitch;
+			}
+		}
+		else if ( changed )
+		{
+			break;		// the end of the track
+		}
+
+		float k = step / MP_TRACK_LOOK;
+		angles[0] += MP_AngleDiff( pitchTo, angles[0] ) * k;
+		angles[1] += MP_AngleDiff( yawTo, angles[1] ) * k;
+	}
+}
+
 /*
 =================
 MP_Evaluate
@@ -226,6 +368,25 @@ static void MP_Evaluate( const mover_t *m, float lead, mover_pose_t *pose )
 {
 	if ( lead > MP_MAX_LEAD )
 		lead = MP_MAX_LEAD;
+
+	if ( m->track && lead > 0 )
+	{
+		float after = lead - m->stopLead;
+		if ( after > MP_MAX_EXTRAPOLATE )
+		{
+			after = MP_MAX_EXTRAPOLATE;
+			lead = m->stopLead + after;
+		}
+
+		pose->origin = m->anchor.origin + m->velocity * ( after > 0 ? m->stopLead : lead );
+		if ( after > 0 )
+			pose->origin = pose->origin + m->velocityAfter * after;
+
+		pose->angles = m->anchor.angles;
+		MP_TrackAngles( m, lead, pose->angles );
+		pose->angles[2] += m->avelocity[2] * lead;
+		return;
+	}
 
 	if ( m->stopLead < 0 )
 	{
@@ -264,8 +425,9 @@ static int MP_PoseEqual( const mover_pose_t *a, const mover_pose_t *b )
 MP_StopLead
 
 When the received move reaches its stop: linear: the stop point's coordinate along the direction of motion
-(impacttime); angular: the angle still to turn on the fastest turning axis (starttime), so a turn of more than 360
-degrees stops where it should. < 0: no known stop.
+(fuser1); angular: the angle still to turn on the fastest turning axis (fuser2), so a turn of more than 360 degrees
+stops where it should. < 0: no known stop. A server older than 2.4.0 sends them in impacttime / starttime, which are 0
+now: the sum is the one that is sent.
 =================
 */
 static float MP_StopLead( const mover_t *m, const entity_state_t *state )
@@ -276,7 +438,8 @@ static float MP_StopLead( const mover_t *m, const entity_state_t *state )
 		if ( speed <= 0 )
 			return -1;
 
-		float lead = ( state->impacttime - DotProduct( m->anchor.origin, m->velocity ) / speed ) / speed;
+		float stop = state->fuser1 + state->impacttime;
+		float lead = ( stop - DotProduct( m->anchor.origin, m->velocity ) / speed ) / speed;
 		return ( lead > 0 ) ? lead : 0;
 	}
 
@@ -294,7 +457,7 @@ static float MP_StopLead( const mover_t *m, const entity_state_t *state )
 			return -1;
 
 		// the angle still to turn on that axis, signed (the server sends it with the anchor's angles)
-		float left = state->starttime;
+		float left = state->fuser2 + state->starttime;
 		if ( m->avelocity[axis] < 0 )
 			left = -left;
 		if ( left < 0 )
@@ -334,6 +497,8 @@ static void MP_SetupMover( mover_t *m, cl_entity_t *ent, double real )
 	m->velocityAfter = ( state->iuser1 & MOVER_STOP_LINEAR ) ? Vector( state->endpos ) : s_vecZero;
 	m->stopLead = MP_StopLead( m, state );
 	m->stopAngular = ( state->iuser1 & MOVER_STOP_ANGULAR ) != 0;	// alone, or with the linear stop: the turn ends there
+	m->track = ( m->stopLead >= 0 ) ? state->iuser1 & ( MOVER_TRACK | MOVER_TRACK_PITCH ) : 0;
+	m->wheels = m->track ? state->fuser2 : 0;
 	m->anchorTau = s_passStartTau;
 	m->blocked = 0;
 	m->passPose = m->anchor;
@@ -368,8 +533,20 @@ static void MP_SetupMover( mover_t *m, cl_entity_t *ent, double real )
 			angle = d;
 	}
 
-	float distTol = MP_CONTINUITY_DIST + m->velocity.Length() * MP_CONTINUITY_TIME;
-	float angleTol = MP_CONTINUITY_ANGLE + m->avelocity.Length() * MP_CONTINUITY_TIME;
+	float speed = m->velocity.Length(), turn = m->avelocity.Length();
+	if ( m->track && lc > 0 )
+	{
+		// a train on path_tracks: the speed and the turn it has there, maybe on the next track already, or had when it
+		// was shown there
+		mover_pose_t before;
+		MP_Evaluate( m, lc - MP_TRACK_STEP, &before );
+		speed = fmaxf( speed, prevVelocity.Length() );
+		speed = fmaxf( speed, ( check.origin - before.origin ).Length() / MP_TRACK_STEP );
+		turn = fmaxf( turn, ( check.angles - before.angles ).Length() / MP_TRACK_STEP );
+	}
+
+	float distTol = MP_CONTINUITY_DIST + speed * MP_CONTINUITY_TIME;
+	float angleTol = MP_CONTINUITY_ANGLE + turn * MP_CONTINUITY_TIME;
 	if ( dist <= distTol && angle <= angleTol )
 	{
 		m->limitTau += dtReal * MP_CATCHUP_RATE;
@@ -418,6 +595,21 @@ static void MP_SetupMover( mover_t *m, cl_entity_t *ent, double real )
 		m->limitTau = m->anchorTau + MP_MAX_LEAD;
 }
 
+// a world direction in the mover's frame, as the engine's rotated brush model clipping: ( d.forward, -d.right, d.up )
+static Vector MP_ToLocal( const Vector &d, const Vector &angles )
+{
+	Vector forward, right, up;
+	AngleVectors( angles, forward, right, up );
+	return Vector( DotProduct( d, forward ), -DotProduct( d, right ), DotProduct( d, up ) );
+}
+
+static Vector MP_ToWorld( const Vector &local, const Vector &angles )
+{
+	Vector forward, right, up;
+	AngleVectors( angles, forward, right, up );
+	return forward * local.x - right * local.y + up * local.z;
+}
+
 static void MP_TransformPoint( const Vector &point, const mover_pose_t *from, const mover_pose_t *to, Vector &out )
 {
 	if ( from->angles == to->angles )
@@ -426,14 +618,7 @@ static void MP_TransformPoint( const Vector &point, const mover_pose_t *from, co
 		return;
 	}
 
-	// the engine's rotated brush model clipping: local = ( d.forward, -d.right, d.up )
-	Vector forward, right, up;
-	Vector d = point - from->origin;
-	AngleVectors( from->angles, forward, right, up );
-	Vector local( DotProduct( d, forward ), -DotProduct( d, right ), DotProduct( d, up ) );
-
-	AngleVectors( to->angles, forward, right, up );
-	out = to->origin + forward * local.x - right * local.y + up * local.z;
+	out = to->origin + MP_ToWorld( MP_ToLocal( point - from->origin, from->angles ), to->angles );
 }
 
 /*
@@ -541,10 +726,161 @@ static int MP_ChainRoot( int index )
 	return index;
 }
 
+// it moves by prediction now: not one that only could (a closed door, a func_wall)
+static int MP_IsMoving( const mover_t *m )
+{
+	return m->velocity != s_vecZero || m->avelocity != s_vecZero || m->settling;
+}
+
+// The place the player is at before this command, for his view: the newest command of the last view's frame ended
+// there too, so what differs is a prediction error (MP_PredictionError)
+static void MP_NoteStep( const playermove_t *ppmove )
+{
+	if ( s_passCommands == 0 )
+		s_numSteps = 0;
+	const int max = sizeof( s_steps ) / sizeof( s_steps[0] );
+	if ( s_numSteps == max )
+	{
+		memmove( &s_steps[0], &s_steps[1], ( max - 1 ) * sizeof( s_steps[0] ) );
+		s_numSteps--;
+	}
+
+	view_step_t *s = &s_steps[s_numSteps++];
+	s->msec = ppmove->cmd.msec;
+	s->valid = 1;
+	s->place = ppmove->origin;
+	if ( s_viewRoot > 0 )
+	{
+		const mover_t *m = &s_movers[s_viewRoot];
+		s->valid = ( m->placed == s_command );
+		s->place = MP_ToLocal( s->place - m->passPose.origin, m->passPose.angles );
+	}
+}
+
+// By its index, not by physent_t::player: the engine sets that for a player and never takes it back when another entity
+// gets the slot, so every mover in a slot a player once had kept it
 static int MP_IsMoverPhysent( const physent_t *pe )
 {
-	return !pe->player && pe->movetype == MOVETYPE_PUSH && pe->solid == SOLID_BSP && pe->model && pe->info > 0
+	return pe->info > gEngfuncs.GetMaxClients() && pe->movetype == MOVETYPE_PUSH && pe->solid == SOLID_BSP && pe->model
 		&& pe->info < MP_MAX_ENTS;
+}
+
+static int MP_IgnoreAllButPushers( physent_t *pe )
+{
+	return !MP_IsMoverPhysent( pe );
+}
+
+// The mover (its chain's root) under a player standing at this place, at most reach below his feet; 0: none
+static int MP_GroundRoot( const Vector &origin, int ducked, float reach )
+{
+	Vector start = origin + Vector( 0.0f, 0.0f, 1.0f );
+	Vector end = origin - Vector( 0.0f, 0.0f, reach );
+	int usehull = s_pmove->usehull;
+
+	s_pmove->usehull = ducked ? 1 : 0;
+	pmtrace_t trace = s_pmove->PM_PlayerTraceEx( start, end, PM_NORMAL, MP_IgnoreAllButPushers );
+	if ( trace.startsolid || trace.allsolid )
+	{
+		// a wall of the mover touches him: the floor under his middle
+		s_pmove->usehull = 2;	// a point
+		start = origin;
+		end.z = origin.z - ( ducked ? 18.0f : 36.0f ) - reach;
+		trace = s_pmove->PM_PlayerTraceEx( start, end, PM_NORMAL, MP_IgnoreAllButPushers );
+	}
+	s_pmove->usehull = usehull;
+
+	if ( trace.startsolid || trace.allsolid || trace.fraction >= 1.0f || trace.ent <= 0 || trace.ent >= s_pmove->numphysent
+		|| trace.plane.normal[2] < 0.7f )
+		return 0;
+	return MP_ChainRoot( s_pmove->physents[trace.ent].info );
+}
+
+/*
+=================
+MP_FindRiders
+
+Which mover each other player rides: told once per received state, where he and the movers are of the same time (the
+physents at a pass's first command, the movewith children placed on their parents). A trace with his hull against the
+pushing physents: the box of a mover says nothing about where its floor is (a lift with a roof, a car with walls), and
+the floor can be a movewith child. A rider who jumps stays one while the same mover is under him.
+=================
+*/
+static void MP_FindRiders( double real )
+{
+	cl_entity_t *local = gEngfuncs.GetLocalPlayer();
+	if ( !local || local->curstate.messagenum == s_ridersMessage )
+		return;
+	s_ridersMessage = local->curstate.messagenum;
+
+	bool moving = false;
+	for ( int i = 1; i < s_pmove->numphysent && !moving; i++ )
+	{
+		const physent_t *pe = &s_pmove->physents[i];
+		if ( MP_IsMoverPhysent( pe ) && s_movers[pe->info].placed == s_command )
+			moving = ( real - s_movers[pe->info].movingReal < MP_MOVED_TIME );
+	}
+
+	int maxClients = gEngfuncs.GetMaxClients();
+	for ( int p = 1; p <= maxClients && p <= MAX_CLIENTS; p++ )
+	{
+		rider_t *r = &s_riders[p];
+		int lastRoot = r->states[r->newest].root;
+		r->newest = ( r->newest + 1 ) & ( MP_RIDER_HISTORY - 1 );
+		ride_state_t *s = &r->states[r->newest];
+		s->time = local->curstate.msg_time;
+		s->root = 0;
+
+		cl_entity_t *pl = moving ? gEngfuncs.GetEntityByIndex( p ) : NULL;
+		if ( !pl || pl == local || !pl->player || pl->curstate.messagenum != local->curstate.messagenum )
+			continue;
+
+		Vector origin = pl->curstate.origin;
+		int ducked = pl->curstate.usehull;
+		int root = MP_GroundRoot( origin, ducked, MP_STAND_REACH );
+		if ( !root && lastRoot )
+		{
+			// his mover can stand off its received pose already (it reversed, or it slides to its stop)
+			Vector there = origin;
+			const mover_t *m = &s_movers[lastRoot];
+			if ( m->placed == s_command )
+				MP_TransformPoint( origin, &m->anchor, &m->candidate, there );
+			if ( MP_GroundRoot( there, ducked, MP_JUMP_REACH ) == lastRoot )
+				root = lastRoot;
+		}
+		if ( !root || s_movers[root].placed != s_command )
+			continue;	// none, or not one that is predicted
+
+		const mover_pose_t *pose = &s_movers[root].anchor;
+		s->root = root;
+		s->height = ducked ? 18.0f : 36.0f;
+		s->feet = MP_ToLocal( origin - Vector( 0.0f, 0.0f, s->height ) - pose->origin, pose->angles );
+	}
+}
+
+// The mover a player rides at this (server) time and his place on it, between two received states; 0: none
+static int MP_RiderAt( const rider_t *r, float time, Vector &feet, float &height )
+{
+	const ride_state_t *after = NULL;
+	for ( int i = 0; i < MP_RIDER_HISTORY; i++ )
+	{
+		const ride_state_t *s = &r->states[( r->newest - i ) & ( MP_RIDER_HISTORY - 1 )];
+		if ( s->time <= 0 )
+			break;
+		if ( s->time <= time )
+		{
+			feet = s->feet;
+			height = s->height;
+			if ( s->root && after && after->root == s->root && after->time > s->time )
+			{
+				float f = ( time - s->time ) / ( after->time - s->time );
+				feet = feet + ( after->feet - feet ) * f;
+				height += ( after->height - height ) * f;
+			}
+			return s->root;
+		}
+		after = s;
+	}
+	return 0;
 }
 
 /*
@@ -577,9 +913,10 @@ void MoverPrediction_PlaceMovers( struct playermove_s *ppmove )
 
 	// a new prediction pass: a new client frame (the client time, which is the same for every command the engine
 	// replays in one frame; the absolute time is a running clock and differs between those calls), or the engine
-	// predicts again from the last received state
+	// predicts again from the last received state: the time goes back, or stays when the last pass was one command
 	double frameTime = gEngfuncs.GetClientTime();
-	if ( frameTime != s_lastCallReal || tau < s_lastTau )
+	bool again = tau < s_lastTau || ( s_passMsec > 0 && tau == s_passStartTau );
+	if ( frameTime != s_lastCallReal || again )
 	{
 		// developer 1: once a second while something moves, the last complete pass: its commands, the time base on
 		// this engine and the lead of its newest command
@@ -590,6 +927,7 @@ void MoverPrediction_PlaceMovers( struct playermove_s *ppmove )
 				s_passMovers, s_passCommands, s_passStartTau, s_passLastTau, s_passFrameTime, s_passLastLead );
 		}
 		s_passCommands = 0;
+		s_passMsec = 0;
 		s_passMovers = 0;
 		s_passLastLead = 0;
 		s_passFrameTime = frameTime;
@@ -598,6 +936,7 @@ void MoverPrediction_PlaceMovers( struct playermove_s *ppmove )
 		s_groundEnt = -1;
 		s_lastPassReal = real;
 	}
+	s_passMsec += ppmove->cmd.msec;
 	s_lastCallReal = frameTime;
 	s_lastTau = tau;
 
@@ -626,6 +965,8 @@ void MoverPrediction_PlaceMovers( struct playermove_s *ppmove )
 		mover_t *m = &s_movers[pe->info];
 		if ( m->pass != s_pass || m->modelindex != ent->curstate.modelindex )
 			MP_SetupMover( m, ent, real );
+		if ( MP_IsMoving( m ) )
+			m->movingReal = real;
 
 		float lead = (float)( tau - m->anchorTau ) - m->blocked;
 		float limit = (float)( m->limitTau - m->anchorTau );
@@ -660,6 +1001,9 @@ void MoverPrediction_PlaceMovers( struct playermove_s *ppmove )
 		pe->origin = m->candidate.origin;
 		pe->angles = m->candidate.angles;
 	}
+
+	if ( s_viewActive )
+		MP_NoteStep( ppmove );
 }
 
 // a chain held: its root's candidate goes back to the previous command's pose, its time stands still for this step
@@ -711,6 +1055,9 @@ void MoverPrediction_MovePlayer( struct playermove_s *ppmove )
 	int interacts = MP_PlayerInteracts( ppmove );
 	int movers = 0;
 	float newestLead = 0;
+
+	if ( s_passCommands == 0 )
+		MP_FindRiders( real );
 
 	// where the player was before each chain first moved him this step: a chain that is then held gives that back,
 	// as the server's blocked pusher puts back what it moved
@@ -841,7 +1188,7 @@ void MoverPrediction_PostMove( struct playermove_s *ppmove )
 	if ( ppmove->onground > 0 && ppmove->onground < ppmove->numphysent )
 		s_groundEnt = ppmove->physents[ppmove->onground].info;
 
-	s_lastGroundEnt = s_groundEnt;
+	s_lastGroundEnt = ppmove->dead ? -1 : s_groundEnt;	// a body is not carried (MP_PlayerInteracts)
 	s_lastPlayerOrigin = ppmove->origin;
 }
 
@@ -853,12 +1200,12 @@ static void MP_TraceFrame( const mover_t *m, const cl_entity_t *ent, double real
 
 	gEngfuncs.Con_Printf( "MPT %.4f %.4f cur %d pass %d cmds %d first %.4f last %.4f anchor %.2f %.2f %.2f msg %.4f %d "
 		"interp %.2f %.2f %.2f shown %.2f %.2f %.2f lead %.4f limit %.4f blend %.2f drawn %.2f %.2f %.2f vel %.1f %.1f %.1f "
-		"shift %.4f view %.2f cmds %d carries %d tests %d\n",
+		"shift %.4f view %d cmds %d carries %d tests %d\n",
 		real, gEngfuncs.GetClientTime(), current, m->pass, s_passCommands, s_passStartTau, s_passLastTau,
 		m->anchor.origin[0], m->anchor.origin[1], m->anchor.origin[2], ent->curstate.msg_time, ent->curstate.messagenum,
 		interp[0], interp[1], interp[2], m->shown.origin[0], m->shown.origin[1], m->shown.origin[2],
 		m->shownEffTau - m->anchorTau, m->limitTau - m->anchorTau, m->drawBlend, ent->origin[0], ent->origin[1],
-		ent->origin[2], m->velocity[0], m->velocity[1], m->velocity[2], s_clockShift, s_viewBlend, s_statCommands, s_statMovePlayer, s_statTests );
+		ent->origin[2], m->velocity[0], m->velocity[1], m->velocity[2], s_clockShift, s_viewActive, s_statCommands, s_statMovePlayer, s_statTests );
 	s_statCommands = s_statMovePlayer = s_statTests = 0;
 }
 #endif
@@ -1018,8 +1365,6 @@ void MoverPrediction_AddEntity( int type, struct cl_entity_s *ent )
 
 	float b = m->drawBlend;
 	MP_SmoothPose( m );
-	m->drawInterp.origin = ent->origin;
-	m->drawInterp.angles = ent->angles;
 	for ( int i = 0; i < 3; i++ )
 	{
 		ent->origin[i] += ( m->smooth.origin[i] - ent->origin[i] ) * b;
@@ -1030,122 +1375,219 @@ void MoverPrediction_AddEntity( int type, struct cl_entity_s *ent )
 #ifdef SBO_TEST_COMMANDS
 	MP_TraceFrame( m, ent, real, current, traceInterp );
 #endif
-	if ( m->drawnFrame != s_drawFrame && s_numDrawn < (int)( sizeof( s_drawn ) / sizeof( s_drawn[0] ) ) )
-	{
-		m->drawnFrame = s_drawFrame;
-		s_drawn[ s_numDrawn++ ] = ent->index;
-	}
+	m->drawnFrame = s_drawFrame;
 }
 
 /*
 =================
 MoverPrediction_CreateEntities
 
-HUD_CreateEntities, after every entity of the frame is in: another player standing on a mover that is drawn at its
-predicted pose is drawn moved with it (by the same change from the engine's pose to the drawn one), so he stands on
-it instead of sinking into a rising lift or floating above a sinking one. "Standing on": his drawn feet within a few
-units of the mover's top at the engine's pose, inside its box. The engine draws both in the past together otherwise.
+HUD_CreateEntities, after every entity of the frame is in: another player riding a mover (MP_FindRiders) that is drawn
+at its predicted pose is drawn at his place on it, so he stands on it instead of sinking into a rising lift, floating
+above a sinking one or trailing behind a train. The engine draws both in the past together otherwise.
 =================
 */
-#define MP_STAND_TOLERANCE	4.0f
-
 void MoverPrediction_CreateEntities( void )
 {
-	if ( s_numDrawn > 0 )
+	double real = gEngfuncs.GetAbsoluteTime();
+	float step = ( s_ridersReal > 0 ) ? (float)( ( real - s_ridersReal ) / MP_RIDER_BLEND_TIME ) : 1.0f;
+	s_ridersReal = real;
+	if ( step < 0 )
+		step = 0;
+
+	// the time the engine draws him at
+	float drawTime = gEngfuncs.GetClientTime() - ( s_pInterp ? s_pInterp->value : 0.1f );
+
+	cl_entity_t *local = gEngfuncs.GetLocalPlayer();
+	int maxClients = gEngfuncs.GetMaxClients();
+	for ( int p = 1; p <= maxClients && p <= MAX_CLIENTS; p++ )
 	{
-		cl_entity_t *local = gEngfuncs.GetLocalPlayer();
-		int maxClients = gEngfuncs.GetMaxClients();
-		for ( int p = 1; p <= maxClients && p < MP_MAX_ENTS; p++ )
+		rider_t *r = &s_riders[p];
+		Vector feet;
+		float height;
+		int root = MP_RiderAt( r, drawTime, feet, height );
+		if ( root )
 		{
-			cl_entity_t *pl = gEngfuncs.GetEntityByIndex( p );
-			if ( !pl || pl == local || !pl->player || !pl->model || ( local && pl->curstate.messagenum != local->curstate.messagenum ) )
-				continue;
-
-			float feet = pl->origin[2] + ( pl->curstate.usehull ? -18.0f : -36.0f );
-			for ( int k = 0; k < s_numDrawn; k++ )
-			{
-				cl_entity_t *ent = gEngfuncs.GetEntityByIndex( s_drawn[k] );
-				if ( !ent )
-					continue;
-				mover_t *m = &s_movers[ s_drawn[k] ];
-
-				// on its top face at his x / y: his feet in the mover's own frame (at the engine's pose; the engine's
-				// rotated brush clipping turns the model by forward, -right, up), inside its top and within a few
-				// units of it. This holds for a turned or tilted mover too (a drawbridge deck)
-				Vector forward, right, up;
-				AngleVectors( m->drawInterp.angles, forward, right, up );
-				Vector d = Vector( pl->origin[0], pl->origin[1], feet ) - m->drawInterp.origin;
-				Vector local( DotProduct( d, forward ), -DotProduct( d, right ), DotProduct( d, up ) );
-				// On a slope his box rests on its lowest edge, so the middle of his feet is above the top face by up to
-				// 16 x the slope's sine on each axis (along the face's normal): the tolerance grows with the tilt
-				Vector mins = ent->curstate.mins, maxs = ent->curstate.maxs;
-				float tolerance = MP_STAND_TOLERANCE + 16.0f * ( fabs( up.x ) + fabs( up.y ) );
-				if ( local.z < maxs.z - MP_STAND_TOLERANCE || local.z > maxs.z + tolerance || local.x < mins.x - 16
-					|| local.x > maxs.x + 16 || local.y < mins.y - 16 || local.y > maxs.y + 16 )
-					continue;
-
-				// his feet move with the deck; he stays upright
-				Vector moved;
-				MP_TransformPoint( Vector( pl->origin[0], pl->origin[1], feet ), &m->drawInterp, &m->drawPose, moved );
-				pl->origin = moved + Vector( 0.0f, 0.0f, pl->origin[2] - feet );
-				break;
-			}
+			r->drawRoot = root;
+			r->drawFeet = feet;
+			r->drawHeight = height;
 		}
+		r->blend = root ? fminf( r->blend + step, 1.0f ) : fmaxf( r->blend - step, 0.0f );
+		if ( r->blend <= 0 || !r->drawRoot )
+			continue;
+
+		const mover_t *m = &s_movers[r->drawRoot];
+		cl_entity_t *pl = gEngfuncs.GetEntityByIndex( p );
+		if ( m->drawnFrame != s_drawFrame || !pl || pl == local || !pl->player || !pl->model
+			|| ( local && pl->curstate.messagenum != local->curstate.messagenum ) )
+			continue;
+
+		// his feet stay on the deck; he stays upright
+		Vector origin = pl->origin;
+		Vector there = m->drawPose.origin + MP_ToWorld( r->drawFeet, m->drawPose.angles ) + Vector( 0.0f, 0.0f, r->drawHeight );
+		pl->origin = origin + ( there - origin ) * r->blend;
 	}
 
 	s_drawFrame++;
-	s_numDrawn = 0;
+}
+
+// the moving mover the local player stands on (the root of the chain, for a movewith child), drawn this frame; 0: none
+static int MP_ViewRoot( void )
+{
+	if ( s_lastGroundEnt <= 0 || s_lastGroundEnt >= MP_MAX_ENTS )
+		return 0;
+
+	int root = MP_ChainRoot( s_lastGroundEnt );
+	if ( root <= 0 || root >= MP_MAX_ENTS )
+		return 0;
+
+	const mover_t *m = &s_movers[root];
+	return ( m->modelindex && m->drawnFrame == s_drawFrame - 1 && MP_IsMoving( m ) ) ? root : 0;
+}
+
+// How far the prediction now puts the player from where it had him at the last view, at the end of the same command
+// (then the newest one): 0 as long as it was right. In the frame of the mover he stood on then, turned to the world's
+// axes as it is drawn now. frameTime: s between the two frames (the commands made since then)
+static int MP_PredictionError( float frameTime, Vector &error )
+{
+	int i = s_numSteps - 1;
+	if ( i < 0 )
+		return 0;
+
+	// one command a frame; the pieces of one that the engine cut belong together
+	float time = s_steps[i].msec * 0.001f;
+	while ( i > 0 && s_steps[i].msec >= MP_SPLIT_MSEC && time + s_steps[i - 1].msec * 0.0005f < frameTime )
+	{
+		i--;
+		time += s_steps[i].msec * 0.001f;
+	}
+
+	if ( !s_steps[i].valid )
+		return 0;
+
+	error = s_steps[i].place - s_viewPlace;
+	if ( s_viewRoot > 0 )
+		error = MP_ToWorld( error, s_movers[s_viewRoot].shown.angles );
+	return 1;
 }
 
 /*
 =================
 MoverPrediction_ViewOrigin
 
-V_CalcRefdef, before the view is worked out from it: the local player's predicted origin (pparams->simorg) while he
-rides a mover drawn at the drawing clock is moved with it, by the change from its predicted pose to the one it is
-drawn at, so he stays where he stands on it. Taken up and let go of over MP_VIEW_BLEND_TIME (he lands on it, jumps
-off).
+V_CalcRefdef, before the view is worked out from it: the local player's origin for the view (pparams->simorg) while he
+stands on a moving mover (see s_viewActive above). floorRise: how far the mover has lifted him since the last view, so
+the smoothing of stair steps (V_CalcNormalRefdef) takes that for its floor and not for a step.
 =================
 */
-void MoverPrediction_ViewOrigin( float *origin )
+void MoverPrediction_ViewOrigin( float *origin, float *floorRise )
 {
+	*floorRise = 0;
+
 	double real = gEngfuncs.GetAbsoluteTime();
 	float dt = ( s_viewReal > 0 ) ? (float)( real - s_viewReal ) : 0.0f;
 	s_viewReal = real;
-	if ( dt < 0 || dt > 0.1f )
-		dt = 0.1f;
 
+	int newPass = ( s_pass != s_viewPass );
+	s_viewPass = s_pass;
+
+	bool on = newPass && dt >= 0 && dt < MP_VIEW_GAP;
 #ifdef SBO_TEST_COMMANDS
 	if ( s_off )
+		on = false;
+#endif
+	int root = on ? MP_ViewRoot() : 0;
+	if ( !on || ( !s_viewActive && !root ) )
+	{
+		s_viewActive = 0;
+		s_viewRoot = 0;
 		return;
+	}
+
+	Vector engine( origin[0], origin[1], origin[2] );
+	Vector target = s_lastPlayerOrigin;
+	const mover_t *m = root ? &s_movers[root] : NULL;
+	if ( m )
+		MP_TransformPoint( s_lastPlayerOrigin, &m->shown, &m->drawPose, target );
+
+	float smoothTime = s_pSmoothTime ? s_pSmoothTime->value : 0.1f;
+	if ( !s_viewActive )
+	{
+		// from where the engine has the view
+		s_viewActive = 1;
+		s_viewError = engine - target;
+		s_viewErrorTime = smoothTime;
+	}
+	else
+	{
+		Vector error;
+		if ( MP_PredictionError( dt, error ) )
+		{
+			s_viewError = s_viewError - error;
+			if ( error.Length() > 0.03f )	// 1/32 unit: how exact the engine sends his origin
+				s_viewErrorTime = smoothTime;
+		}
+
+		// he got on or off: a mover is drawn off its predicted pose by the drawing clock, and the view with it
+		if ( root != s_viewRoot )
+		{
+			const mover_t *last = s_viewRoot > 0 ? &s_movers[s_viewRoot] : NULL;
+			Vector before = s_lastPlayerOrigin;
+			if ( last && last->drawnFrame == s_drawFrame - 1 )
+				MP_TransformPoint( s_lastPlayerOrigin, &last->shown, &last->drawPose, before );
+			s_viewError = s_viewError + before - target;
+			s_viewErrorTime = smoothTime;
+		}
+	}
+
+	s_viewErrorTime -= dt;
+	if ( s_viewErrorTime <= 0 || smoothTime <= 0 || s_viewError.Length() > MP_VIEW_MAX_ERROR )
+	{
+		s_viewErrorTime = 0;
+		s_viewError = s_vecZero;
+	}
+	else
+	{
+		s_viewError = s_viewError * ( s_viewErrorTime / smoothTime );
+	}
+
+	Vector view = target + s_viewError;
+	if ( m && root == s_viewRoot )
+	{
+		Vector last;
+		MP_TransformPoint( view, &m->drawPose, &s_viewPose, last );
+		*floorRise = view.z - last.z;
+	}
+
+#ifdef SBO_TEST_COMMANDS
+	if ( s_traceLevel >= 1 )
+		gEngfuncs.Con_Printf( "MPV %.4f root %d engine %.2f %.2f %.2f player %.2f %.2f %.2f view %.2f %.2f %.2f error %.2f %.2f %.2f rise %.2f\n",
+			real, root, engine.x, engine.y, engine.z, s_lastPlayerOrigin.x, s_lastPlayerOrigin.y, s_lastPlayerOrigin.z,
+			view.x, view.y, view.z, s_viewError.x, s_viewError.y, s_viewError.z, *floorRise );
 #endif
 
-	// the mover under him (the root of the chain, for a movewith child he stands on), drawn this frame
-	int root = ( s_lastGroundEnt > 0 && s_lastGroundEnt < MP_MAX_ENTS ) ? MP_ChainRoot( s_lastGroundEnt ) : -1;
-	int target = 0;
-	if ( root > 0 && root < MP_MAX_ENTS && s_movers[root].modelindex && s_movers[root].drawnFrame == s_drawFrame - 1
-		&& s_movers[root].drawBlend > 0 )
+	// off the mover: the engine's own view again, once it has caught up with him
+	if ( !m && ( view - engine ).Length() < MP_VIEW_HAND_OVER )
 	{
-		s_viewMover = root;
-		target = 1;
-	}
-
-	float step = dt / MP_VIEW_BLEND_TIME;
-	s_viewBlend += target ? step : -step;
-	if ( s_viewBlend > 1 )
-		s_viewBlend = 1;
-	if ( s_viewBlend <= 0 || s_viewMover <= 0 )
-	{
-		s_viewBlend = 0;
+		s_viewActive = 0;
+		s_viewRoot = 0;
 		return;
 	}
 
-	const mover_t *m = &s_movers[s_viewMover];
-	Vector from( origin[0], origin[1], origin[2] ), moved;
-	MP_TransformPoint( from, &m->shown, &m->smooth, moved );
-	float b = s_viewBlend * m->drawBlend;
+	s_viewRoot = root;
+	s_viewPlace = s_lastPlayerOrigin;
+	if ( m )
+	{
+		s_viewPose = m->drawPose;
+		s_viewPlace = MP_ToLocal( s_lastPlayerOrigin - m->shown.origin, m->shown.angles );
+	}
 	for ( int i = 0; i < 3; i++ )
-		origin[i] += ( moved[i] - origin[i] ) * b;
+		origin[i] = view[i];
+
+	// and his own body, in third person: the engine has put it at its own origin for the view
+	cl_entity_t *local = gEngfuncs.GetLocalPlayer();
+	if ( local )
+		local->origin = view;
 }
 
 void MoverPrediction_Reset( void )
@@ -1162,6 +1604,10 @@ void MoverPrediction_Reset( void )
 	memset( s_movers, 0, sizeof( s_movers ) );
 	for ( int i = 0; i < MP_MAX_ENTS; i++ )
 		s_children[i].pass = 0;
+	memset( s_riders, 0, sizeof( s_riders ) );
+	s_ridersMessage = -1;
+	s_ridersReal = -1.0;
+	s_pInterp = gEngfuncs.pfnGetCvarPointer( "ex_interp" );
 	s_pass = 0;
 	s_lastTau = -1.0;
 	s_lastCallReal = -1.0;
@@ -1171,7 +1617,10 @@ void MoverPrediction_Reset( void )
 	s_clockValid = 0;
 	s_clockReal = -1.0;
 	s_clockShift = 0;
-	s_viewMover = -1;
-	s_viewBlend = 0;
+	s_viewActive = 0;
+	s_viewPass = 0;
 	s_viewReal = -1.0;
+	s_viewRoot = 0;
+	s_numSteps = 0;
+	s_pSmoothTime = gEngfuncs.pfnGetCvarPointer( "cl_smoothtime" );
 }

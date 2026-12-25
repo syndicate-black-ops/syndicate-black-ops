@@ -52,6 +52,9 @@ public:
 	//! The top of what the bars put at the bottom of the screen (the bottom bar, the watched player's box above it),
 	//! in screen pixels; 0 while the bars are not on the screen.
 	int BottomTop();
+	//! Moves a box off the bars, the watched player's box and the picture-in-picture, gap pixels from them. A box that
+	//! is clear of them stays, and so does every box while the bars are not on the screen.
+	void KeepClear(int &x, int &y, int wide, int tall, int gap);
 	//! The command menus are children of this panel (sbo_command_menu_panel.cpp): their buttons take the mouse
 	//! while the panel does (the duck menu).
 	void EnableCommandMenuMouseInput()

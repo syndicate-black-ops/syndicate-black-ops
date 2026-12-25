@@ -9,10 +9,10 @@
 #                    OLD_WINDOW_LINE_MAX checked against it (32-bit, needs g++-multilib)
 #   slhdsa_fuzz      the SLH-DSA check fed changed signatures, messages and keys for UPDATER_FUZZ_SECONDS (default 60)
 #   old clients      the updater of 2.0.0, 2.1.0 and 2.2.1 (tests/updater/old-clients, copies of the release tags'
-#                    files) against the releases this tree makes: the bridge release installs, a release without the
-#                    Ed25519 signature says "install by hand"; with the tags in the checkout, the copies are checked
-#                    against them first
-#   release tool     scripts/updater_release.py's SLH-DSA commands (tests/updater/release_tool_test.sh)
+#                    files) against a release as this tree makes it: "install by hand"; and against one like 2.3.0 and
+#                    2.3.1, with the Ed25519 signature these games check: it installs; with the tags in the checkout,
+#                    the copies are checked against them first
+#   release tool     scripts/updater_release.py: signing, notes, publish (tests/updater/release_tool_test.sh)
 # Needs g++, gcc, python3, git, openssl.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -40,15 +40,7 @@ PY
 mkdir -p "$T/scratch"
 VERSION=$(sed -n 's/^project([a-z]* VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")
 python3 "$ROOT/scripts/updater_release.py" notes "$VERSION" > "$T/notes.md"
-# the same section as a release after the bridge carries it (SBO_UPDATE_LEGACY_ED25519 OFF)
-python3 - "$ROOT/scripts" "$VERSION" > "$T/notes-off.md" <<'PY'
-import sys
-sys.path.insert(0, sys.argv[1])
-import updater_release
-updater_release.legacy_ed25519 = lambda: False
-sys.stdout.write(updater_release.changelog_notes(sys.argv[2]))
-PY
-"$T/updater_test" "$T/scratch" "$T/data.deflate" "$T/data.txt" "$H/data" "$T/notes.md" "$T/notes-off.md"
+"$T/updater_test" "$T/scratch" "$T/data.deflate" "$T/data.txt" "$H/data" "$T/notes.md"
 "$T/slhdsa_fuzz" "$H/data" "${UPDATER_FUZZ_SECONDS:-60}"
 
 # the update window's text (notes_window_test.cpp): 32-bit like the game, the SDK's Q_UTF8ToUnicode, the client's
@@ -99,7 +91,7 @@ for v in 2.0.0 2.1.0 2.2.1; do
     "$H/old_client_test.cpp" "$S2/updater/updater_json.cpp" "$S2/updater/updater_core.cpp" \
     "$S2/updater/updater_sha256.cpp" "$S2/updater/updater_crypto.cpp" "$S2/updater/updater_install.cpp" \
     "$S2/updater/updater_client.cpp" "$O/mc.o" "$O/mced.o" -lpthread
-  "$O/old_client_test" "$O/scratch" "$H/data" "$v" "$T/notes-off.md"
+  "$O/old_client_test" "$O/scratch" "$H/data" "$v" "$T/notes.md"
 done
 
 bash "$H/release_tool_test.sh"

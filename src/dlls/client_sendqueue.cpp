@@ -8,6 +8,8 @@
 #include	"player.h"
 #include	"client_sendqueue.h"
 
+extern DLL_GLOBAL ULONG		g_ulFrameCount;
+
 struct sendqueue_sender_t
 {
 	SENDQUEUE_FN	pfn;	// NULL: no sender with this id
@@ -56,6 +58,12 @@ void SendQueue_Run( CBasePlayer *pPlayer )
 		sendqueue_state_t *q = &pPlayer->m_SendQueue[id];
 		if ( !q->sending || gpGlobals->time < q->nextSend )
 			continue;
+		// One round a server frame: this runs with each of a player's moves, and gpGlobals->time is then the player's.
+		// After a pause (lag, a slow frame) several moves come in one frame, and their time goes on faster than the
+		// client's channel is emptied.
+		if ( q->frame == g_ulFrameCount )
+			continue;
+		q->frame = g_ulFrameCount;
 
 		if ( !s_Senders[id].pfn || ( pPlayer->pev->flags & FL_FAKECLIENT ) )
 		{

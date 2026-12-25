@@ -7,8 +7,8 @@
 //
 // Per slot: the fullscreen player's decoder (video/video_decoder.cpp) on the file (loaded once per name, shared by
 // the screens showing it). The picture is decoded only while a 3D view sees the screen (worldscreen.cpp calls
-// UpdatePicture from WorldScreen_DrawWorld); looked at again later, it seeks to the clock's position (keyframe
-// index). The sound is decoded while the player is within the screen's radius and mixed by this file into one SDL2
+// UpdatePictures from WorldScreen_DrawWorld), on a worker thread, once for all screens showing the same file at the
+// same frame; looked at again later, it seeks to the clock's position (keyframe index). The sound is decoded while the player is within the screen's radius and mixed by this file into one SDL2
 // device of its own (video/video_audio.cpp): volume, linear falloff to the radius and left/right from the view.
 //
 // Plain C++ only (SBO world).
@@ -31,9 +31,13 @@ void RemoveAll();
 //! The slot shows a movie.
 bool IsMovie(int slot);
 
-//! WorldScreen_DrawWorld, a 3D view sees the screen (main view): decodes up to the clock (once a frame) and uploads
-//! the picture to the slot's texture. Also uploads the current picture when the texture lost it (video mode change).
-void UpdatePicture(int slot);
+//! WorldScreen_DrawWorld: the movie screens a 3D view sees, nearest first. Uploads the pictures decoded since the last
+//! frame to their textures (also when a texture lost its picture: video mode change) and starts the next decodes
+//! (screens showing the same file at the same frame share one; without a decode thread at most maxDecodes, the
+//! nearest, run on the main thread). Once a frame per screen.
+void UpdatePictures(const int *slots, int count, int maxDecodes);
+//! HUD_Shutdown: stops the decode thread.
+void Shutdown();
 //! WorldScreen_Frame, once a frame: the sound of every movie screen, from where it is (center).
 void Frame(const float centers[][3], const bool active[], int count);
 

@@ -330,7 +330,8 @@ void CTutorMessageBox::PerformLayout()
 // down (a dead player's window 1/8 of the screen down, below the spectator bar). SBO: env_tutor's alignment
 // (which edge or centre of the window is placed) and its x / y (where, as a fraction of the screen; -1 = 10
 // pixels from the screen's edge, or centred). A dead player's window keeps 1/8 of the screen clear at the top
-// and the bottom (the spectator bars) when y is -1.
+// and the bottom when y is -1. Whatever y is, it moves off the spectator's bars and picture-in-picture while they are
+// up: a player can die, or start to spectate, while a message shows.
 void CTutorMessageBox::UpdatePosition()
 {
 	int screenWide, screenTall;
@@ -370,6 +371,8 @@ void CTutorMessageBox::UpdatePosition()
 		y = (screenTall - tall) / 2;
 	else
 		y = m_Params.isDead ? screenTall - screenTall / 8 - tall : screenTall - tall - margin;
+
+	VGui2_Spectator_KeepClear(x, y, wide, tall, Scaled(4));
 
 	// on the screen
 	if (x > screenWide - wide)

@@ -46,6 +46,8 @@ const GLenum GL_FOG = 0x0B60;
 const GLenum GL_DEPTH_TEST = 0x0B71;
 const GLenum GL_DEPTH_WRITEMASK = 0x0B72;
 const GLenum GL_ALPHA_TEST = 0x0BC0;
+const GLenum GL_BLEND_DST = 0x0BE0;
+const GLenum GL_BLEND_SRC = 0x0BE1;
 const GLenum GL_BLEND = 0x0BE2;
 const GLenum GL_VIEWPORT = 0x0BA2;
 const GLenum GL_MODELVIEW_MATRIX = 0x0BA6;
@@ -60,6 +62,8 @@ const GLenum GL_RENDERER = 0x1F01;
 const GLenum GL_VERSION = 0x1F02;
 const GLenum GL_TEXTURE_ENV_MODE = 0x2200;
 const GLenum GL_TEXTURE_ENV = 0x2300;
+const GLenum GL_SRC_ALPHA = 0x0302;
+const GLenum GL_ONE_MINUS_SRC_ALPHA = 0x0303;
 const GLenum GL_LINEAR = 0x2601;
 const GLenum GL_REPEAT = 0x2901;
 const GLenum GL_TEXTURE_MAG_FILTER = 0x2800;
@@ -108,6 +112,7 @@ struct GlFuncs
 	void(WSGL_APIENTRY *Vertex3fv)(const GLfloat *v);
 	void(WSGL_APIENTRY *Color4f)(GLfloat r, GLfloat g, GLfloat b, GLfloat a);
 	void(WSGL_APIENTRY *DepthMask)(GLboolean flag);
+	void(WSGL_APIENTRY *BlendFunc)(GLenum sfactor, GLenum dfactor);
 	// GL 1.3 / ARB_multitexture (optional)
 	void(WSGL_APIENTRY *ActiveTexture)(GLenum texture);
 	// framebuffer objects
@@ -139,6 +144,7 @@ struct Target
 	bool hasContent = false;
 	bool ownTexture = false; // glGenTextures (vs. engine-allocated name)
 	GLenum status = 0;
+	int showSlot = -1;       // ShowTextureOf: draw that slot's texture instead (-1: its own)
 };
 Target s_Targets[WORLDSCREEN_MAX];
 int s_iRenderSlot = -1;
@@ -347,6 +353,7 @@ bool Init()
 	gl11 &= Resolve(qgl.Vertex3fv, "glVertex3fv");
 	gl11 &= Resolve(qgl.Color4f, "glColor4f");
 	gl11 &= Resolve(qgl.DepthMask, "glDepthMask");
+	gl11 &= Resolve(qgl.BlendFunc, "glBlendFunc");
 
 	if (!Resolve(qgl.ActiveTexture, "glActiveTexture"))
 		Resolve(qgl.ActiveTexture, "glActiveTextureARB");
@@ -502,6 +509,7 @@ bool UploadPicture(int slot, const unsigned char *rgba, int wide, int tall)
 	if (qgl.ActiveTexture && prevActive != (GLint)GL_TEXTURE0)
 		qgl.ActiveTexture((GLenum)prevActive);
 	t->hasContent = true;
+	t->showSlot = -1;
 	if (worldscreen::DebugLevel() > 1)
 		CheckErrors("UploadPicture");
 	return true;
@@ -528,6 +536,12 @@ void ResetTarget(int slot)
 			qgl.DeleteTextures(1, &t->tex);
 	}
 	*t = Target();
+	// screens drawn with this texture (ShowTextureOf) go back to their own
+	for (Target &other : s_Targets)
+	{
+		if (other.showSlot == slot)
+			other.showSlot = -1;
+	}
 }
 
 bool BeginRender(int slot, int screenWide, int screenTall)
@@ -578,6 +592,19 @@ bool HasContent(int slot)
 	return HasTarget(slot) && GetTarget(slot)->hasContent;
 }
 
+void ShowTextureOf(int slot, int fromSlot)
+{
+	Target *t = GetTarget(slot);
+	if (t)
+		t->showSlot = (fromSlot != slot && GetTarget(fromSlot)) ? fromSlot : -1;
+}
+
+int TextureSlot(int slot)
+{
+	const Target *t = GetTarget(slot);
+	return (t && t->showSlot >= 0 && HasContent(t->showSlot)) ? t->showSlot : slot;
+}
+
 void CaptureInnerState()
 {
 	if (s_bInRender)
@@ -600,25 +627,11 @@ struct WorldDrawState
 	GLfloat color[4] = { 1, 1, 1, 1 };
 };
 
-// False (nothing changed): no content to draw yet. blank: untextured black instead of the slot's texture (needs no
-// content).
-bool DrawBegin(int slot, WorldDrawState &st, bool blank = false)
+// Everything a draw changes is read first and put back exactly: the engine caches the active texture unit, the texture
+// bound on each unit and which units texture (GL_SelectTexture, GL_Bind, GL_EnableMultitexture), and it does not always
+// arrive here with unit 0 active and the lightmap unit off (seen: unit 1 active).
+void ReadState(WorldDrawState &st)
 {
-	if (s_bInRender || (blank ? !(IsAvailable() && s_pContext == CurrentContext()) : !HasContent(slot)))
-		return false;
-
-	if (worldscreen::DebugLevel() > 0)
-	{
-		Capture(s_World);
-		Expect(s_World.activeTexture == (GLint)GL_TEXTURE0, 4, "texture unit 0 not active in HUD_DrawNormalTriangles");
-		Expect(s_World.tex2D, 8, "2D texturing off on unit 0 in HUD_DrawNormalTriangles");
-		Expect(!s_World.tex2DUnit1, 16, "2D texturing on on unit 1 in HUD_DrawNormalTriangles");
-		Expect(s_World.depthTest, 32, "depth test off in HUD_DrawNormalTriangles");
-	}
-
-	// Everything changed here is read first and put back exactly: the engine caches the active texture unit, the
-	// texture bound on each unit and which units texture (GL_SelectTexture, GL_Bind, GL_EnableMultitexture), and it
-	// does not always arrive here with unit 0 active and the lightmap unit off (seen: unit 1 active).
 	if (qgl.ActiveTexture)
 	{
 		qgl.GetIntegerv(GL_ACTIVE_TEXTURE, &st.prevActive);
@@ -636,6 +649,26 @@ bool DrawBegin(int slot, WorldDrawState &st, bool blank = false)
 	st.alphaTest = qgl.IsEnabled(GL_ALPHA_TEST);
 	qgl.GetIntegerv(GL_DEPTH_WRITEMASK, &st.depthMask);
 	qgl.GetFloatv(GL_CURRENT_COLOR, st.color);
+}
+
+// False (nothing changed): no content to draw yet. blank: untextured black instead of the slot's texture (needs no
+// content).
+bool DrawBegin(int slot, WorldDrawState &st, bool blank = false)
+{
+	slot = TextureSlot(slot);
+	if (s_bInRender || (blank ? !(IsAvailable() && s_pContext == CurrentContext()) : !HasContent(slot)))
+		return false;
+
+	if (worldscreen::DebugLevel() > 0)
+	{
+		Capture(s_World);
+		Expect(s_World.activeTexture == (GLint)GL_TEXTURE0, 4, "texture unit 0 not active in HUD_DrawNormalTriangles");
+		Expect(s_World.tex2D, 8, "2D texturing off on unit 0 in HUD_DrawNormalTriangles");
+		Expect(!s_World.tex2DUnit1, 16, "2D texturing on on unit 1 in HUD_DrawNormalTriangles");
+		Expect(s_World.depthTest, 32, "depth test off in HUD_DrawNormalTriangles");
+	}
+
+	ReadState(st);
 
 	// opaque, both sides, depth tested (the engine's depth test is on in this pass) and depth writing
 	if (blank)
@@ -741,7 +774,7 @@ void DrawWorldPolygons(int slot, const WorldPolygon *polys, int count, bool blan
 	WorldDrawState st;
 	if (count <= 0)
 		return;
-	if (!blank && !HasContent(slot))
+	if (!blank && !HasContent(TextureSlot(slot)))
 		blank = true; // not rendered yet: black rather than a hole where the invisible faces are
 	if (!DrawBegin(slot, st, blank))
 		return;
@@ -768,6 +801,79 @@ void DrawWorldPolygons(int slot, const WorldPolygon *polys, int count, bool blan
 	}
 
 	DrawEnd(st, "DrawWorldPolygons");
+}
+
+namespace
+{
+GLuint s_CursorTex = 0;
+void *s_CursorContext = nullptr; // the context the picture is in
+} // namespace
+
+bool HasCursorPicture()
+{
+	return s_CursorTex && s_CursorContext && s_CursorContext == CurrentContext();
+}
+
+bool SetCursorPicture(const unsigned char *rgba, int wide, int tall)
+{
+	if (!rgba || wide <= 0 || tall <= 0 || !Init() || s_bInRender)
+		return false;
+	WorldDrawState st;
+	ReadState(st);
+	qgl.GenTextures(1, &s_CursorTex);
+	qgl.BindTexture(GL_TEXTURE_2D, s_CursorTex);
+	GLint align = 4, rowLength = 0;
+	qgl.GetIntegerv(GL_UNPACK_ALIGNMENT, &align);
+	qgl.GetIntegerv(GL_UNPACK_ROW_LENGTH, &rowLength);
+	qgl.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+	qgl.PixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+	qgl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, wide, tall, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+	qgl.PixelStorei(GL_UNPACK_ALIGNMENT, align);
+	qgl.PixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
+	qgl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	qgl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	SetWrap(false);
+	s_CursorContext = s_pContext;
+	DrawEnd(st, "SetCursorPicture");
+	return true;
+}
+
+void DrawCursor(const float *xyz, const float *uv, int count)
+{
+	if (count < 3 || s_bInRender || !HasCursorPicture())
+		return;
+	WorldDrawState st;
+	ReadState(st);
+	GLint blendSrc = GL_SRC_ALPHA, blendDst = GL_ONE_MINUS_SRC_ALPHA;
+	qgl.GetIntegerv(GL_BLEND_SRC, &blendSrc);
+	qgl.GetIntegerv(GL_BLEND_DST, &blendDst);
+
+	// blended over the screen, both sides, depth tested but without depth writes
+	if (!st.unit0Tex)
+		qgl.Enable(GL_TEXTURE_2D);
+	if (st.cull)
+		qgl.Disable(GL_CULL_FACE);
+	if (st.alphaTest)
+		qgl.Disable(GL_ALPHA_TEST);
+	qgl.Enable(GL_BLEND);
+	qgl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	qgl.DepthMask(0);
+	qgl.BindTexture(GL_TEXTURE_2D, s_CursorTex);
+	qgl.Color4f(1, 1, 1, 1); // the opacity is in the picture: right with the engine's replace and modulate
+	qgl.Begin(GL_TRIANGLE_FAN);
+	for (int i = 0; i < count; i++)
+	{
+		qgl.TexCoord2f(uv[i * 2], uv[i * 2 + 1]);
+		qgl.Vertex3fv(xyz + i * 3);
+	}
+	qgl.End();
+
+	qgl.BlendFunc((GLenum)blendSrc, (GLenum)blendDst);
+	if (!st.blend)
+		qgl.Disable(GL_BLEND);
+	if (st.depthMask)
+		qgl.DepthMask(1);
+	DrawEnd(st, "DrawCursor");
 }
 
 int CheckErrors(const char *where)

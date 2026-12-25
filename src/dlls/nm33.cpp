@@ -123,6 +123,13 @@ void CNm33::Holster( int skiplocal /* = 0 */ )
 
 void CNm33::ItemPostFrame( void )
 {
+	// SBO 2.4: the zoom ended from outside (a trigger_camera took the view)
+	if ( m_iZoomLevel != 1 && m_pPlayer->pev->fov == 0 )
+	{
+		m_iZoomLevel = 1;
+		m_fInZoom = 0;
+	}
+
 	if ( m_pPlayer->pev->button & IN_JUMP )
 	{
 		m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.1;
@@ -198,6 +205,12 @@ void CNm33::PrimaryAttack()
 
 void CNm33::SecondaryAttack( void )
 {
+#ifndef CLIENT_DLL
+	// SBO 2.4 (Featureful b64db37b): no zoom while a trigger_camera has the view
+	if ( m_pPlayer->m_hViewEntity != NULL )
+		return;
+#endif
+
 	if ( m_iZoomLevel == 0 )
 	{
 		EMIT_SOUND(ENT(m_pPlayer->pev), CHAN_WEAPON, "weapons/zoom.wav", RANDOM_FLOAT(0.9, 1.0), ATTN_NORM);

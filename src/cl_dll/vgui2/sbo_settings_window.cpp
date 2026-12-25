@@ -919,6 +919,30 @@ void CSboSettingsPage::Paint()
 }
 
 //-----------------------------------------------------------------------------
+// Marks
+//-----------------------------------------------------------------------------
+bool sboui::HasSavedMark(const char *name)
+{
+	return Saved()->GetInt(name) != 0;
+}
+
+bool sboui::SaveMark(const char *name)
+{
+	Saved()->SetInt(name, 1);
+	bool written = Saved()->SaveToFile(g_pFullFileSystem, SETTINGS_FILE, SETTINGS_PATH_ID);
+	if (written)
+	{
+		// read back: SaveToFile doesn't notice a full disk
+		KeyValues *kv = new KeyValues("SboMenus");
+		written = kv->LoadFromFile(g_pFullFileSystem, SETTINGS_FILE, SETTINGS_PATH_ID) && kv->GetInt(name) != 0;
+		kv->deleteThis();
+	}
+	if (!written)
+		Saved()->SetInt(name, 0);
+	return written;
+}
+
+//-----------------------------------------------------------------------------
 // CSboWindow
 //-----------------------------------------------------------------------------
 CSboWindow::CSboWindow(vgui2::Panel *pParent, const char *pName, const char *title, const char *key, int mockWide,

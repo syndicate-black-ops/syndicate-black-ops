@@ -38,12 +38,15 @@ namespace sbo
 {
 // sbo_objectives_bridge.cpp (SBO world): titles.txt's message NAME
 bool ObjectiveTitlesText(const char *name, char *out, int outSize);
+// the same: the spectator's inset view (spec_pip) is on the screen
+bool SpectatorInsetOpen();
 } // namespace sbo
 
 namespace
 {
 // the panel: 0 hidden (the notices still show), 1 compact, 2 full; the command "objectives" (default key H) cycles
-// 1 -> 2 -> 0 -> 1; Options > Advanced "Enable on-screen objectives" (0 / 1)
+// 1 -> 2 -> 0 -> 1, without 2 when the full list has no more than the compact one; Options > Advanced "Enable on-screen
+// objectives" (0 / 1)
 CSboCvar hud_objectives("hud_objectives", "1");
 
 objective::List s_List;
@@ -321,11 +324,19 @@ struct HudFrame
 	std::vector<std::wstring> noticeLines;
 } s_Frame;
 
-// "objectives" (default key H, Controls "Objectives panel"): compact -> full -> hidden -> compact
+// "objectives" (default key H, Controls "Objectives panel"): compact -> full -> hidden -> compact. When the full list
+// would show no more than the compact one, compact -> hidden: the press would seem to do nothing. An empty list keeps the
+// whole cycle: one press before a map's first objective would hide the panel for the objectives to come. Not while a
+// spectator's inset view hides the panel: he would find it changed when the inset closes.
 void Cmd_Objectives()
 {
+	if (sbo::SpectatorInsetOpen())
+		return;
 	const int mode = hud_objectives.GetInt();
-	hud_objectives.SetValue(mode == 1 ? 2 : (mode == 2 ? 0 : 1));
+	if (mode == 1)
+		hud_objectives.SetValue(s_List.ShownCount() > 0 && !s_List.FullShowsMore() ? 0 : 2);
+	else
+		hud_objectives.SetValue(mode == 2 ? 0 : 1);
 }
 
 int MsgFunc_Objective(const char *pszName, int iSize, void *pbuf)
@@ -411,9 +422,13 @@ void CHudObjectives::OnThink()
 	// with the HUD; not under the scoreboard or a briefing / text window (they drew over each other)
 	const bool windowOpen = VGui2_Score_IsVisible() || (CSboTextWindow::Get() && CSboTextWindow::Get()->IsVisible())
 	    || (CSboTeamMenu::Get() && CSboTeamMenu::Get()->IsVisible());
-	const bool visible = sbo::KillFeedShouldDraw() && !windowOpen;
-	if (s_List.Tick(dt, visible))
+	const bool hudShown = sbo::KillFeedShouldDraw() && !windowOpen;
+	if (s_List.Tick(dt, hudShown))
 		sbo::PlaySoundByName(NOTICE_SOUND, 1.0f);
+
+	// A spectator's inset view is where the panel and the notices are: nothing is drawn over it. The list's clock runs
+	// on, unlike under a window: an inset can stay open for minutes, and a notice would come that late.
+	const bool visible = hudShown && !sbo::SpectatorInsetOpen();
 
 	HudFrame f;
 	const int boxWide = U(U_WIDE);

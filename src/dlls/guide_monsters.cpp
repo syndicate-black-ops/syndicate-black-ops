@@ -144,7 +144,7 @@ CBaseEntity *GuideMonsterTargets_NextForTank( int &iCursor )
 // CBaseMonster::IsFreeToManipulate)
 static BOOL Guide_MonsterIsFree( CBaseMonster *pMonster, BOOL allowInCombat )
 {
-	if ( !pMonster || !pMonster->IsAlive() || pMonster->m_pCine )
+	if ( !pMonster || !pMonster->IsAlive() || pMonster->HasMemory( bits_MEMORY_KILLED ) || pMonster->m_pCine )	// not a killed one
 		return FALSE;
 	if ( pMonster->m_IdealMonsterState == MONSTERSTATE_SCRIPT || pMonster->m_IdealMonsterState == MONSTERSTATE_PRONE )
 		return FALSE;
@@ -509,7 +509,7 @@ BOOL CScriptedSchedule::Suggest( CBaseMonster *pMonster, CBaseEntity *pSpot )
 		}
 		return TRUE;
 	}
-	if ( !pMonster->IsAlive() )
+	if ( !pMonster->IsAlive() || pMonster->HasMemory( bits_MEMORY_KILLED ) )	// a killed one: nothing to wait for
 		return TRUE;
 	if ( !Guide_MonsterIsFree( pMonster, FALSE ) )
 		return FALSE;
@@ -582,6 +582,70 @@ BOOL GuideMonster_MoveAwayFromSpot( CBaseMonster *pMonster, const Vector &vecSpo
 	pMonster->m_vecLastPosition = vecSpot;
 	pMonster->ChangeSchedule( fRun ? slGuideRunAway : slGuideWalkAway );
 	return TRUE;
+}
+
+// Featureful CHGruntRepel::RepelUse (523652d0, Half-Life 1 SDK license). Of the entities named after the '@' one where a
+// Fed has room is chosen, any of them when none has
+BOOL GuideRepel_Place( CBaseEntity *pRepel, string_t iszPlace, CBaseEntity *pActivator, Vector &vecPosition, Vector &vecAngles )
+{
+	if ( FStringNull( iszPlace ) )
+		return TRUE;
+	const char *szPlace = STRING( iszPlace );
+	if ( szPlace[0] != '@' || !szPlace[1] )
+		return TryCalcLocus_Position( pRepel, pActivator, szPlace, vecPosition );
+
+	CBaseEntity *pSpot = NULL;
+	CBaseEntity *pChosen = NULL;
+	Vector vecChosen;
+	int iNamed = 0;
+	int iSpots = 0;
+	int iFree = 0;
+	while ( ( pSpot = UTIL_FindEntityByTargetname( pSpot, szPlace + 1 ) ) != NULL )
+	{
+		iNamed++;
+		Vector vecSpot;		// the entity's origin; for a calc_position the point it works out
+		if ( !Locus_EntityPosition( pSpot, pActivator, vecSpot ) )
+			continue;
+		iSpots++;
+		CBaseEntity *pBlocker;
+		if ( !UTIL_EntitiesInBox( &pBlocker, 1, vecSpot + VEC_HUMAN_HULL_MIN, vecSpot + VEC_HUMAN_HULL_MAX, FL_CLIENT|FL_MONSTER ) )
+		{
+			iFree++;
+			if ( RANDOM_LONG( 0, iFree - 1 ) == 0 )
+			{
+				pChosen = pSpot;
+				vecChosen = vecSpot;
+			}
+		}
+		else if ( !iFree && RANDOM_LONG( 0, iSpots - 1 ) == 0 )
+		{
+			pChosen = pSpot;
+			vecChosen = vecSpot;
+		}
+	}
+	if ( !pChosen )
+	{
+		if ( !iNamed )
+			ALERT( at_console, "%s \"%s\": no entity is named \"%s\"\n", STRING( pRepel->pev->classname ),
+				STRING( pRepel->pev->targetname ), szPlace + 1 );
+		return FALSE;
+	}
+	vecPosition = vecChosen;
+	vecAngles = pChosen->pev->angles;
+	return TRUE;
+}
+
+// Featureful TASK_MAKE_SPACE_FOR_REPEL (ce06f1a0, Half-Life 1 SDK license). A monster that is busy
+// (Guide_MonsterIsFree) or finds no way out stays; a player is not asked
+void GuideRepel_MakeSpace( CBaseMonster *pGrunt )
+{
+	TraceResult tr;
+	TRACE_MONSTER_HULL( pGrunt->edict(), pGrunt->pev->origin, pGrunt->pev->origin - Vector( 0, 0, 384 ), dont_ignore_monsters,
+		pGrunt->edict(), &tr );
+	CBaseEntity *pBlocker = tr.pHit ? CBaseEntity::Instance( tr.pHit ) : NULL;
+	CBaseMonster *pMonster = pBlocker ? pBlocker->MyMonsterPointer() : NULL;
+	if ( pMonster && !pMonster->IsPlayer() )
+		GuideMonster_MoveAwayFromSpot( pMonster, pMonster->pev->origin, 64, TRUE );
 }
 
 void CScriptedSchedule::PendingThink( void )

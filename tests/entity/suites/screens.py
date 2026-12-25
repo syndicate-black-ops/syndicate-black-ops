@@ -120,6 +120,32 @@ def proxy_modes(t):
                      fields={'op': CONTROL, 'cop': op, 'control': 'StatusLabel', 'value': v})
 
 
+@S.test('a screen removed by a killtarget: STATE inactive to everybody, once; one that is off already sends nothing; a '
+        'fullupdate no longer has either', players=1, doc=DOC, covers=('vgui_screen',))
+def removed(t):
+    t.point('vgui_screen', targetname='scr', at=(0, 100, 64), panelname='security_main')
+    t.point('vgui_screen', targetname='off', at=(50, 100, 64), panelname='security_main', spawnflags='1')
+    t.point('trigger_relay', targetname='kill', killtarget='scr')
+    t.point('trigger_relay', targetname='kill_off', killtarget='off')
+    t.wait(1.0)
+    t.mark('kill')
+    t.fire('kill')
+    t.wait(0.3)
+    t.mark('kill_off')
+    t.fire('kill_off')
+    t.wait(0.3)
+    t.mark('fu')
+    t.cmd('player1', 'fullupdate')
+    t.wait(1.0)
+    t.expect.removed('scr')
+    t.expect.removed('off')
+    t.expect.msg('WScreen', count=1, after='kill', until='fu', fields={'op': STATE, 'flags': 0})
+    t.expect.no_msg('WScreen', after='kill_off', until='fu')
+    for x in (0, 50):
+        t.expect.msg('WScreen', to='player1', count=0, after='fu',
+                     fields={'op': DEFINE, 'origin': list(t._abs((x, 100, 64)))})
+
+
 @S.test('the changed controls are kept: a HUD re-initialization (fullupdate) sends the DEFINE, then the latest text, '
         'enabled and visible state and the animation of each state group', players=1, doc=DOC,
         covers=('vgui_control_proxy.mode=0', 'vgui_control_proxy.mode=2', 'vgui_control_proxy.mode=4',

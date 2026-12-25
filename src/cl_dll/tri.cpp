@@ -807,14 +807,21 @@ void DLLEXPORT HUD_DrawTransparentTriangles( void )
 	// view before it left on; it switches the triangle API fog on only after them, and right after this call it leaves
 	// the fog on if the triangle API fog is on, else off. So what is set here is the fog of the NEXT view's world.
 	// SBO 2.0, env_sky: the next view after the sky room is its view, which gets the view's fog (RenderFog; the eye is
-	// still the view's, v_origin). Nothing else of the client's own in the sky room (the effects are around the view
-	// and run once per view).
+	// still the view's, v_origin). Of the client's own effects only the env_particle systems that stand in the sky room
+	// (SBO 2.4), without its fog, which the engine has off during this call; the others are around the view and run once
+	// per view.
 	FogZoneGL_NewView();	// SBO 2.1: a new view: its depth is copied again (env_fogzone, env_entity_glow)
 
 	if ( gHUD.m_bSkyDrawPass )
 	{
 		EntityGlow_SkipView();	// SBO 2.1: env_entity_glow: no glow in the sky room
+		vec3_t eye;
+		bool bEyeInRoom = false;
+		if ( EnvSky_RoomEye( eye, bEyeInRoom ) )
+			Aurora_DrawSkyFrame( eye, bEyeInRoom );
 		RenderFog();
+		EnvSkyBox_MaskSkyPassEnd( true );	// SBO 2.3: the engine's beams and particles after this are the play area's
+		EnvSky_ShowPlayArea();	// SBO 2.3: and its trails follow the entities, back in place (view.cpp)
 		return;
 	}
 
@@ -848,7 +855,7 @@ void DLLEXPORT HUD_DrawTransparentTriangles( void )
 	// SBO 2.0, env_sky: the next view is a sky room (every view that draws the world has one first), which has no fog
 	// (SoHL 1.8, view.cpp V_SkyViewStart), or SBO 2.1 its env_sky's own. Before this fix the view's own world had none:
 	// the fog was off after the sky room, and fog zones and env_fog showed on models and effects only.
-	if ( gHUD.m_iSkyMode == SKY_ON )
+	if ( EnvSky_HasPass() )
 		RenderSkyFog();
 
 	// SBO 2.0: nothing of the 3D world on the spectator's overview map, full screen or inset (XDM tri.cpp

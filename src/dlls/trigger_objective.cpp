@@ -14,7 +14,9 @@
 //     and a part that becomes active shows its hidden group (one notice, the group's). One level: a group can't be a part (a console line; the part is then on
 //     its own).
 //   * Flags: 1 Silent (no "NEW OBJECTIVE" notice, no sound), 2 Reset on new round (each round start puts it back to
-//     its map-start state; without it an objective keeps its state over co-op round restarts).
+//     its map-start state; without it an objective keeps its state over co-op round restarts), 4 Stay hidden until
+//     triggered (SBO 2.4.0: a part its group doesn't show with it. Its own first trigger shows it, with its own notice.
+//     The group's number leaves it out until then, but the group is completed only when it is done too).
 //   * Everyone sees the same list (the team's mission): every change goes to all clients (MSG_ALL, HLTV included);
 //     a client that (re)initializes its HUD (joining, spectating, fullupdate, a demo started mid-map) gets the whole
 //     list through the send queue (client_sendqueue.h, SENDQUEUE_OBJECTIVE).
@@ -35,6 +37,7 @@ extern int gmsgObjective;	// player.cpp
 
 #define SF_OBJECTIVE_SILENT			1
 #define SF_OBJECTIVE_ROUND_RESET	2
+#define SF_OBJECTIVE_STAY_HIDDEN	4
 
 // the send queue (SENDQUEUE_OBJECTIVE): after the HUD initialization, a round of messages every 0.1 s
 #define OBJECTIVE_QUEUE_DELAY		0.2f
@@ -73,14 +76,15 @@ public:
 
 	CTriggerObjective *Group( void );
 	BOOL	IsGroup( void );	// some objective is a part of this one
-	void	CountParts( int &iDone, int &iTotal );
+	// the done parts and all parts; bDisplay: without those that wait hidden (flag 4): the number the players see
+	void	CountParts( int &iDone, int &iTotal, BOOL bDisplay );
 	// a part changed: the group's count goes to the clients; all parts done: the group is completed
 	void	PartChanged( CBaseEntity *pActivator, BOOL bShowGroup );
 
 private:
 	void	SetStartState( void );
 	void	Show( void );	// Hidden -> Active
-	void	ShowParts( void );	// a group shown: its hidden parts with it (sent, no notice of their own)
+	void	ShowParts( void );	// a group shown: its hidden parts with it (sent, no notice of their own), but not those with flag 4
 	void	Complete( CBaseEntity *pActivator, int iEvents );
 };
 
@@ -238,10 +242,11 @@ void CTriggerObjective::Activate( void )
 			return;
 		}
 		m_iParent = pGroup->Slot() + 1;
-		// a part active from the map start shows its group; a group active from the map start shows its parts
+		// a part active from the map start shows its group; a group active from the map start shows its parts (flag 4: not)
 		if ( m_iState == OBJECTIVE_ACTIVE && pGroup->m_iState == OBJECTIVE_HIDDEN )
 			pGroup->Show();
-		if ( m_iState == OBJECTIVE_HIDDEN && pGroup->m_iState == OBJECTIVE_ACTIVE )
+		if ( m_iState == OBJECTIVE_HIDDEN && pGroup->m_iState == OBJECTIVE_ACTIVE
+			&& !( pev->spawnflags & SF_OBJECTIVE_STAY_HIDDEN ) )
 			Show();
 		return;
 	}
@@ -265,7 +270,7 @@ BOOL CTriggerObjective::IsGroup( void )
 	return FALSE;
 }
 
-void CTriggerObjective::CountParts( int &iDone, int &iTotal )
+void CTriggerObjective::CountParts( int &iDone, int &iTotal, BOOL bDisplay )
 {
 	iDone = iTotal = 0;
 	CBaseEntity *pEntity = NULL;
@@ -273,6 +278,8 @@ void CTriggerObjective::CountParts( int &iDone, int &iTotal )
 	{
 		CTriggerObjective *pPart = (CTriggerObjective *)pEntity;
 		if ( Slot() < 0 || pPart->m_iParent != Slot() + 1 )
+			continue;
+		if ( bDisplay && pPart->m_iState == OBJECTIVE_HIDDEN && ( pPart->pev->spawnflags & SF_OBJECTIVE_STAY_HIDDEN ) )
 			continue;
 		iTotal++;
 		iDone += pPart->m_iState == OBJECTIVE_COMPLETED;
@@ -287,6 +294,8 @@ void CTriggerObjective::ShowParts( void )
 		CTriggerObjective *pPart = (CTriggerObjective *)pEntity;
 		if ( Slot() < 0 || pPart->m_iParent != Slot() + 1 || pPart->m_iState != OBJECTIVE_HIDDEN )
 			continue;
+		if ( pPart->pev->spawnflags & SF_OBJECTIVE_STAY_HIDDEN )
+			continue;	// its own trigger shows it
 		pPart->Show();
 		pPart->Send( NULL, 0 );
 	}
@@ -304,7 +313,7 @@ void CTriggerObjective::Complete( CBaseEntity *pActivator, int iEvents )
 void CTriggerObjective::PartChanged( CBaseEntity *pActivator, BOOL bShowGroup )
 {
 	int iDone, iTotal;
-	CountParts( iDone, iTotal );
+	CountParts( iDone, iTotal, FALSE );
 	BOOL bShown = FALSE;
 	if ( bShowGroup && m_iState == OBJECTIVE_HIDDEN )
 	{
@@ -334,7 +343,7 @@ void CTriggerObjective::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_
 		Send( NULL, OBJECTIVE_EV_NEW );
 		ShowParts();
 		int iDone, iTotal;
-		CountParts( iDone, iTotal );
+		CountParts( iDone, iTotal, FALSE );
 		if ( iTotal > 0 && iDone >= iTotal )
 			Complete( pActivator, 0 );
 		return;
@@ -387,6 +396,8 @@ void CTriggerObjective::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_
 	// the group first (shown before its part)
 	if ( pGroup && pGroup->m_iState == OBJECTIVE_HIDDEN )
 		pGroup->PartChanged( pActivator, TRUE );
+	else if ( pGroup && ( pev->spawnflags & SF_OBJECTIVE_STAY_HIDDEN ) && ( iEvents & OBJECTIVE_EV_NEW ) )
+		pGroup->Send( NULL, 0 );	// its number counts this part from now on
 	Send( NULL, iEvents );
 }
 
@@ -437,7 +448,7 @@ void CTriggerObjective::Send( CBasePlayer *pPlayer, int iEvents )
 			szText[ sizeof( szText ) - 1 ] = '\0';
 			int iCount = m_iCount, iTarget = m_iTarget;
 			if ( IsGroup() )
-				CountParts( iCount, iTarget );	// a group counts its parts
+				CountParts( iCount, iTarget, TRUE );	// a group counts its parts
 			WRITE_SHORT( m_iOrder );
 			WRITE_SHORT( m_iSequence );
 			WRITE_BYTE( min( iCount, 255 ) );

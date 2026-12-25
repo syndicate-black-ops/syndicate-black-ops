@@ -12,6 +12,7 @@
 #include	"cbase.h"
 #include	"player.h"
 #include	"saverestore.h"
+#include	"round_hooks.h"
 #include	"tutor.h"
 
 LINK_ENTITY_TO_CLASS( env_tutor, CEnvTutor );
@@ -241,13 +242,20 @@ void CEnvTutor::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE use
 	}
 }
 
+BOOL CEnvTutor::IsFor( CBasePlayer *pPlayer )
+{
+	// alive and in play now (the scoreboard's notion, SboScoreboard_InPlay)
+	if ( SboScoreboard_InPlay( pPlayer ) )
+		return TRUE;
+
+	// SBO 2.4.0: a message for all players also goes to the dead, players waiting for the next round and spectators, but
+	// not to a player in the join menus, a Game Master or an HLTV proxy. "Activator only" is for a player in play.
+	return !( pev->spawnflags & SF_TUTOR_ACTIVATOR_ONLY ) && Logic_IsPlayerInGame( pPlayer );
+}
+
 BOOL CEnvTutor::CanShowTo( CBasePlayer *pPlayer )
 {
-	// SBO 2.0: only for a player who is alive and in play now (the scoreboard's notion, SboScoreboard_InPlay): not
-	// for the dead, players waiting for the next round, players still in the join / loadout menus (the spawn at
-	// connect time: "Show on player spawn" comes with the spawn that puts the player in play) or observers of any
-	// kind. A plain rule, no cvar; SF_TUTOR_ALIVE_ONLY, which asked for this per entity, is always on now.
-	if ( !SboScoreboard_InPlay( pPlayer ) )
+	if ( !IsFor( pPlayer ) )
 		return FALSE;
 
 	int playerIndex = pPlayer->entindex();

@@ -1234,7 +1234,7 @@ def startpatrol_player_in_path(t):
     t.teleport('player1', (-25, -150, 0))
     t.wait(1.5)
     t.fire('go', activator='player1')
-    t.wait(18.0)     # 450 units at a scientist's walk (about 60 units/s), the way round the player, a pause
+    t.wait(18.0)     # 450 units at a scientist's walk (about 60 units/s) and the way round the player
     t.snap('after', 'sci', 'origin')
     t.snap('after', 'r2', 'origin')
     t.expect.distance('after', 'sci', 'r2', 0, 80)

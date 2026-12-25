@@ -4,7 +4,7 @@
 // Use: ON / TOGGLE (and SET) shows the hint (to the activator, or every player in play with "All Players"); shown
 // again, it stays for another hold time. OFF hides it for the same players.
 //
-// Only players in play get it (SboScoreboard_InPlay, as env_tutor): never spectators, dead or waiting players, bots
+// Only players in play get it (SboScoreboard_InPlay): never spectators, dead or waiting players, bots
 // or HLTV. A hint is sent once the player's HUD exists (InitHUD clears the client's hints): a hint for a player whose
 // HUD is not ready yet (the spawn that puts him in play) waits for it in the entity's think.
 //=========================================================
@@ -180,7 +180,7 @@ void CEnvHudHint::Queue( CBasePlayer *pPlayer )
 BOOL CEnvHudHint::CanShowTo( CBasePlayer *pPlayer )
 {
 	// players in play only: not the dead, players waiting for the next round or still in the join / loadout menus,
-	// observers of any kind (as env_tutor)
+	// observers of any kind
 	if ( !SboScoreboard_InPlay( pPlayer ) )
 		return FALSE;
 
