@@ -191,11 +191,16 @@ int TextWide(vgui2::HFont font, const std::wstring &text)
 	return w;
 }
 
+bool TextCut(vgui2::HFont font, const std::wstring &text, int maxWide)
+{
+	return maxWide > 0 && TextWide(font, text) > maxWide;
+}
+
 //! Draws text with its top at y; cut with "..." to maxWide (0 = no limit). Returns the drawn width.
 int DrawText(vgui2::HFont font, Color color, int x, int y, const std::wstring &text, int maxWide)
 {
 	std::wstring s = text;
-	if (maxWide > 0 && TextWide(font, s) > maxWide)
+	if (TextCut(font, s, maxWide))
 	{
 		const std::wstring dots = L"...";
 		while (!s.empty() && TextWide(font, s + dots) > maxWide)

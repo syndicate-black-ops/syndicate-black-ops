@@ -11,17 +11,24 @@ srv.settimeout(20)
 log, errors = [], []
 
 
+def recv(conn, n):
+    try:
+        return conn.recv(n)
+    except ConnectionResetError:
+        return b''  # the client closed with one of our answers unread (e.g. right after clearing the activity)
+
+
 def recv_frame(conn):
     hdr = b''
     while len(hdr) < 8:
-        d = conn.recv(8 - len(hdr))
+        d = recv(conn, 8 - len(hdr))
         if not d:
             return None
         hdr += d
     op, ln = struct.unpack('<II', hdr)
     body = b''
     while len(body) < ln:
-        d = conn.recv(ln - len(body))
+        d = recv(conn, ln - len(body))
         if not d:
             return None
         body += d

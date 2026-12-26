@@ -309,6 +309,9 @@ extern float		UTIL_AngleDistance( float next, float cur );
 extern char			*UTIL_VarArgs( char *format, ... );
 extern void			UTIL_Remove( CBaseEntity *pEntity );
 extern BOOL			UTIL_IsValidEntity( edict_t *pent );
+extern BOOL			UTIL_RoomForSentEntity( int iNumbers = 1 );	// SBO: the next entities made get numbers the clients are sent
+extern float		g_flFrameStartTime;		// StartFrame: the server time of this frame (UTIL_RoomForSentEntity)
+#define SENT_ENTITY_RETRY	0.5f	// what waits for such a number asks again this often: the engine reuses one after that time
 extern BOOL			UTIL_TeamsMatch( const char *pTeamName1, const char *pTeamName2 );
 
 // Use for ease-in, ease-out style interpolation (accel/decel)

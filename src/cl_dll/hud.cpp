@@ -679,6 +679,7 @@ void CHud :: VidInit( void )
 	PlayerAfk_VidInit();	// SBO 2.0: AFK sign
 	Materials_VidInit();	// SBO 2.0: material system, the global files until the map's file is named
 	V_ResetViewModelRender();	// SBO 2.0: "ViewModel" message
+	V_NewMap();			// the view of a player who waits to play
 	Mirror_Reset();		// SBO 2.0: env_mirror: a new map has none until the server sends them
 	EntityGlow_Reset();	// SBO 2.1: env_entity_glow: none until the server sends them
 	Waypoint_VidInit();	// SBO 2.1: info_waypoint: none until the server sends them; its sprites loaded again

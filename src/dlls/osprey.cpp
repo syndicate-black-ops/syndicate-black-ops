@@ -37,6 +37,7 @@ typedef struct
 
 
 #define MAX_CARRY	24
+#define OSPREY_ROOM_WAIT	10	// SBO: seconds it hovers for men there is no room for (UTIL_RoomForSentEntity)
 
 class COsprey : public CBaseMonster
 {
@@ -61,7 +62,7 @@ public:
 	void EXPORT HitTouch( CBaseEntity *pOther );
 	void EXPORT FindAllThink( void );
 	void EXPORT HoverThink( void );
-	CBaseMonster *MakeGrunt( Vector vecSrc );
+	CBaseMonster *MakeGrunt( Vector vecSrc, int iMan );
 	void EXPORT CrashTouch( CBaseEntity *pOther );
 	void EXPORT DyingThink( void );
 	void EXPORT CommandUse( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
@@ -94,6 +95,12 @@ public:
 	EHANDLE m_hGrunt[MAX_CARRY];
 	Vector m_vecOrigin[MAX_CARRY];
 	EHANDLE m_hRepel[4];
+
+	// SBO: the men of this deploy (bits, m_hRepel's index) still to drop: no room for them yet (MakeGrunt), tried again
+	// while it hovers, until m_flWaitEnd
+	int m_iWaitMen;
+	Vector m_vecWaitSrc[4];
+	float m_flWaitEnd;
 
 	int m_iSoundState;
 	int m_iSpriteTexture;
@@ -141,6 +148,9 @@ TYPEDESCRIPTION	COsprey::m_SaveData[] =
 	DEFINE_ARRAY( COsprey, m_hGrunt, FIELD_EHANDLE, MAX_CARRY ),
 	DEFINE_ARRAY( COsprey, m_vecOrigin, FIELD_POSITION_VECTOR, MAX_CARRY ),
 	DEFINE_ARRAY( COsprey, m_hRepel, FIELD_EHANDLE, 4 ),
+	DEFINE_FIELD( COsprey, m_iWaitMen, FIELD_INTEGER ),
+	DEFINE_ARRAY( COsprey, m_vecWaitSrc, FIELD_POSITION_VECTOR, 4 ),
+	DEFINE_FIELD( COsprey, m_flWaitEnd, FIELD_TIME ),
 
 	// DEFINE_FIELD( COsprey, m_iSoundState, FIELD_INTEGER ),
 	// DEFINE_FIELD( COsprey, m_iSpriteTexture, FIELD_INTEGER ),
@@ -284,26 +294,29 @@ void COsprey :: DeployThink( void )
 	if ( !FStringNull( m_iszTriggerOnDeploy ) )	// SBO 2.0 (Featureful "trigger_on_deploy")
 		FireTargets( STRING( m_iszTriggerOnDeploy ), this, this, USE_TOGGLE, 0 );
 
+	m_iWaitMen = 0;
+	m_flWaitEnd = gpGlobals->time + OSPREY_ROOM_WAIT;
+
 	vecSrc = pev->origin + vecForward *  32 + vecRight *  100 + vecUp * -96;
-	m_hRepel[0] = MakeGrunt( vecSrc );
+	m_hRepel[0] = MakeGrunt( vecSrc, 0 );
 
 	// SBO 2.0 (Featureful "num"): 1-3 drop that many; 0 (or 4 and more) all four, as HL
 	if ( m_iGruntNumber <= 0 || m_iGruntNumber >= 2 )
 	{
 		vecSrc = pev->origin + vecForward * -64 + vecRight *  100 + vecUp * -96;
-		m_hRepel[1] = MakeGrunt( vecSrc );
+		m_hRepel[1] = MakeGrunt( vecSrc, 1 );
 	}
 
 	if ( m_iGruntNumber <= 0 || m_iGruntNumber >= 3 )
 	{
 		vecSrc = pev->origin + vecForward *  32 + vecRight * -100 + vecUp * -96;
-		m_hRepel[2] = MakeGrunt( vecSrc );
+		m_hRepel[2] = MakeGrunt( vecSrc, 2 );
 	}
 
 	if ( m_iGruntNumber <= 0 || m_iGruntNumber >= 4 )
 	{
 		vecSrc = pev->origin + vecForward * -64 + vecRight * -100 + vecUp * -96;
-		m_hRepel[3] = MakeGrunt( vecSrc );
+		m_hRepel[3] = MakeGrunt( vecSrc, 3 );
 	}
 
 	SetThink( &COsprey::HoverThink );
@@ -329,7 +342,7 @@ BOOL COsprey :: HasDead( )
 }
 
 
-CBaseMonster *COsprey :: MakeGrunt( Vector vecSrc )
+CBaseMonster *COsprey :: MakeGrunt( Vector vecSrc, int iMan )
 {
 	CBaseEntity *pEntity;
 	CBaseMonster *pGrunt;
@@ -346,6 +359,13 @@ CBaseMonster *COsprey :: MakeGrunt( Vector vecSrc )
 			if (m_hGrunt[i] != NULL && m_hGrunt[i]->pev->rendermode == kRenderNormal)
 			{
 				m_hGrunt[i]->SUB_StartFadeOut( );
+			}
+			// SBO: he would be one no player can see: HoverThink tries again
+			if ( !UTIL_RoomForSentEntity() )
+			{
+				m_iWaitMen |= 1 << iMan;
+				m_vecWaitSrc[iMan] = vecSrc;
+				return NULL;
 			}
 			pEntity = Create( "monster_human_grunt", vecSrc, pev->angles );
 			pGrunt = pEntity->MyMonsterPointer( );
@@ -383,6 +403,19 @@ CBaseMonster *COsprey :: MakeGrunt( Vector vecSrc )
 void COsprey :: HoverThink( void )
 {
 	int i;
+
+	// SBO: the men there was no room for; after OSPREY_ROOM_WAIT it goes on without them, as for a taken spot
+	if ( m_iWaitMen && gpGlobals->time >= m_flWaitEnd )
+		m_iWaitMen = 0;
+	for ( i = 0; i < 4 && m_iWaitMen; i++ )
+	{
+		if ( ( m_iWaitMen & ( 1 << i ) ) && UTIL_RoomForSentEntity() )
+		{
+			m_iWaitMen &= ~( 1 << i );
+			m_hRepel[i] = MakeGrunt( m_vecWaitSrc[i], i );
+		}
+	}
+
 	for (i = 0; i < 4; i++)
 	{
 		if (m_hRepel[i] != NULL && m_hRepel[i]->pev->health > 0 && !(m_hRepel[i]->pev->flags & FL_ONGROUND))
@@ -391,7 +424,7 @@ void COsprey :: HoverThink( void )
 		}
 	}
 
-	if (i == 4)
+	if (i == 4 && !m_iWaitMen)
 	{
 		m_startTime = gpGlobals->time;
 		SetThink( &COsprey::FlyThink );

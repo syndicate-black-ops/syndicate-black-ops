@@ -51,6 +51,7 @@ enum
 	MONSTERMAKER_SPAWNED,
 	MONSTERMAKER_BADPLACE,
 	MONSTERMAKER_OFF,	// SBO 2.0: mp_speedmon -1
+	MONSTERMAKER_NOROOM,	// SBO: no entity number the clients are sent is free (UTIL_RoomForSentEntity)
 };
 
 //=========================================================
@@ -75,6 +76,7 @@ public:
 	int MakeMonster( void );		// SBO 2.0: a MONSTERMAKER_* result (Featureful)
 	CBaseEntity *SpawnChild( const Vector &placePosition, const Vector &placeAngles );
 	void EXPORT CyclicBacklogThink( void );
+	void KeepForRoom( void );
 
 	virtual int		Save( CSave &save );
 	virtual int		Restore( CRestore &restore );
@@ -142,6 +144,7 @@ public:
 	BOOL	 m_fChangeRenderMode;	// SBO 2.0 (Featureful a8861730) "change_rendermode": children get the maker's render keys
 	int		 m_iDelayedCount;
 	int		 m_iCyclicBacklogSize;
+	int		 m_iRoomBacklog;	// SBO: cyclic: triggers kept while there was no room for a monster (KeepForRoom)
 	float	 m_flLastSpawnDelay;
 	float	 NextMakeDelay( void );	// m_flDelay with the mp_speedmon factor (1.38)
 	static void ChildHull( const char *szClassname, Vector &vecMins, Vector &vecMaxs );
@@ -202,6 +205,7 @@ TYPEDESCRIPTION	CMonsterMaker::m_SaveData[] =
 	DEFINE_FIELD( CMonsterMaker, m_fChangeRenderMode, FIELD_BOOLEAN ),
 	DEFINE_FIELD( CMonsterMaker, m_iDelayedCount, FIELD_INTEGER ),
 	DEFINE_FIELD( CMonsterMaker, m_iCyclicBacklogSize, FIELD_INTEGER ),
+	DEFINE_FIELD( CMonsterMaker, m_iRoomBacklog, FIELD_INTEGER ),
 	DEFINE_ARRAY( CMonsterMaker, m_iszChildKeys, FIELD_STRING, CMonsterMaker::MAX_CHILD_KEYS ),
 	DEFINE_ARRAY( CMonsterMaker, m_iszChildValues, FIELD_STRING, CMonsterMaker::MAX_CHILD_KEYS ),
 	DEFINE_FIELD( CMonsterMaker, m_iChildKeyCount, FIELD_INTEGER ),
@@ -778,6 +782,11 @@ int CMonsterMaker::MakeMonster( void )
 		return MONSTERMAKER_BLOCKED;
 	}
 
+	// SBO: the monster would be one no player can see: wait as for a taken spot. With "spawndelay" the box below takes a
+	// number too: makers that all hold a box and find no number for the monster would wait for each other
+	if ( !UTIL_RoomForSentEntity( m_flSpawnDelay > 0 ? 2 : 1 ) )
+		return MONSTERMAKER_NOROOM;
+
 	// SBO 2.0 (Featureful "spawndelay"): an invisible box holds the spot, the child appears when it is due
 	if ( m_flSpawnDelay > 0 )
 	{
@@ -930,6 +939,7 @@ CBaseEntity *CMonsterMaker::SpawnChild( const Vector &placePosition, const Vecto
 			SetThink( NULL );
 			SetUse( NULL );
 			m_fRanOut = TRUE;	// SBO 2.1: until a new "monstercount" (RuntimeKeyValueChanged)
+			m_iRoomBacklog = 0;
 		}
 	}
 
@@ -952,9 +962,18 @@ CBaseEntity *CMonsterMaker::SpawnChild( const Vector &placePosition, const Vecto
 // SBO 2.0 (Featureful CMonsterMakerHull::Think): the delayed child appears where the box held the spot
 void CMonsterMakerHull::Think( void )
 {
-	pev->solid = SOLID_NOT;
 	CBaseEntity *pOwner = FNullEnt( pev->owner ) ? NULL : CBaseEntity::Instance( pev->owner );
-	if ( pOwner && FClassnameIs( pOwner->pev, "monstermaker" ) )
+	const BOOL fMaker = pOwner && FClassnameIs( pOwner->pev, "monstermaker" );
+
+	// SBO: no room for a monster the players can see: the box goes on holding the spot
+	if ( fMaker && SpeedmonSetting() != -1 && !UTIL_RoomForSentEntity() )
+	{
+		pev->nextthink = gpGlobals->time + SENT_ENTITY_RETRY;
+		return;
+	}
+
+	pev->solid = SOLID_NOT;
+	if ( fMaker )
 	{
 		CMonsterMaker *pMaker = (CMonsterMaker *)pOwner;
 		pMaker->m_iDelayedCount--;
@@ -972,21 +991,58 @@ void CMonsterMakerHull::Think( void )
 void CMonsterMaker::CyclicUse ( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
 {
 	m_hLocusActivator = pActivator;	// SBO 2.0: spawnorigin / face_position are computed for it
+	// SBO: triggers kept for want of room come first
+	const int result = m_iRoomBacklog > 0 ? MONSTERMAKER_NOROOM : MakeMonster();
+	if ( result == MONSTERMAKER_NOROOM )
+		KeepForRoom();
 	// SBO 2.0 (Featureful "Cyclic backlog"): a trigger that finds the spot taken is kept and made when it is free
-	if ( MakeMonster() == MONSTERMAKER_BLOCKED && FBitSet( pev->spawnflags, SF_MONSTERMAKER_CYCLIC_BACKLOG ) )
+	else if ( result == MONSTERMAKER_BLOCKED && FBitSet( pev->spawnflags, SF_MONSTERMAKER_CYCLIC_BACKLOG ) )
 	{
 		m_iCyclicBacklogSize++;
 		pev->nextthink = gpGlobals->time + ( m_flDelayAfterBlocked > 0 ? m_flDelayAfterBlocked : m_flDelay );
 	}
 }
 
+// SBO: a cyclic maker's trigger that found no room for a monster the players can see is kept, whatever the maker's
+// flags (the map may wait for that monster), but only if it would have made one with room: up to "monstercount" and
+// "m_imaxlivechildren", those kept before it counted
+void CMonsterMaker::KeepForRoom( void )
+{
+	if ( SpeedmonSetting() == -1 )
+		return;
+	if ( m_iMaxLiveChildren > 0 && m_cLiveChildren + m_iDelayedCount + m_iRoomBacklog >= m_iMaxLiveChildren )
+		return;
+	if ( m_cNumMonsters > 0 && m_iDelayedCount + m_iRoomBacklog >= m_cNumMonsters )
+		return;
+
+	m_iRoomBacklog++;
+
+	const float flTry = gpGlobals->time + SENT_ENTITY_RETRY;
+	if ( !m_fActive )
+		SetThink( &CMonsterMaker::CyclicBacklogThink );
+	else if ( pev->nextthink > 0 && pev->nextthink < flTry )	// started on: MakerThink makes them
+		return;
+	pev->nextthink = flTry;
+}
+
 // SBO 2.0 (Featureful): the kept triggers of a cyclic backlog maker, one per try
 void CMonsterMaker::CyclicBacklogThink( void )
 {
 	int result = MakeMonster();
-	if ( result == MONSTERMAKER_SPAWNED )
+
+	// SBO: first those kept for want of room (KeepForRoom), each until it is made or refused for another reason than
+	// the room or the spot
+	if ( m_iRoomBacklog > 0 )
+	{
+		if ( result != MONSTERMAKER_NOROOM && result != MONSTERMAKER_BLOCKED )
+			m_iRoomBacklog--;
+	}
+	else if ( result == MONSTERMAKER_SPAWNED )
 		m_iCyclicBacklogSize--;
-	if ( m_iCyclicBacklogSize > 0 )
+
+	if ( m_iRoomBacklog > 0 || ( result == MONSTERMAKER_NOROOM && m_iCyclicBacklogSize > 0 ) )
+		pev->nextthink = gpGlobals->time + SENT_ENTITY_RETRY;
+	else if ( m_iCyclicBacklogSize > 0 )
 		pev->nextthink = gpGlobals->time + ( result == MONSTERMAKER_BLOCKED && m_flDelayAfterBlocked > 0 ? m_flDelayAfterBlocked : m_flDelay );
 }
 
@@ -1027,6 +1083,11 @@ void CMonsterMaker :: MakerThink ( void )
 		pev->nextthink = gpGlobals->time + m_flDelayAfterBlocked;
 	else if ( result == MONSTERMAKER_SPAWNED && m_flLastSpawnDelay > 0 && FStringNull( m_iszPlacePosition ) )
 		pev->nextthink = gpGlobals->time + max( m_flLastSpawnDelay, NextMakeDelay() );
+	else if ( result == MONSTERMAKER_NOROOM )	// SBO: as soon as there is room, not a whole "delay" later
+		pev->nextthink = gpGlobals->time + min( NextMakeDelay(), SENT_ENTITY_RETRY );
+
+	if ( result == MONSTERMAKER_SPAWNED && m_iRoomBacklog > 0 )
+		m_iRoomBacklog--;	// SBO: a cyclic maker that is on: this was a kept trigger's (KeepForRoom)
 }
 
 

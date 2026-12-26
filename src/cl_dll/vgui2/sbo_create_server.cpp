@@ -214,11 +214,15 @@ public:
 	CSboMapPictures m_Pictures;
 	double m_flLastClick = 0.0;
 	std::string m_LastClickMap;
+	std::string m_HoverMap; //!< the tile the mouse rests on, since when, at which scroll position
+	double m_flHoverSince = 0.0;
+	int m_iHoverScroll = 0;
 
 	int Columns() { return std::max(1, GetWide() / S().M(150)); }
 	int TileW() { return (GetWide() - (Columns() - 1) * S().M(10)) / Columns(); }
 	int TileH() { return TileW() * 288 / 512 + S().M(22); }
 	int RowStep() { return TileH() + S().M(10); }
+	int NameWide() { return TileW() - S().M(12); } //!< the room for the name under the picture
 	int ContentTall() { return ((int)m_Maps.size() + Columns() - 1) / Columns() * RowStep(); }
 
 	void SetMaps(const std::vector<std::string> &maps)
@@ -268,9 +272,41 @@ public:
 		Repaint();
 	}
 
+	//! A name too long for its tile (cut with "..."): the whole name in the windows' tooltip, under the tile the mouse
+	//! rests on
+	void ThinkNameTip()
+	{
+		int x = 0, y = 0;
+		vgui2::input()->GetCursorPos(x, y);
+		ScreenToLocal(x, y);
+		const int i = vgui2::input()->GetMouseOver() == GetVPanel() ? TileAt(x, y) : -1;
+		const std::string name = i >= 0 ? m_Maps[i] : std::string();
+		const double now = vgui2::system()->GetCurrentTime();
+		if (name != m_HoverMap || m_iScroll != m_iHoverScroll)
+		{
+			m_HoverMap = name;
+			m_iHoverScroll = m_iScroll;
+			m_flHoverSince = now;
+		}
+		const Style &st = S();
+		if (name.empty() || now - m_flHoverSince < SBO_TOOLTIP_DELAY ||
+		    !TextCut(st.small, Widen(name.c_str()), NameWide()))
+			return;
+		// left-aligned with the tile, moved left where the window ends; a tile scrolled half out: under the tiles
+		const int cols = Columns(), bottom = i / cols * RowStep() - m_iScroll + TileH();
+		int tipX = i % cols * (TileW() + st.M(10)), tipY = std::min(bottom, GetTall()) + st.M(2);
+		int left = 0, right = GetParent()->GetWide(), unused = 0;
+		LocalToScreen(tipX, tipY);
+		GetParent()->LocalToScreen(left, unused);
+		GetParent()->LocalToScreen(right, unused);
+		tipX = std::max(left, std::min(tipX, right - SboTooltipWide(name)));
+		SboShowTooltip(name, tipX, tipY, tipY - st.M(2) - st.M(22), right);
+	}
+
 	void OnThink() override
 	{
 		BaseClass::OnThink();
+		ThinkNameTip();
 		if (m_Pictures.Poll())
 			Repaint();
 		if (m_Pictures.IsDownloading())
@@ -351,7 +387,7 @@ public:
 			const bool sel = !Q_stricmp(m_Maps[i].c_str(), m_Selected.c_str());
 			FillRect(x, y + picH, tw, th - picH, sel ? COL_BG_SELECTED : COL_BG_WINDOW);
 			DrawTextMid(st.small, sel ? COL_TEXT_SELECTED : COL_TEXT_LIGHT, x + st.M(6), y + picH, th - picH,
-			    Widen(m_Maps[i].c_str()), tw - st.M(12));
+			    Widen(m_Maps[i].c_str()), NameWide());
 			OutlineRect(x, y, tw, th, sel ? COL_BORDER_PRIMARY : COL_BORDER_LIST);
 		}
 		if (m_Maps.empty())

@@ -4029,7 +4029,7 @@
 // Info entities
 //
 
-@PointClass base(Angles) size(-4 -4 -4, 4 4 4) color(0 255 0) iconsprite("sprites/editor/info_intermission.spr") = info_intermission : "Intermission Spot: the view of a joining player or new spectator with nobody to watch, and the Bounty Killer death camera"
+@PointClass base(Angles) size(-4 -4 -4, 4 4 4) color(0 255 0) iconsprite("sprites/editor/info_intermission.spr") = info_intermission : "Intermission Spot: the view of a joining player (kept after the loadout until round 1 starts) or new spectator with nobody to watch, and the Bounty Killer death camera"
 [
 	target(target_destination) : "Look at (target)" : "" : "The entity the view looks at. If left empty, the spectator view uses Pitch Yaw Roll, and the death camera looks east."
 ]

@@ -452,8 +452,6 @@ CSboSettingsPage::CSboSettingsPage(vgui2::Panel *pParent, const char *pName)
 //-----------------------------------------------------------------------------
 namespace
 {
-constexpr double TOOLTIP_DELAY = 0.5;
-
 class CSboTooltipPopup : public vgui2::Panel
 {
 	DECLARE_CLASS_SIMPLE(CSboTooltipPopup, vgui2::Panel);
@@ -524,8 +522,9 @@ private:
 };
 
 vgui2::DHANDLE<CSboTooltipPopup> s_hTooltip;
+} // namespace
 
-void ShowTooltip(const std::string &text, int x, int y, int rowTop, int right)
+void SboShowTooltip(const std::string &text, int x, int y, int rowTop, int right)
 {
 	if (!g_pGameUIViewport)
 		return;
@@ -533,7 +532,11 @@ void ShowTooltip(const std::string &text, int x, int y, int rowTop, int right)
 		s_hTooltip = new CSboTooltipPopup();
 	s_hTooltip->Show(text, x, y, rowTop, right);
 }
-} // namespace
+
+int SboTooltipWide(const std::string &text)
+{
+	return TextWide(S().body, Widen(text.c_str())) + 2 * S().M(8);
+}
 
 void CSboSettingsPage::OnThink()
 {
@@ -574,7 +577,7 @@ void CSboSettingsPage::OnThink()
 		m_pHover = hover;
 		m_flHoverSince = now;
 	}
-	if (hover && now - m_flHoverSince >= TOOLTIP_DELAY)
+	if (hover && now - m_flHoverSince >= SBO_TOOLTIP_DELAY)
 	{
 		int sx = tipX, sy = tipY, topX = 0, topY = rowTop;
 		LocalToScreen(sx, sy);
@@ -587,7 +590,7 @@ void CSboSettingsPage::OnThink()
 			pWindow->LocalToScreen(wx, wy);
 			right = wx + pWindow->GetWide();
 		}
-		ShowTooltip(hover->tooltip, sx, sy, topY, right);
+		SboShowTooltip(hover->tooltip, sx, sy, topY, right);
 	}
 }
 

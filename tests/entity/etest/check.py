@@ -645,8 +645,11 @@ def check_test(test, run):
                 msg += '; played: %s' % json.dumps(seen[:6]) if seen else ''
         elif k == 'spawned':
             spec = ref(x['ent'])
-            m = [e for e in ev if e['ev'] == 'spawn' and ent_matches(e['ent'], spec) and timed(e, x)]
-            msg = count_check('spawned %s' % spec, m, x)
+            lo, hi = x.get('index') or (0, 1 << 30)
+            m = [e for e in ev if e['ev'] == 'spawn' and ent_matches(e['ent'], spec) and timed(e, x)
+                 and lo <= e['ent']['i'] <= hi]
+            msg = count_check('spawned %s%s' % (spec, ' (entity number %d to %d)' % (lo, hi) if x.get('index') else ''),
+                              m, x)
             if msg and x.get('within') is not None:
                 msg += _when(x)
         elif k == 'waited':

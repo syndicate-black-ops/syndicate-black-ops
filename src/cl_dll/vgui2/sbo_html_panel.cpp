@@ -8,9 +8,12 @@
 #include <tier1/strtools.h>
 #include <tier2/tier2.h>
 #include <FileSystem.h>
+#include <vgui/IPanel.h>
+#include <vgui/IVGui.h>
 #include <vgui_controls/PHandle.h>
 
 #include "client_steam_context.h"
+#include "sbo_bridge.h"
 #include "sbo_cvar.h"
 #include "sbo_html.h"
 #include "sbo_html_panel.h"
@@ -91,7 +94,9 @@ void CSboHtmlPanel::Release(vgui2::Panel *pParent)
 
 CSboHtmlPanel::CSboHtmlPanel(vgui2::Panel *pParent, const char *pName)
     : BaseClass(pParent, pName)
+    , m_CallbackRequest(this, &CSboHtmlPanel::OnBrowserRequest)
 {
+	vgui2::ivgui()->AddTickSignal(GetVPanel(), 0);
 }
 
 CSboHtmlPanel::~CSboHtmlPanel()
@@ -101,6 +106,7 @@ CSboHtmlPanel::~CSboHtmlPanel()
 
 bool CSboHtmlPanel::OpenMOTD(const char *text)
 {
+	m_GamePage.clear();
 	if (!text)
 		return false;
 
@@ -111,6 +117,7 @@ bool CSboHtmlPanel::OpenMOTD(const char *text)
 			return false;
 		RemoveTempFile();
 		OpenURL(url, nullptr);
+		m_bPageOpen = true;
 		return true;
 	}
 
@@ -135,6 +142,7 @@ bool CSboHtmlPanel::OpenGameFile(const char *path)
 	if (!path || !path[0] || !g_pFullFileSystem->FileExists(path))
 		return false;
 	RemoveTempFile();
+	m_GamePage = path;
 	return OpenLocalFile(path);
 }
 
@@ -147,6 +155,7 @@ bool CSboHtmlPanel::OpenLocalFile(const char *path)
 	char url[1024 + 16];
 	MakeFileURL(localPath, url, sizeof(url));
 	OpenURL(url, nullptr);
+	m_bPageOpen = true;
 	return true;
 }
 
@@ -154,7 +163,63 @@ void CSboHtmlPanel::Clear()
 {
 	// not "": Steam ignores it, and the old page went on behind the closed window with its sound and its animations
 	OpenURL("about:blank", nullptr);
+	m_bPageOpen = false;
+	m_GamePage.clear();
+	SetBackground(false);
 	RemoveTempFile();
+}
+
+void CSboHtmlPanel::OnTick()
+{
+	BaseClass::OnTick();
+	if (m_bPageOpen)
+		SetBackground(!IsShown());
+}
+
+bool CSboHtmlPanel::IsShown()
+{
+	for (vgui2::VPANEL panel = GetVPanel(); panel; panel = vgui2::ipanel()->GetParent(panel))
+	{
+		if (!vgui2::ipanel()->IsVisible(panel))
+			return false;
+	}
+	return true;
+}
+
+void CSboHtmlPanel::SetBackground(bool background)
+{
+	if (background == m_bBackground || m_hBrowser == INVALID_HTMLBROWSER || !SteamHTMLSurface())
+		return;
+	m_bBackground = background;
+	SteamHTMLSurface()->SetBackgroundMode(m_hBrowser, background);
+}
+
+void CSboHtmlPanel::OnFinishRequest(const char *url, const char *pageTitle,
+    const CUtlMap<CUtlString, CUtlString> &headers)
+{
+	BaseClass::OnFinishRequest(url, pageTitle, headers);
+	// the page that finished is the map's own file, not one before it or one it went on to
+	if (!m_GamePage.empty() && sbohtml::IsFileURLOf(url, m_GamePage.c_str()))
+	{
+		m_GamePage.clear();
+		AllowSound();
+	}
+}
+
+void CSboHtmlPanel::AllowSound()
+{
+	sbo::CvarHandle volume = sbo::FindCvar("volume");
+	if (m_hBrowser == INVALID_HTMLBROWSER || !SteamHTMLSurface() || (volume && sbo::CvarGetFloat(volume) <= 0.0f))
+		return;
+	constexpr uint32 F24 = 0x87; // Windows virtual key code, on every platform (KeyCode_VGUIToVirtualKey)
+	SteamHTMLSurface()->KeyDown(m_hBrowser, F24, ISteamHTMLSurface::k_eHTMLKeyModifier_None);
+	SteamHTMLSurface()->KeyUp(m_hBrowser, F24, ISteamHTMLSurface::k_eHTMLKeyModifier_None);
+}
+
+void CSboHtmlPanel::OnBrowserRequest(HTML_StartRequest_t *pRequest)
+{
+	if (m_hBrowser == INVALID_HTMLBROWSER)
+		m_hBrowser = pRequest->unBrowserHandle;
 }
 
 void CSboHtmlPanel::RemoveTempFile()

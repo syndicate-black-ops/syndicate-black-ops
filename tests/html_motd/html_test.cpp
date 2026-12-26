@@ -1,9 +1,11 @@
-// tests/html_motd/run_test.sh: src/cl_dll/vgui2/sbo_html.h (IsURL, IsHtml, CopyURL).
+// tests/html_motd/run_test.sh: src/cl_dll/vgui2/sbo_html.h (IsURL, IsHtml, CopyURL) and sbo_menu_session.h (the menus,
+// and with them a web page, close when their game is over).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "sbo_html.h"
+#include "sbo_menu_session.h"
 
 static int s_fails = 0;
 
@@ -17,9 +19,42 @@ static int s_fails = 0;
 		}                                                                 \
 	} while (0)
 
+// one tick per letter: '-' no menu, 'm' menu open in the game, 'L' menu open, loading window up, 'd' menu open, not
+// connected, 'l' no menu, loading window up. Gives the ticks (from 0) that closed the menus; they stay closed until a '-'
+static int ClosedAt(const char *ticks)
+{
+	CSboMenuSession session;
+	int closed = -1, count = 0;
+	for (int i = 0; ticks[i]; i++)
+	{
+		const char c = ticks[i];
+		if (session.Update(c == 'm' || c == 'L' || c == 'd', c != 'd', c == 'L' || c == 'l'))
+		{
+			closed = i;
+			count++;
+		}
+	}
+	return count > 1 ? -count : closed;
+}
+
+static void TestMenuSession()
+{
+	CHECK(ClosedAt("---mmmm---") == -1);  // closed by hand
+	CHECK(ClosedAt("--mmmd") == 5);       // disconnect, kick, server gone
+	CHECK(ClosedAt("--mmmL") == 5);       // map, changelevel, another server
+	CHECK(ClosedAt("llLLLmmm") == -1);    // the MOTD comes while its own map's loading window is still up
+	CHECK(ClosedAt("--LLmmm") == -1);     // the same, loading window and MOTD first seen in one tick
+	CHECK(ClosedAt("llLLmmmd") == 7);     // and the game ends later
+	CHECK(ClosedAt("llLLLd") == 5);       // connection lost while the loading window is still up
+	CHECK(ClosedAt("--mmL-l-mmm") == 4);  // the next map's menu stays
+	CHECK(ClosedAt("--m-d") == -1);       // opened without a server (nothing ended)
+}
+
 int main()
 {
 	using namespace sbohtml;
+
+	TestMenuSession();
 
 	// HTML
 	CHECK(IsHtml("<html><body>hi</body></html>"));
@@ -51,6 +86,20 @@ int main()
 	CHECK(!IsURL("htt"));
 	CHECK(!IsURL(""));
 	CHECK(!IsURL(nullptr));
+
+	// IsFileURLOf
+	CHECK(IsFileURLOf("file:///C:/Half-Life/syndicate/maps/co_x.htm", "maps/co_x.htm"));
+	CHECK(IsFileURLOf("file:///home/a%20b/syndicate_downloads/maps/co_x.htm", "maps/co_x.htm"));
+	CHECK(IsFileURLOf("file:///co_x.htm", "co_x.htm"));
+	CHECK(!IsFileURLOf("file:///C:/Half-Life/syndicate/motd_temp.html", "maps/co_x.htm"));
+	CHECK(!IsFileURLOf("file:///C:/syndicate/maps/co_x.htm.htm", "maps/co_x.htm"));
+	CHECK(!IsFileURLOf("https://example.com/maps/co_x.htm", "maps/co_x.htm"));
+	CHECK(!IsFileURLOf("http://example.com/file:///co_x.htm", "maps/co_x.htm"));
+	CHECK(!IsFileURLOf("about:blank", "maps/co_x.htm"));
+	CHECK(!IsFileURLOf("file:///", ""));
+	CHECK(!IsFileURLOf("", "maps/co_x.htm"));
+	CHECK(!IsFileURLOf(nullptr, "maps/co_x.htm"));
+	CHECK(!IsFileURLOf("file:///co_x.htm", nullptr));
 
 	// CopyURL
 	char buf[32];

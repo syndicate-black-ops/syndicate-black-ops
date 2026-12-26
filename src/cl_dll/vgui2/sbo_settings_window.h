@@ -29,6 +29,17 @@
 class CSboLinkLabel;
 
 //-----------------------------------------------------------------------------
+// The windows' shared tooltip, for texts a panel paints itself (docs/MENUS.md, Tooltips): asked for every frame it
+// should show, SBO_TOOLTIP_DELAY seconds after the mouse came to rest on the item; it goes when nobody asks.
+// Screen coordinates. x, y: its top-left; rowTop: it ends above this when there is no room below y; right: the edge a
+// longer text wraps at (the window's)
+//-----------------------------------------------------------------------------
+constexpr double SBO_TOOLTIP_DELAY = 0.5;
+void SboShowTooltip(const std::string &text, int x, int y, int rowTop, int right);
+//! The width it needs for the text on one line
+int SboTooltipWide(const std::string &text);
+
+//-----------------------------------------------------------------------------
 // Slider: value in [min, max]; dragging or clicking posts "SliderMoved" to its action targets
 //-----------------------------------------------------------------------------
 class CSboSlider : public vgui2::Panel
@@ -234,7 +245,7 @@ public:
 	void Paint() override;
 	void PaintBorder() override {}
 	void OnMouseWheeled(int delta) override;
-	//! The row under the mouse: its tooltip after TOOLTIP_DELAY seconds
+	//! The row under the mouse: its tooltip after SBO_TOOLTIP_DELAY seconds
 	void OnThink() override;
 	//! A button row's command goes to the window (VGUI2's default only posts it to the page's own listeners, which
 	//! has none: the buttons did nothing)

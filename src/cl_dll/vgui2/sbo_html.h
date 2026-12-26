@@ -12,9 +12,22 @@
 #define SBO_VGUI2_SBO_HTML_H
 
 #include <stddef.h>
+#include <string.h>
 
 namespace sbohtml
 {
+//! True if url is a local file (file:///...) whose name is path's ("maps/<map>.htm": the part after the last '/').
+//! The browser may write other characters than letters, digits, '_', '-' and '.' of a name as %XX: then false.
+inline bool IsFileURLOf(const char *url, const char *path)
+{
+	if (!url || !path || strncmp(url, "file:///", 8) != 0)
+		return false;
+	const char *urlName = strrchr(url, '/') + 1;
+	const char *slash = strrchr(path, '/');
+	const char *name = slash ? slash + 1 : path;
+	return name[0] && !strcmp(urlName, name);
+}
+
 //! Skips an UTF-8 byte order mark and white space (space, tab, CR, LF, FF, VT).
 inline const char *SkipLeadingSpace(const char *text)
 {

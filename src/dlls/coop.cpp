@@ -35,7 +35,8 @@ extern int m_Rc28, m_K444, m_Canon, m_Pm66, m_Fa18, m_Federal, m_Spa, m_Ben, m_S
 
 extern edict_t *EntSelectSpawnPoint( CBaseEntity *pPlayer );
 extern void SpectatorStart_Joining( CBasePlayer *pPlayer );
-extern void respawn( entvars_t *pev, BOOL fCopyCorpse );
+extern void SpectatorStart_LoadoutAccepted( CBasePlayer *pPlayer, BOOL bBeforeFirstRound );
+extern BOOL SpectatorStart_Stay( CBasePlayer *pPlayer );
 extern void ShowVGUI( CBasePlayer *pPlayer, int iMenu );
 
 // SBO 2.0: the players in the round and those still alive are counted when needed (CountRoundPlayers). SBO kept two
@@ -1643,7 +1644,8 @@ BOOL CCoop::ClientCommand( CBasePlayer *pPlayer, const char *pcmd )
 
 //=========================================================
 // SBO 2.0: a dead or waiting player confirmed the loadout menu ("item", ClientCommand) and all its commands are in
-// (CBasePlayer::LoadoutJoin): an observer at a spawn point until the next round, with that loadout
+// (CBasePlayer::LoadoutJoin): an observer until the next round, with that loadout, at a spawn point or, before round 1,
+// where the camera is (SpectatorStart_LoadoutAccepted)
 //=========================================================
 void CCoop::PlayerLoadoutJoins( CBasePlayer *pPlayer )
 {
@@ -1657,7 +1659,7 @@ void CCoop::PlayerLoadoutJoins( CBasePlayer *pPlayer )
 	pPlayer->m_afPhysicsFlags &= ~PFLAG_OBSERVER;
 	pPlayer->m_bOutOfPlay = 1;
 	pPlayer->m_bLoadoutReady = 1;
-	respawn( pPlayer->pev, FALSE );
+	SpectatorStart_LoadoutAccepted( pPlayer, s_iRoundShown == 0 );
 }
 
 //=========================================================
@@ -1701,8 +1703,11 @@ void CCoop::PlayerSpawn( CBasePlayer *pPlayer )
 	else if ( pPlayer->m_iSpawnMode == 1 )
 	{
 		pPlayer->m_bOutOfPlay = 1;
-		edict_t *pentSpawnSpot = EntSelectSpawnPoint( pPlayer );
-		pPlayer->StartObserver( VARS(pentSpawnSpot)->origin, VARS(pentSpawnSpot)->angles );
+		if ( !SpectatorStart_Stay( pPlayer ) )	// SBO: before the first round the camera stays (observer.cpp)
+		{
+			edict_t *pentSpawnSpot = EntSelectSpawnPoint( pPlayer );
+			pPlayer->StartObserver( VARS(pentSpawnSpot)->origin, VARS(pentSpawnSpot)->angles );
+		}
 	}
 	else
 	{

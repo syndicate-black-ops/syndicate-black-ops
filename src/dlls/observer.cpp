@@ -768,7 +768,8 @@ void CBasePlayer::LoadoutJoin( void )
 // of the points at random; the view looks at the point's target, else along its angles. With a player to watch, or
 // on a map without a point, the start stays as it was. Dying changes nothing: the death camera keeps its 1.38 use of
 // the points (StartDeathCam: the first four, the angles the point turned to its target), and the modes' observers
-// after a death (FPlayerCanRespawn) start at a spawn point. docs/SPECTATOR.md "Spectator start".
+// after a death (FPlayerCanRespawn) start at a spawn point. A player who accepts the loadout before the map's first
+// round keeps the camera where it is (SpectatorStart_LoadoutAccepted). docs/SPECTATOR.md "Spectator start".
 //=========================================================
 static BOOL SpectatorStart_Pick( Vector &vecOrigin, Vector &vecViewAngle )
 {
@@ -856,4 +857,56 @@ static void SpectatorStart_NoTarget( CBasePlayer *pPlayer )
 	UTIL_SetOrigin( pPlayer->pev, vecOrigin );
 	pPlayer->pev->angles = pPlayer->pev->v_angle = vecViewAngle;
 	pPlayer->pev->fixangle = TRUE;
+}
+
+//=========================================================
+// A dead or waiting player accepted the loadout (co-op) or pressed go (BR) and waits for the round as an observer: at a
+// spawn point, or following somebody. On a map with an info_intermission point the camera stays where it is until the
+// map's first round starts: the player keeps the point (or wherever they flew to) and the view of the menus.
+// respawn() moves the player to a spawn point first, so the camera is noted before it, and the mode's PlayerSpawn
+// (m_iSpawnMode 1) asks for it with SpectatorStart_Stay.
+//=========================================================
+static CBasePlayer *s_pStayPlayer;	// set only while SpectatorStart_LoadoutAccepted respawns this player
+static Vector s_vecStayOrigin;
+static Vector s_vecStayViewAngle;
+static int s_iStayMode;
+static EHANDLE s_hStayTarget;
+
+void SpectatorStart_LoadoutAccepted( CBasePlayer *pPlayer, BOOL bBeforeFirstRound )
+{
+	if ( bBeforeFirstRound && UTIL_FindEntityByClassname( NULL, "info_intermission" ) != NULL )
+	{
+		s_pStayPlayer = pPlayer;
+		s_vecStayOrigin = pPlayer->pev->origin;
+		s_vecStayViewAngle = pPlayer->pev->v_angle;
+		s_iStayMode = pPlayer->pev->iuser1;
+		s_hStayTarget = pPlayer->m_hObserverTarget;
+
+		if ( !pPlayer->IsObserver() )	// in the menus: no mode yet, the eyes at standing height (SpectatorStart_Joining)
+		{
+			// not view_ofs: the player movement gives a player without health the dead view height (PM_DEAD_VIEWHEIGHT)
+			s_vecStayOrigin = s_vecStayOrigin + VEC_VIEW;
+			s_iStayMode = OBS_ROAMING;
+		}
+	}
+
+	respawn( pPlayer->pev, FALSE );
+	s_pStayPlayer = NULL;
+}
+
+// FALSE: the observer starts at a spawn point
+BOOL SpectatorStart_Stay( CBasePlayer *pPlayer )
+{
+	if ( pPlayer != s_pStayPlayer )
+		return FALSE;
+
+	// StartObserver enters the player's last mode, which would go to a living player: the mode of now instead, and the
+	// last mode stays the player's own for the next start
+	const int iLastMode = pPlayer->m_iObserverLastMode;
+
+	pPlayer->m_iObserverLastMode = s_iStayMode;
+	pPlayer->m_hObserverTarget = s_hStayTarget;
+	pPlayer->StartObserver( s_vecStayOrigin, s_vecStayViewAngle );
+	pPlayer->m_iObserverLastMode = iLastMode;
+	return TRUE;
 }

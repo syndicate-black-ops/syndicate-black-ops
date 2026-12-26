@@ -219,10 +219,10 @@ class Expectations:
         of fparam1, fparam2, iparam1, iparam2, bparam1, bparam2 that must match; a (lo, hi) pair is a range."""
         self._add('event', name=name, ent=ent, fields=fields, min=min, count=count, after=after, within=within)
 
-    def spawned(self, ent, min=1, count=None, after=None, within=None):
+    def spawned(self, ent, min=1, count=None, after=None, within=None, index=None):
         """Entities matching `ent` ('@classname' or a name) were created during the test (after / within: a mark and a
-        window, as for fired)."""
-        self._add('spawned', ent=ent, min=min, count=count, after=after, within=within)
+        window, as for fired). index=(lo, hi): only those whose entity number is in that range."""
+        self._add('spawned', ent=ent, min=min, count=count, after=after, within=within, index=index)
 
     def removed(self, ent, min=1, count=None, after=None, within=None):
         """Entities matching `ent` were removed (after / within: a mark and a window, as for fired)."""

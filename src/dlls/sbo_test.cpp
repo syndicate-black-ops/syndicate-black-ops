@@ -66,6 +66,7 @@ static enginefuncs_t s_engine;			// the engine's functions (the wrappers call th
 static FILE *s_pTrace;
 static unsigned long s_iFrame;
 static float s_flFrameLen;		// this server frame's length (gpGlobals->time since the previous StartFrame)
+static float s_flLongFrame;		// test_frame: every server frame takes at least this long (0: as fast as it runs)
 static float s_flLastFrameStart = -1;
 static double s_flWall0;
 
@@ -656,6 +657,10 @@ static std::string Snapshot( edict_t *e, const Args &fields, size_t from )
 		for ( size_t j = from; j < fields.size(); j++ )
 			if ( fields[j] == "tank" )
 				s += Fmt( ",\"tank\":%d", (CBaseEntity *)pl->m_pTank != NULL ? 1 : 0 );
+		// spawn_mode, only when named: m_iSpawnMode (0 waiting, never in play on this map, 1 an observer, 2 in play)
+		for ( size_t j = from; j < fields.size(); j++ )
+			if ( fields[j] == "spawn_mode" )
+				s += Fmt( ",\"spawn_mode\":%d", pl->m_iSpawnMode );
 		// SBO's co-op level fields, only when named: level ((m_iSboSpeed - 300) / 5, the scoreboard's), sbo_maxspeed
 		// (m_iSboMaxSpeed), sbo_health (m_iSboHealth, the spawn health), total_xp (m_iSboTotalXP), xp (m_iXP)
 		for ( size_t j = from; j < fields.size(); j++ )
@@ -1410,6 +1415,15 @@ static void Cmd_Player( const Args &a, edict_t * )
 			Trace( "error", "\"cmd\":\"test_player\",\"msg\":\"no free player slot\"" );
 			return;
 		}
+		// "fresh": without the game data of the slot's last player, which the engine frees for a real client only
+		bool bBot = false;
+		for ( size_t i = 3; i < a.size(); i++ )
+		{
+			if ( a[i] == "bot" )
+				bBot = true;
+			else if ( a[i] == "fresh" && e->pvPrivateData )
+				FREE_PRIVATE( e );
+		}
 		// as a bot does: the game's player entity, the client's keys, then connect and put in server
 		GetClassPtr( (CBasePlayer *)VARS( e ) );
 		char *info = s_engine.pfnGetInfoKeyBuffer( e );
@@ -1421,7 +1435,7 @@ static void Cmd_Player( const Args &a, edict_t * )
 		ClientPutInServer( e );
 		// A test player is a client like any other for the game (message boxes, tutor, AFK rules skip bots): the
 		// engine's FL_FAKECLIENT is cleared unless "test_player add <name> bot". The engine still knows it is fake.
-		if ( a.size() > 3 && a[3] == "bot" )
+		if ( bBot )
 			e->v.flags |= FL_FAKECLIENT;
 		else
 			e->v.flags &= ~FL_FAKECLIENT;
@@ -1505,7 +1519,7 @@ static void Cmd_Player( const Args &a, edict_t * )
 		Trace( "player_xp", "\"ent\":" + EntRef( e ) + Fmt( ",\"xp\":%d", iXP ) );
 		return;
 	}
-	Print( "usage: test_player add [name] [bot] | remove <player> | level <player> <level> | xp <player> <xp> | sbo_speed <player> <speed> | sbo_health <player> <health>\n" );
+	Print( "usage: test_player add [name] [bot] [fresh] | remove <player> | level <player> <level> | xp <player> <xp> | sbo_speed <player> <speed> | sbo_health <player> <health>\n" );
 }
 
 // the selection menu's "Go !" (client.cpp Spectate_MenuConfirmed: blade, light, heavy, item, cyberware, armor,
@@ -1606,14 +1620,24 @@ static void Cmd_Flags( const Args &a, edict_t *pSelf )
 	}
 }
 
+// test_spawn <ref> [in_play]: the game's respawn(). in_play: as a plugin puts a player in the game whatever the round is
+// doing (respawn plugins: a round participant with m_iSpawnMode 2, no observer any more)
 static void Cmd_Spawn( const Args &a, edict_t *pSelf )
 {
 	edict_t *e = ResolveOne( a.size() > 1 ? a[1] : "", pSelf, "test_spawn" );
 	if ( !e )
 		return;
 	CBasePlayer *pl = (CBasePlayer *)CBaseEntity::Instance( e );
-	if ( pl && pl->IsPlayer() )
-		respawn( pl->pev, FALSE );
+	if ( !pl || !pl->IsPlayer() )
+		return;
+	if ( a.size() > 2 && a[2] == "in_play" )
+	{
+		pl->m_bRoundParticipant = TRUE;
+		pl->m_iSpawnMode = 2;
+		pl->m_bOutOfPlay = 0;
+		pl->m_afPhysicsFlags &= ~PFLAG_OBSERVER;
+	}
+	respawn( pl->pev, FALSE );
 }
 
 // test_weaponlist <player> <weapon class> <slot> <position>: the player's client gets that weapon's WeaponList again
@@ -1956,6 +1980,16 @@ static void Cmd_Look( const Args &a, edict_t *pSelf )
 	e->v.fixangle = 1;
 }
 
+// test_observe <player>: StartObserver from the player's own eyes, as a vote plugin calls it at the mission end
+static void Cmd_Observe( const Args &a, edict_t *pSelf )
+{
+	edict_t *e = ResolvePlayer( a.size() > 1 ? a[1] : "", pSelf, "test_observe" );
+	if ( !e )
+		return;
+	CBasePlayer *pl = (CBasePlayer *)CBaseEntity::Instance( e );
+	pl->StartObserver( pl->pev->origin + pl->pev->view_ofs, pl->pev->v_angle );
+}
+
 static int ParseUse( const std::string &s )
 {
 	if ( s == "off" ) return USE_OFF;
@@ -2132,6 +2166,82 @@ static void Cmd_Create( const Args &a, edict_t * )
 	Print( "test_create: %s #%d\n", a[1].c_str(), ENTINDEX( e ) );
 }
 
+// test_fill <n>: info_targets named "fill" until n of the numbers the clients are sent (below 2048) are free for the
+// next entities; none is made with a higher one. n -1: until UTIL_RoomForSentEntity says there is no room, then one more
+// entity, which must get a number of 2048 or more ("ok", else "WRONG"). test_fill free <n>: removes n of them (their
+// numbers are free half a second later). Prints and traces the free numbers
+static void Cmd_Fill( const Args &a, edict_t * )
+{
+	const int iLimit = 2048;
+	int iMade = 0, iRemoved = 0, iHigh = 0;
+
+	if ( a.size() == 3 && a[1] == "free" )
+	{
+		int n = atoi( a[2].c_str() );
+		for ( int i = min( gpGlobals->maxEntities, iLimit ) - 1; i > gpGlobals->maxClients && iRemoved < n; i-- )
+		{
+			edict_t *e = INDEXENT( i );
+			if ( !e || e->free || !GET_PRIVATE( e ) || !FStrEq( STRING( e->v.targetname ), "fill" ) )
+				continue;
+			REMOVE_ENTITY( e );
+			iRemoved++;
+		}
+	}
+	else if ( a.size() == 2 )
+	{
+		int n = atoi( a[1].c_str() );
+		while ( UTIL_RoomForSentEntity() )
+		{
+			int iFree = 0;
+			for ( int i = gpGlobals->maxClients + 1; n >= 0 && i < min( gpGlobals->maxEntities, iLimit ); i++ )
+			{
+				edict_t *e = INDEXENT( i );
+				if ( !e || e->free )
+					iFree++;
+			}
+			if ( n >= 0 && iFree <= n )
+				break;
+			CBaseEntity *pFill = CBaseEntity::Create( "info_target", g_vecZero, g_vecZero, NULL );
+			pFill->pev->targetname = MAKE_STRING( "fill" );
+			iMade++;
+			if ( pFill->entindex() >= iLimit )
+				iHigh++;	// the prediction was wrong
+		}
+	}
+	else
+	{
+		Print( "usage: test_fill <free numbers left | -1> | test_fill free <n>\n" );
+		return;
+	}
+
+	int iFree = 0;
+	for ( int i = gpGlobals->maxClients + 1; i < min( gpGlobals->maxEntities, iLimit ); i++ )
+	{
+		edict_t *e = INDEXENT( i );
+		if ( !e || e->free )
+			iFree++;
+	}
+	int iNext = 0;
+	if ( a[1] == "-1" )
+	{
+		CBaseEntity *pNext = CBaseEntity::Create( "info_target", g_vecZero, g_vecZero, NULL );
+		iNext = pNext->entindex();
+		REMOVE_ENTITY( pNext->edict() );
+	}
+	Trace( "fill", Fmt( "\"made\":%d,\"removed\":%d,\"high\":%d,\"free\":%d,\"next\":%d", iMade, iRemoved, iHigh, iFree, iNext ) );
+	const BOOL fRight = !iHigh && ( a[1] != "-1" || iNext >= iLimit );
+	Print( "test_fill %s: made %d (%d of them %d or more), removed %d, free below %d: %d, next %d\n",
+		fRight ? "ok" : "WRONG", iMade, iHigh, iLimit, iRemoved, iLimit, iFree, iNext );
+}
+
+// test_frame <seconds>: from now on every server frame takes at least this long, as on a server that lags (0: off).
+// sys_ticrate doesn't go below 10 frames a second
+static void Cmd_Frame( const Args &a, edict_t * )
+{
+	s_flLongFrame = a.size() >= 2 ? atof( a[1].c_str() ) : 0;
+	Print( "test_frame: %g\n", s_flLongFrame );
+}
+
 // test_animevent <monster> <event> [options]: the monster handles that animation event now (HandleAnimEvent), as when
 // its animation reaches a frame tagged with it (claws: CheckTraceHullAttack)
 static void Cmd_AnimEvent( const Args &a, edict_t *pSelf )
@@ -2233,12 +2343,13 @@ static const CmdEntry s_cmds[] =
 	{ "test_run", Cmd_Run }, { "test_trace", Cmd_Trace }, { "test_seed", Cmd_Seed }, { "test_mark", Cmd_Mark },
 	{ "test_time", Cmd_Time }, { "test_snap", Cmd_Snap }, { "test_player", Cmd_Player }, { "test_join", Cmd_Join },
 	{ "test_cmd", Cmd_Cmd }, { "test_spawn", Cmd_Spawn }, { "test_teleport", Cmd_Teleport }, { "test_move", Cmd_Move }, { "test_lightlevel", Cmd_LightLevel },
-	{ "test_look", Cmd_Look }, { "test_fire", Cmd_Fire }, { "test_kv", Cmd_Kv }, { "test_damage", Cmd_Damage },
+	{ "test_look", Cmd_Look }, { "test_observe", Cmd_Observe }, { "test_fire", Cmd_Fire }, { "test_kv", Cmd_Kv }, { "test_damage", Cmd_Damage },
 	{ "test_round", Cmd_Round }, { "test_quit", Cmd_Quit }, { "test_userinfo", Cmd_Userinfo },
 	{ "test_flags", Cmd_Flags }, { "test_precache_first", Cmd_PrecacheFirst }, { "test_create", Cmd_Create },
 	{ "test_hitscan", Cmd_Hitscan }, { "test_weaponlist", Cmd_WeaponList }, { "test_weapon_hi", Cmd_WeaponHi }, { "test_drop", Cmd_Drop }, { "test_inventory", Cmd_Inventory }, { "test_clientinfo", Cmd_ClientInfo },
 	{ "test_shotluck", Cmd_ShotLuck }, { "test_bulletbench", Cmd_BulletBench }, { "test_fullpack", Cmd_Fullpack }, { "test_animevent", Cmd_AnimEvent },
-	{ "test_staticlist", Cmd_StaticList },
+	{ "test_staticlist", Cmd_StaticList }, { "test_fill", Cmd_Fill },
+	{ "test_frame", Cmd_Frame },
 	{ "test_leafs", Cmd_Leafs }, { "test_route", Cmd_Route },
 
 };
@@ -2439,6 +2550,13 @@ void Test_GameInit( void )
 
 void Test_StartFrame( void )
 {
+#ifndef _WIN32
+	static double s_flFrameWall;
+	while ( s_flLongFrame > 0 && WallTime() - s_flFrameWall < s_flLongFrame )
+		usleep( 1000 );
+	s_flFrameWall = WallTime();
+#endif
+
 	FullpackFrame();	// test_fullpack: the updates the last frame sent (they come after its physics)
 	s_iFrame++;
 	if ( s_flLastFrameStart >= 0 && gpGlobals->time >= s_flLastFrameStart )

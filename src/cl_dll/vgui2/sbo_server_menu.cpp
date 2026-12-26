@@ -462,7 +462,14 @@ private:
 	CSboServerMenuArea *m_pArea = nullptr;
 	CSboMapPictures m_MapPictures; //!< MAPPICTURE cards: the map pictures, as the create server window's grid
 	int m_iNewMapPictures = 0;     //!< map pictures made in this paint (a JPEG decode each; at most 2 a frame)
-	std::vector<std::pair<Rect, std::wstring>> m_Tips; //!< this paint's hover texts (BADGES, VOTERS), area coordinates
+	//! A hover text of this paint (BADGES, VOTERS, a map's name that is cut), area coordinates
+	struct Tip
+	{
+		Rect over; //!< shown while the mouse is in here (the first one that holds the mouse)
+		Rect at;   //!< placed above this, below it at the area's top
+		std::wstring text;
+	};
+	std::vector<Tip> m_Tips;
 	int m_iAreaMouseX = -1, m_iAreaMouseY = -1;        //!< the mouse in the item area (-1: outside)
 	//! A card's badge row: the BADGES (else the STATE badge) from the left, the VOTERS bubbles from the right
 	void PaintBadgeRow(const Item &it, int x, int y, int w, bool picked, Color backer);
@@ -2163,7 +2170,10 @@ void CSboServerMenu::PaintCard(int item, const Rect &r)
 		DrawAvatar(it.avatar, labelX, y, as);
 		labelX += as + P(6);
 	}
-	DrawText(nameFont, nameColor, labelX, y, Text(it.label), r.x + r.w - pad - labelX - (priceW ? priceW + P(6) : 0));
+	const std::wstring label = Text(it.label);
+	const int labelW = r.x + r.w - pad - labelX - (priceW ? priceW + P(6) : 0);
+	const Rect labelAt{ r.x, y, r.w, FontTall(nameFont) };
+	DrawText(nameFont, nameColor, labelX, y, label, labelW);
 	if (priceW)
 		DrawText(priceFont, off ? C_DIM_TEXT : C_BADGE_TEXT, r.x + r.w - pad - priceW,
 			y + FontTall(nameFont) - FontTall(priceFont), price);
@@ -2182,6 +2192,9 @@ void CSboServerMenu::PaintCard(int item, const Rect &r)
 	}
 	(void)badgeFont;
 	PaintBadgeRow(it, r.x + pad, y, r.w - 2 * pad, (it.flags & ITEM_PICKED) != 0, on ? COL_BG_SELECTED : COL_BG_WINDOW);
+	// a map's name that is cut: the whole name while the mouse is on the card (its badges and voters first)
+	if (!it.map.empty() && TextCut(nameFont, label, labelW))
+		m_Tips.push_back({ r, labelAt, label });
 	// cooling down: the clock over its picture box (or the whole card)
 	if (cooldown > 0.0f)
 	{
@@ -2295,7 +2308,10 @@ void CSboServerMenu::PaintBadgeRow(const Item &it, int x, int y, int w, bool pic
 				DrawAvatar(sid, right, y, size);
 			RoundCorners(right, y, size, backer);
 			if (sp.connected && sp.name && sp.name[0])
-				m_Tips.push_back({ Rect{ right, y, size, size }, Widen(CleanName(sp.name).c_str()) });
+			{
+				const Rect bubble{ right, y, size, size };
+				m_Tips.push_back({ bubble, bubble, Widen(CleanName(sp.name).c_str()) });
+			}
 			right -= P(3);
 		}
 	}
@@ -2321,7 +2337,10 @@ void CSboServerMenu::PaintBadgeRow(const Item &it, int x, int y, int w, bool pic
 		FillRect(bx, y, bw, bh, bg);
 		DrawText(badgeFont, fg, bx + P(6), y + P(2), text, bw - 2 * P(6));
 		if (!b.tip.empty())
-			m_Tips.push_back({ Rect{ bx, y, bw, bh }, Text(b.tip) });
+		{
+			const Rect badge{ bx, y, bw, bh };
+			m_Tips.push_back({ badge, badge, Text(b.tip) });
+		}
 		bx += bw + P(4);
 	}
 }
@@ -2680,8 +2699,11 @@ void CSboServerMenu::PaintRow(int item, const Rect &r)
 		PaintFilePicture(it.image, { labelX, r.y + (r.h - is) / 2, is, is }, off, m_rArea.w, m_rArea.h);
 		labelX += is + P(8);
 	}
-	DrawTextMid(f, off ? C_DIM_TEXT : (on ? COL_TEXT_SELECTED : COL_TEXT_LIGHT), labelX, r.y, r.h, Text(it.label),
-		std::max(1, right - labelX));
+	const std::wstring label = Text(it.label);
+	const int labelW = std::max(1, right - labelX);
+	DrawTextMid(f, off ? C_DIM_TEXT : (on ? COL_TEXT_SELECTED : COL_TEXT_LIGHT), labelX, r.y, r.h, label, labelW);
+	if (!it.map.empty() && TextCut(f, label, labelW))
+		m_Tips.push_back({ r, r, label }); // as the cards
 	if (cooldown > 0.0f)
 	{
 		DrawCooldownClock(clockX, r.y + r.h / 2, clockRadius, cooldown, it.cooldownTotal, Font(11.0f, 700));
@@ -2823,20 +2845,22 @@ void CSboServerMenu::PaintArea()
 		else
 			PaintRow(m_Visible[n], r);
 	}
-	// the hover text of the badge or voter under the mouse, above the cursor, kept inside the area
-	for (const auto &tip : m_Tips)
+	// the hover text of the badge, voter or cut map name under the mouse, above it, inside the area
+	for (const Tip &tip : m_Tips)
 	{
-		if (!tip.first.Has(m_iAreaMouseX, m_iAreaMouseY) || tip.second.empty())
+		if (!tip.over.Has(m_iAreaMouseX, m_iAreaMouseY) || tip.text.empty())
 			continue;
 		const vgui2::HFont f = Font(12.0f);
-		const int tw = TextWide(f, tip.second) + 2 * P(8), th = FontTall(f) + P(8);
-		const int tx = std::max(0, std::min(m_rArea.w - tw, m_iAreaMouseX - tw / 2));
-		int ty = tip.first.y - th - P(4);
+		const int right = m_iContent > m_rArea.h ? m_rArea.w - P(12) : m_rArea.w; // left of the scroll bar
+		const int tw = std::min(right, TextWide(f, tip.text) + 2 * P(8)), th = FontTall(f) + P(8);
+		const int tx = std::max(0, std::min(right - tw, m_iAreaMouseX - tw / 2));
+		int ty = tip.at.y - th - P(4);
 		if (ty < 0)
-			ty = tip.first.y + tip.first.h + P(4);
+			ty = tip.at.y + tip.at.h + P(4);
+		ty = std::max(0, std::min(ty, m_rArea.h - th)); // the label itself may be scrolled out
 		FillRect(tx, ty, tw, th, COL_BG_INPUT);
 		OutlineRect(tx, ty, tw, th, COL_BORDER);
-		DrawTextMid(f, COL_TEXT_LIGHT, tx + P(8), ty, th, tip.second, tw - 2 * P(8));
+		DrawTextMid(f, COL_TEXT_LIGHT, tx + P(8), ty, th, tip.text, tw - 2 * P(8));
 		break;
 	}
 	// scroll bar

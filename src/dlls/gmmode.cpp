@@ -87,6 +87,7 @@ extern "C" float PM_GmRoamSpeed( void )
 }
 #define GM_KILLS_PER_LEVEL			2		// sma syndicate_gmmode_kills_per_level default
 #define GM_EDICT_MARGIN				64		// free edicts a placement leaves (crash guard)
+#define GM_MAX_EDICTS				2048	// com_model.h MAX_EDICTS: entity indices the clients can get
 #define GM_MAX_PLAYERS				32
 
 enum
@@ -1092,16 +1093,18 @@ static void GmSpawnEffect( const Vector &vecOrigin )
 	MESSAGE_END();
 }
 
+// SBO: of the numbers the clients are sent, not of the server's whole table: what is placed with a higher one is
+// invisible. UTIL_RoomForSentEntity: a number freed just now is free, but not given out yet
 static BOOL GmEdictsLeft( void )
 {
-	int iUsed = 0;
-	for ( int i = 1; i < gpGlobals->maxEntities; i++ )
+	int iFree = 0;
+	for ( int i = gpGlobals->maxClients + 1; i < gpGlobals->maxEntities && i < GM_MAX_EDICTS; i++ )
 	{
 		edict_t *pEdict = INDEXENT( i );
-		if ( pEdict && !pEdict->free )
-			iUsed++;
+		if ( !pEdict || pEdict->free )
+			iFree++;
 	}
-	return gpGlobals->maxEntities - iUsed > GM_EDICT_MARGIN;
+	return iFree > GM_EDICT_MARGIN && UTIL_RoomForSentEntity();
 }
 
 static void GmKeyValue( edict_t *pent, const char *pszKey, int iValue )
@@ -2401,7 +2404,6 @@ static void GmTeleporterCommand( CBasePlayer *pPlayer )
 #define GM_LIFEBAR_PLAYER_OFFSET	36.0	// sma GM_LIFEBAR_PLAYER_OFFSET
 #define GM_LIFEBAR_MONSTER_OFFSET	45.0	// sma GM_LIFEBAR_MONSTER_OFFSET
 #define GM_MAX_LIFEBARS				512
-#define GM_MAX_EDICTS				2048	// com_model.h MAX_EDICTS: entity indices the clients can get
 
 class CGmLifebar : public CBaseEntity
 {

@@ -4,6 +4,26 @@ All notable changes to Syndicate Black Ops for players, mappers and server opera
 newest release is first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.4.1]
+
+### New
+
+- Create server and map vote menu have hover over tooltips for long map names
+
+### Changed
+
+- On maps with intermission points, your view stays in the same place after you choose your loadout, until the first round starts
+
+### Fixed
+
+- Web page sounds in the MOTD, map readme and map briefing windows end when you leave the map or the server
+- Spectator view no longer lies on its side before selecting a loadout. This was a bug in SBO 1.38
+- Fixed invisible enemies spawning on very full maps. New enemies now wait until there is room for one that players can see
+
+### For mappers
+
+- Allow `trigger_camera` to continue holding the player's view after mission end
+
 ## [2.4.0]
 
 ### New

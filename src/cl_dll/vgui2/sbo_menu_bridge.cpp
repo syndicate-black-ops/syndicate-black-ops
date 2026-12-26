@@ -236,6 +236,17 @@ void HideTopMenu()
 		gViewPort->HideTopMenu();
 }
 
+void HideAllMenus()
+{
+	if ( gViewPort )
+		gViewPort->HideVGUIMenu();
+}
+
+bool IsMenuOpen()
+{
+	return gViewPort && gViewPort->m_pCurrentMenu;
+}
+
 char *LoadFile( const char *path )
 {
 	return (char *)gEngfuncs.COM_LoadFile( (char *)path, 5, NULL );

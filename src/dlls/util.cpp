@@ -32,6 +32,7 @@
 #include "gamerules.h"
 #include "render_fade.h"	// SBO 2.0: RenderFade_ScaleNow (UTIL_ModelScale)
 #include "alias.h"	// SBO 2.1: Alias_FindEdict (UTIL_FindEdictByString)
+#include "com_model.h"	// MAX_EDICTS (UTIL_RoomForSentEntity)
 
 float UTIL_WeaponTimeBase( void )
 {
@@ -2340,6 +2341,61 @@ BOOL UTIL_IsValidEntity( edict_t *pent )
 	return TRUE;
 }
 
+
+//=========================================================
+// SBO: entity numbers from MAX_EDICTS (2048) on are never sent to the clients (AddToFullPack), so a monster made with
+// one is invisible and still hurts. TRUE: the next iNumbers entities the engine makes get numbers below that. What
+// makes monsters during play asks before it makes one, and waits (monstermaker, the Osprey, the repel Feds).
+//
+// The number the engine gives out (ED_Alloc): the first one after the client slots that is free and was freed at least
+// half a second ago, or in the map's first two seconds; without one, the next number never used yet. So as long as the
+// last number below the limit was never used there is room, without a search: every map that stays below it.
+//=========================================================
+extern DLL_GLOBAL ULONG g_ulFrameCount;
+float g_flFrameStartTime;
+
+BOOL UTIL_RoomForSentEntity( int iNumbers )
+{
+	static ULONG s_ulFullFrame;		// the frame of the last search that found none: not searched again in it
+	static BOOL s_fFull;			// the line below, once each time it gets full
+
+	edict_t *pEdicts = g_engfuncs.pfnPEntityOfEntOffset( 0 );
+	const int iLast = min( gpGlobals->maxEntities, MAX_EDICTS ) - 1;
+
+	// a number that was used once has pContainingEntity set (the engine's InitEntityDLLFields), also after it was freed
+	const edict_t *pUnused = &pEdicts[iLast + 1 - iNumbers];
+	BOOL fRoom = !pUnused->free && !pUnused->v.pContainingEntity;
+	int iFound = 0;
+
+	if ( !fRoom && s_fFull && s_ulFullFrame == g_ulFrameCount )
+		return FALSE;
+
+	// the server time the engine compares with: in a think function gpGlobals->time is up to a frame ahead of it, and
+	// gpGlobals->frametime is no help (after a player's commands it is the length of one command). While a map loads the
+	// frame's time is still the last map's
+	const float flTime = min( gpGlobals->time, g_flFrameStartTime );
+
+	// a little more than the engine's half second: it compares its clock, a double, with the free time rounded to a
+	// float, so when exactly half a second has passed (two frames of 0.25 s, the longest it makes) it may still say no
+	const float flFreeFor = 0.51f;
+
+	for ( int i = gpGlobals->maxClients + 1; i <= iLast && !fRoom; i++ )
+	{
+		const edict_t *pEdict = &pEdicts[i];
+		if ( pEdict->free ? pEdict->freetime <= 2.0f || flTime - pEdict->freetime >= flFreeFor : !pEdict->v.pContainingEntity )
+			fRoom = ++iFound >= iNumbers;
+	}
+
+	const BOOL fFull = !fRoom && !iFound;
+	if ( fFull )
+	{
+		s_ulFullFrame = g_ulFrameCount;
+		if ( !s_fFull )
+			ALERT( at_aiconsole, "No free entity number below %d: new monsters wait\n", MAX_EDICTS );
+	}
+	s_fFull = fFull;
+	return fRoom;
+}
 
 void UTIL_PrecacheOther( const char *szClassname )
 {

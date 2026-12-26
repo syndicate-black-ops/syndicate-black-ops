@@ -1537,6 +1537,7 @@ static BOOL MoverPrediction_IsBlocked( edict_t *pent )
 void StartFrame( void )
 {
 	g_ulFrameCount++;	// also in the intermission (client_sendqueue.cpp)
+	g_flFrameStartTime = gpGlobals->time;	// UTIL_RoomForSentEntity
 	s_iMoverFrame++;	// SBO 2.0 mover prediction: blocked pushers are marked per frame
 
 	// SBO: a saved game was loaded (a one-player session, "maxplayers 1": load, quick load, or the engine's "reload"

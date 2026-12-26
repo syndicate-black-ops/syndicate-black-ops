@@ -31,6 +31,7 @@
 #include "sbo_bridge.h"
 #include "sbo_create_server.h"
 #include "sbo_loading_screen.h"
+#include "sbo_menu_session.h"
 #include "sbo_ui_style.h"
 
 #ifdef PostMessage
@@ -1364,8 +1365,9 @@ void CSboLoadingScreen::Paint()
 //-----------------------------------------------------------------------------
 namespace
 {
-//! Watches for GameUI's loading window from the first client frame, on VGUI2's tick (before every engine paint), and
-//! makes the joining screen only when a connect shows that window. Until then nothing of the screen exists: no popup,
+//! Closes the menus of a game that is over (sbo_menu_session.h). Watches for GameUI's loading window from the first
+//! client frame, on VGUI2's tick (before every engine paint), and makes the joining screen only when a connect shows
+//! that window. Until then nothing of the screen exists: no popup,
 //! no scheme, no fonts, nothing in the panel tree while the game starts in its main menu. The watcher never paints.
 class CSboLoadingWatch : public vgui2::Panel
 {
@@ -1389,6 +1391,7 @@ public:
 
 	void OnTick() override
 	{
+		CloseMenusOfEndedGame();
 		if (s_hScreen.Get() || !g_pGameUIViewport || !g_pEngineVGui || !SboExperimentalMenus())
 			return; // a made screen runs on its own tick
 		vgui2::VPANEL dialog = FindNamed(g_pEngineVGui->GetPanel(PANEL_GAMEUIDLL), "LoadingDialog", 0);
@@ -1397,6 +1400,17 @@ public:
 		s_hScreen = new CSboLoadingScreen(g_pGameUIViewport);
 		s_hScreen->Frame(); // this tick, before the paint (the screen's own tick comes with the next RunFrame)
 	}
+
+private:
+	// Here and not in HUD_Frame: the engine runs no client frame while it loads a map, only VGUI2's ticks
+	void CloseMenusOfEndedGame()
+	{
+		const bool menuOpen = sbo::IsMenuOpen();
+		if (m_MenuSession.Update(menuOpen, sbo::IsConnected(), menuOpen && VGui2_LoadingScreen_DialogUp()))
+			sbo::HideAllMenus();
+	}
+
+	CSboMenuSession m_MenuSession;
 };
 
 vgui2::DHANDLE<CSboLoadingWatch> s_hWatch;

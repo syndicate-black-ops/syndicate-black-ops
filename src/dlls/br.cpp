@@ -28,7 +28,8 @@ extern cvar_t timeleft, fragsleft;
 
 extern edict_t *EntSelectSpawnPoint( CBaseEntity *pPlayer );
 extern void SpectatorStart_Joining( CBasePlayer *pPlayer );
-extern void respawn( entvars_t *pev, BOOL fCopyCorpse );
+extern void SpectatorStart_LoadoutAccepted( CBasePlayer *pPlayer, BOOL bBeforeFirstRound );
+extern BOOL SpectatorStart_Stay( CBasePlayer *pPlayer );
 
 // SBO 2.0 log lines (LogRoundEvent, multiplay_gamerules.cpp; docs/ROUNDS.md "Log lines"). BR has no round limit (the
 // frag or time limit ends the map), so its rounds are counted here, for the log only: a round is one CheckWho that
@@ -654,7 +655,7 @@ BOOL CBr::ClientCommand( CBasePlayer *pPlayer, const char *pcmd )
 					pPlayer->m_afPhysicsFlags &= ~PFLAG_OBSERVER;
 					pPlayer->m_bOutOfPlay = 1;
 					pPlayer->m_bLoadoutReady = 1;
-					respawn( pPlayer->pev, FALSE );
+					SpectatorStart_LoadoutAccepted( pPlayer, s_iRound == 0 );
 
 					// SBO 2.0: maybe the second player a waiting round needs (SBO: up to 10 s later)
 					if ( m_iRoundState == ROUND_WAITING )
@@ -709,8 +710,11 @@ void CBr::PlayerSpawn( CBasePlayer *pPlayer )
 	else if ( pPlayer->m_iSpawnMode == 1 )
 	{
 		pPlayer->m_bOutOfPlay = 1;
-		edict_t *pentSpawnSpot = EntSelectSpawnPoint( pPlayer );
-		pPlayer->StartObserver( VARS(pentSpawnSpot)->origin, VARS(pentSpawnSpot)->angles );
+		if ( !SpectatorStart_Stay( pPlayer ) )	// SBO: before the first round the camera stays (observer.cpp)
+		{
+			edict_t *pentSpawnSpot = EntSelectSpawnPoint( pPlayer );
+			pPlayer->StartObserver( VARS(pentSpawnSpot)->origin, VARS(pentSpawnSpot)->angles );
+		}
 	}
 	else
 	{

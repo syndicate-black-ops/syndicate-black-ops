@@ -83,6 +83,8 @@ void OutlineRect(int x, int y, int w, int h, Color c);
 //! UTF-8 to wide text, any length
 std::wstring Widen(const char *utf8);
 int TextWide(vgui2::HFont font, const std::wstring &text);
+//! The text is wider than maxWide: DrawText cuts it (a tooltip can show the whole text)
+bool TextCut(vgui2::HFont font, const std::wstring &text, int maxWide);
 //! Text with its top at y; cut with "..." to maxWide (0 = no limit). Returns the drawn width.
 int DrawText(vgui2::HFont font, Color color, int x, int y, const std::wstring &text, int maxWide = 0);
 int FontTall(vgui2::HFont font);

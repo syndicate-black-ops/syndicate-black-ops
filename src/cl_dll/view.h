@@ -12,6 +12,8 @@
 void V_StartPitchDrift( void );
 void V_StopPitchDrift( void );
 
+void V_NewMap( void );		// a new map or server (CHud::VidInit): the player has not been in the game yet
+
 // SBO 2.4: the eye height of the player watched in first person, as received (HUD_TxferLocalOverrides); player 0: nobody
 void V_WatchedEyeHeight( int player, float time, float height );
 

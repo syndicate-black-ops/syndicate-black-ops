@@ -21,6 +21,8 @@
 #ifndef SBO_VGUI2_SBO_HTML_PANEL_H
 #define SBO_VGUI2_SBO_HTML_PANEL_H
 
+#include <string>
+
 #include <vgui_controls/HTML.h>
 
 //! HUD_Init (VGui2_Menus_Init): registers cl_disablehtmlmotd.
@@ -52,14 +54,38 @@ public:
 	//! Empty page, temp file removed (BHL CClientMOTD::Reset).
 	void Clear();
 
+	//! Each VGUI2 tick: while the open page's window is not drawn (the main menu or the console is over the game), the
+	//! browser is in its background mode: Steam pauses the page's <audio> and <video> elements and plays them again
+	//! when it is back. Sound made by a script (Web Audio) goes on; the page can follow an <audio> element's pause and
+	//! play events (docs/HTML_MOTD.md).
+	void OnTick() override;
+	//! A map's own page has loaded: it may play its sound at once (AllowSound).
+	void OnFinishRequest(const char *url, const char *pageTitle,
+	    const CUtlMap<CUtlString, CUtlString> &headers) override;
+
 private:
 	CSboHtmlPanel(vgui2::Panel *pParent, const char *pName);
+
+	//! The panel and all its parents are visible (the engine hides the client's root panel under the main menu).
+	bool IsShown();
+	void SetBackground(bool background);
+	//! The browser plays a page's sound only after the player used the page (Chromium's autoplay rule; Steam's HTML
+	//! surface has no switch for it). One press of F24, a key today's keyboards do not have, counts as that use: it presses
+	//! no link or button of the page. Straight to the browser: the keyboard stays with the window.
+	void AllowSound();
+	//! vgui2::HTML keeps its browser's handle private: the first request comes from this panel's browser (a pop-up's
+	//! browser is made later, from a page of this one).
+	STEAM_CALLBACK(CSboHtmlPanel, OnBrowserRequest, HTML_StartRequest_t, m_CallbackRequest);
 
 	void RemoveTempFile();
 	//! file:///<local path of path>; false if the file system has no local path for it.
 	bool OpenLocalFile(const char *path);
 
 	bool m_bFileWritten = false;
+	bool m_bPageOpen = false;
+	std::string m_GamePage; //!< the map's page that is loading ("maps/<map>.htm"); empty: none, or it has loaded
+	bool m_bBackground = false;
+	HHTMLBrowser m_hBrowser = INVALID_HTMLBROWSER;
 };
 
 #endif // SBO_VGUI2_SBO_HTML_PANEL_H

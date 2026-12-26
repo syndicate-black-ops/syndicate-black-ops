@@ -372,7 +372,9 @@ void CHudSpectator::SetSpectatorStartPosition()
 	VectorCopy(m_cameraOrigin, vJumpOrigin);
 	VectorCopy(m_cameraAngles, vJumpAngles);
 
-	iJumpSpectator = 1;	// jump anyway
+	// SBO: only an HLTV spectator, who has no place of his own. A player's place comes from the server; the jump put the
+	// prediction of his first free look on the map at the info_player_start for a moment
+	iJumpSpectator = gEngfuncs.IsSpectateOnly() ? 1 : 0;
 }
 
 //-----------------------------------------------------------------------------

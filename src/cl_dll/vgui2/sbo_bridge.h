@@ -252,6 +252,10 @@ bool GetTextSchemeInfo(const char *schemeName, TextSchemeInfo &out);
 void GetScreenSize(int &wide, int &tall);
 //! TeamFortressViewport::HideTopMenu(): closes the top VGUI1 menu (incl. a VGUI2 menu's proxy) and opens the next.
 void HideTopMenu();
+//! TeamFortressViewport::HideVGUIMenu(): closes every menu of the stack, each as HideTopMenu does.
+void HideAllMenus();
+//! A menu is open (TeamFortressViewport::m_pCurrentMenu).
+bool IsMenuOpen();
 //! gEngfuncs.COM_LoadFile( path, 5, NULL ), as SBO's VGUI1 menus load their texts (e.g. maps/<map>.txt): the file
 //! (0-terminated) from the engine's search paths, nullptr if not found. Free it with FreeFile.
 char *LoadFile(const char *path);

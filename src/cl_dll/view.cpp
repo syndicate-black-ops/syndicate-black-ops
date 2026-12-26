@@ -415,6 +415,53 @@ void V_AddIdle ( struct ref_params_s *pparams )
 
 /*
 ==============
+V_WaitsToPlay
+
+A joining player who waits in the menus has no health (CBasePlayer::Spawn runs before the mode's InitHUD sets the
+spawn health, as in SBO 1.38) but is not dead: no dead view for him. Nobody can have died before his first health of
+the map, which comes with the first spawn into the game or as a spectator.
+==============
+*/
+static bool s_bHadHealth = false;	// the local player had health since the map started (V_CalcRefdef)
+
+static float s_vecWaitEyes[3];			// the eyes of the player who waits in the menus, and when they were drawn last
+static float s_flWaitEyesTime = -1;
+
+void V_NewMap( void )
+{
+	s_bHadHealth = false;
+	s_flWaitEyesTime = -1;
+}
+
+static bool V_WaitsToPlay( struct ref_params_s *pparams )
+{
+	return pparams->health <= 0 && !s_bHadHealth;
+}
+
+/*
+==============
+V_KeepWaitingEyes
+
+A player who accepts the loadout before the first round goes on watching from where his eyes were in the menus
+(SpectatorStart_LoadoutAccepted, observer.cpp). An observer's eyes are his origin, so it moves up by the eye height, and
+the engine smooths such a small step (cl_smoothtime): the view would drop and rise again. It stays instead.
+==============
+*/
+static void V_KeepWaitingEyes( struct ref_params_s *pparams, float *origin )
+{
+	cl_entity_t *pLocal = gEngfuncs.GetLocalPlayer();
+	vec3_t delta;
+
+	if ( s_flWaitEyesTime < 0 || pparams->time - s_flWaitEyesTime > 0.2 || !pLocal )
+		return;
+
+	VectorSubtract( pLocal->curstate.origin, s_vecWaitEyes, delta );
+	if ( Length( delta ) < 1 )	// else he started somewhere else, or flies already
+		VectorCopy( s_vecWaitEyes, origin );
+}
+
+/*
+==============
 V_CalcViewRoll
 
 Roll is induced by movement and damage
@@ -433,7 +480,7 @@ void V_CalcViewRoll ( struct ref_params_s *pparams )
 
 	pparams->viewangles[ROLL] += side;
 
-	if ( pparams->health <= 0 && ( pparams->viewheight[2] != 0 ) )
+	if ( pparams->health <= 0 && ( pparams->viewheight[2] != 0 ) && !V_WaitsToPlay( pparams ) )
 	{
 		// only roll the view if the player is dead and the viewheight[2] is nonzero 
 		// this is so deadcam in multiplayer will work.
@@ -476,6 +523,17 @@ void V_CalcIntermissionRefdef ( struct ref_params_s *pparams )
 		// in HLTV we must go to 'intermission' position by ourself
 		VectorCopy( gHUD.m_Spectator.m_cameraOrigin, pparams->vieworg );
 		VectorCopy( gHUD.m_Spectator.m_cameraAngles, pparams->viewangles );
+	}
+	else if ( pparams->viewentity > pparams->maxclients )
+	{
+		// SBO: a trigger_camera that has the view when the game ends keeps it behind the scoreboard, with the picture it
+		// had (no idle sway), as V_CalcNormalRefdef shows it. The server gives the view back when the camera ends
+		cl_entity_t *viewentity = gEngfuncs.GetEntityByIndex( pparams->viewentity );
+		if ( viewentity )
+		{
+			VectorCopy( viewentity->origin, pparams->vieworg );
+			VectorCopy( viewentity->angles, pparams->viewangles );
+		}
 	}
 
 	v_idlescale = old;
@@ -537,6 +595,16 @@ void V_CalcNormalRefdef ( struct ref_params_s *pparams )
 	
 	// view is the weapon model (only visible from inside body )
 	view = gEngfuncs.GetViewModel();
+
+	// SBO: a waiting player's eyes at the height the server put him at (SpectatorStart_Joining, a spawn point):
+	// the player movement gives everybody without health the eyes of a corpse, 36 units lower (PM_DEAD_VIEWHEIGHT)
+	if ( V_WaitsToPlay( pparams ) )
+	{
+		pparams->viewheight[2] = 28;	// DEFAULT_VIEWHEIGHT
+
+		VectorAdd( pparams->simorg, pparams->viewheight, s_vecWaitEyes );	// V_KeepWaitingEyes
+		s_flWaitEyesTime = pparams->time;
+	}
 
 	// transform the view offset by the model's matrix to get the offset from
 	// model origin for the view
@@ -1677,6 +1745,7 @@ void V_CalcSpectatorRefdef ( struct ref_params_s * pparams )
 
 			case OBS_ROAMING	:	VectorCopy (v_cl_angles, v_angles);
 									VectorCopy (v_sim_org, v_origin);
+									V_KeepWaitingEyes( pparams, v_origin );
 
 									// Steam SDK: override values if the HLTV director camera is active
 									// (DRC_CMD_CAMERA target / DRC_CMD_WAYPOINTS path)
@@ -2341,6 +2410,9 @@ void DLLEXPORT V_CalcRefdef( struct ref_params_s *pparams )
 	// SoHL env_sky: the sky room of this view is drawn, now the view itself (worked out in the call before)
 	if ( V_SkyViewDone( pparams ) )
 		return;
+
+	if ( pparams->health > 0 )
+		s_bHadHealth = true;	// V_WaitsToPlay
 
 	// the first call of a frame is the main view (a second one with nextView set is the spectator PIP inset)
 	const bool bMainView = ( pparams->nextView == 0 );

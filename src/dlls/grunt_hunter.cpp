@@ -2628,10 +2628,14 @@ public:
 	void Precache( void );
 	void KeyValue( KeyValueData *pkvd );
 	void EXPORT RepelUse ( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
+	void EXPORT RoomThink( void );
 	int m_iSpriteTexture;	// Don't save, precache
 
 	// SBO 2.4 (Featureful 523652d0): "Spawn position" [LP] or "@name" (GuideRepel_Place); no map sets the key
 	string_t m_iszPlacePosition;
+
+	int		m_iWaiting;			// SBO: triggers kept while there was no room for a monster (UTIL_RoomForSentEntity)
+	EHANDLE	m_hWaitActivator;	// the last one's activator
 
 	virtual int		Save( CSave &save );
 	virtual int		Restore( CRestore &restore );
@@ -2643,6 +2647,8 @@ LINK_ENTITY_TO_CLASS( monster_grunt_hunter_repel, CHgrunt_hunterRepel );
 TYPEDESCRIPTION	CHgrunt_hunterRepel::m_SaveData[] =
 {
 	DEFINE_FIELD( CHgrunt_hunterRepel, m_iszPlacePosition, FIELD_STRING ),
+	DEFINE_FIELD( CHgrunt_hunterRepel, m_iWaiting, FIELD_INTEGER ),
+	DEFINE_FIELD( CHgrunt_hunterRepel, m_hWaitActivator, FIELD_EHANDLE ),
 };
 
 IMPLEMENT_SAVERESTORE( CHgrunt_hunterRepel, CBaseMonster );
@@ -2674,8 +2680,30 @@ void CHgrunt_hunterRepel::Precache( void )
 	m_iSpriteTexture = PRECACHE_MODEL( "sprites/rope.spr" );
 }
 
+// SBO: a trigger kept by RepelUse, one per try
+void CHgrunt_hunterRepel::RoomThink( void )
+{
+	const int iWaiting = m_iWaiting--;
+	RepelUse( m_hWaitActivator, this, USE_TOGGLE, 0 );	// still no room: kept again
+
+	// after a man the next one a second later: two at once block each other on the rope
+	if ( m_iWaiting > 0 )
+		pev->nextthink = gpGlobals->time + ( m_iWaiting < iWaiting ? 1.0f : SENT_ENTITY_RETRY );
+}
+
 void CHgrunt_hunterRepel::RepelUse ( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
 {
+	// SBO: no room for a monster the players can see: the trigger is kept until there is (a repeatable one: each)
+	if ( !UTIL_RoomForSentEntity() )
+	{
+		if ( !m_iWaiting || FBitSet( pev->spawnflags, SF_REPEL_REPEATABLE ) )
+			m_iWaiting++;
+		m_hWaitActivator = pActivator;
+		SetThink( &CHgrunt_hunterRepel::RoomThink );
+		pev->nextthink = gpGlobals->time + SENT_ENTITY_RETRY;
+		return;
+	}
+
 	// SBO 2.4 (Featureful 523652d0): "Spawn position"; without the key it is here
 	Vector vecPosition = pev->origin;
 	Vector vecAngles = pev->angles;
