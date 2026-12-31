@@ -58,7 +58,8 @@ editor's textures:
 
 ## Compiling
 
-The map compiles with ReSDHLT (https://github.com/metita/ReSDHLT; the same tool names and options as SDHLT 1.2.0):
+The map compiles with [ReSDHLT](https://github.com/MisterCalvin/ReSDHLT/releases), [SDHLT](https://github.com/seedee/SDHLT/releases) or [VHLT](https://github.com/twhl-community/VHLT-V34).
+These are the commands for ReSDHLT and SDHLT. The VHLT tools are named `hlcsg`, `hlbsp`, `hlvis` and `hlrad`:
 
 ```
 sdHLCSG -chart -wadinclude sbo_tools co_sbo_showcase
@@ -67,9 +68,11 @@ sdHLVIS -fast -chart co_sbo_showcase
 sdHLRAD -fast -bounce 2 -chart co_sbo_showcase
 ```
 
+See [Editor setup](https://sbo.sbotnas.io/mapping/getting-started/editor-setup) and [Compiling](https://sbo.sbotnas.io/mapping/getting-started/compiling) in the SBO docs for more info about setting up your editor.
+
 - `-wadinclude sbo_tools` puts `{screen` into the `.bsp`.
-- ReSDHLT v0.21.0 leaves the areas under the `env_sky` texture (the courtyard) without sunlight; SDHLT 1.2.0
-  lights them. With ReSDHLT v0.21.0, check the courtyard's lighting after compiling (SBO docs: Map compiler bugs).
+- ReSDHLT v0.22.2 from the original author leaves the areas under the `env_sky` texture (the courtyard) without
+  sunlight. The version linked above, SDHLT and VHLT light them (SBO docs: Compiler notes).
 - The original Valve tools do not know `env_sky` and draw it as an ordinary texture.
 
 The compiled map in `syndicate/` is this source compiled this way. The models, sprites, sounds, Aurora scripts, the

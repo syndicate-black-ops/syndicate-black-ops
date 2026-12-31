@@ -385,8 +385,12 @@ Return 1 to allow engine to process the key, otherwise, act on it as needed
 */
 static int HUD_Key_EventInternal( int down, int keynum, const char *pszCurrentBinding );
 
+bool g_bKeyEventSeen = false;	// set when the engine passes a key on to the client (inputw32.cpp IN_MouseButtonDown)
+
 int DLLEXPORT HUD_Key_Event( int down, int keynum, const char *pszCurrentBinding )
 {
+	g_bKeyEventSeen = true;
+
 	int iResult = HUD_Key_EventInternal( down, keynum, pszCurrentBinding );
 
 	// Fix for +attack (and every other +command) staying held after a VGUI menu/scoreboard/chat took the key
@@ -787,6 +791,50 @@ void CL_AdjustAngles ( float frametime, float *viewangles )
 
 /*
 ================
+CL_WaitingPlayerMove
+
+SBO: a player without a loadout. With no menu open, his first movement key asks the server for free roam (observer.cpp
+SpectatorStart_FreeRoam), and he flies like a spectator. The menus of a joining player (MOTD, team menu, briefing,
+loadout) leave the movement keys to the game, so the server can't tell a key pressed behind a menu: it is dropped here,
+also when he opens the loadout menu again while he flies.
+================
+*/
+static void CL_WaitingPlayerMove( struct usercmd_s *cmd )
+{
+	static float s_flMenuTime = 0;	// a menu was open last
+	static float s_flNextAsk = 0;
+	static bool s_bRoams = false;	// asked, and not in the game since
+
+	const float flTime = gEngfuncs.GetClientTime();
+	const bool bMenu = gViewPort && gViewPort->m_pCurrentMenu;
+	float flSince;
+	const bool bWaits = V_PlayerWaits( flSince );
+
+	if ( flTime < s_flMenuTime || flTime < s_flNextAsk - 1.0f )	// a new map
+		s_flMenuTime = s_flNextAsk = 0;
+	if ( bMenu )
+		s_flMenuTime = flTime;
+	if ( !bWaits && !g_iUser1 )
+		s_bRoams = false;
+
+	// half a second without a menu: the next one of the row (MOTD, team menu, ...) comes from the server
+	if ( bWaits && !g_iUser1 && !bMenu && ( cmd->forwardmove || cmd->sidemove || cmd->upmove )
+		&& flTime - s_flMenuTime > 0.5f && flTime - flSince > 0.5f && flTime >= s_flNextAsk )
+	{
+		ServerCmd( "specmode 3" );	// OBS_ROAMING
+		s_flNextAsk = flTime + 1.0f;
+		s_bRoams = true;
+	}
+
+	if ( bWaits || ( bMenu && s_bRoams ) )
+	{
+		cmd->forwardmove = cmd->sidemove = cmd->upmove = 0.0f;
+		cmd->buttons = 0;
+	}
+}
+
+/*
+================
 CL_CreateMove
 
 Send the intended movement message to the server
@@ -919,6 +967,9 @@ void DLLEXPORT CL_CreateMove ( float frametime, struct usercmd_s *cmd, int activ
 		cmd->buttons = 0;
 		cmd->impulse = 0;
 	}
+
+	if ( active && !gEngfuncs.IsSpectateOnly() )
+		CL_WaitingPlayerMove( cmd );
 }
 
 /*

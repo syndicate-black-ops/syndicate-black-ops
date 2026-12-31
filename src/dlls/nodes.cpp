@@ -23,11 +23,14 @@
 #include	"nodes.h"
 #include	"animation.h"
 #include	"doors.h"
+#include	"map_compat.h"
 
 #ifndef _WIN32
 #include <unistd.h>
 #include <sys/stat.h>
 #define CreateDirectory(p, n) mkdir(p, 0777)
+#define MOVEFILE_REPLACE_EXISTING 0
+#define MoveFileEx(from, to, n) (rename(from, to) == 0)
 #endif // _WIN32
 
 #define	HULL_STEP_SIZE 16// how far the test hull moves on each step
@@ -38,11 +41,37 @@
 #define	MAX_NODE_INITIAL_LINKS	128
 #define	MAX_NODES               1024
 
+// A step in a route is stored in one byte. In front of a step to a node that is too far away for it, a route has three
+// more bytes: these two and the number of the link that leads there. The step itself is 0 then. An older version reads
+// the three bytes as 128 nodes more and 128 less, and the step as "no way".
+#define	ROUTE_FAR_STEP1			-128
+#define	ROUTE_FAR_STEP2			127
+
+// coordinates in a .NOD file stay below this, so that CALC_RANGE fits in an int.
+#define	MAX_NODE_COORD			1000000.0
+
 extern DLL_GLOBAL edict_t		*g_pBodyQueueHead;
 
 Vector VecBModelOrigin( entvars_t* pevBModel );
 
 CGraph	WorldGraph;
+
+//=========================================================
+// NOD_STAMP - the last 16 bytes of a .NOD file, they name 
+// the BSP file it was built from. Older files have none.
+//=========================================================
+#define	NOD_STAMP_MARK		"BSPC"
+#define	NOD_STAMP_VERSION	1
+
+typedef struct
+{
+	char			szMark[4];// not NULL terminated
+	int				iVersion;
+	unsigned int	ulBspCrc;// CRC-32 of the whole BSP file
+	int				iBspSize;// in bytes
+} NOD_STAMP;
+
+static NOD_STAMP s_BspStamp;// names this map's BSP file. All zero until the file is read.
 
 LINK_ENTITY_TO_CLASS( info_node, CNodeEnt );
 LINK_ENTITY_TO_CLASS( info_node_air, CNodeEnt );
@@ -102,7 +131,9 @@ void CGraph :: InitGraph( void)
 	m_cNodes = 0;
 	m_cLinks = 0;
 	m_nRouteInfo = 0;
+	m_nHashLinks = 0;
 
+	m_CheckedCounter = 0;
 	m_iLastActiveIdleSearch = 0;
 	m_iLastCoverSearch = 0;
 }
@@ -521,13 +552,28 @@ int CGraph::NextNodeInRoute( int iCurrentNode, int iDest, int iHull, int iCap )
 {
 	int iNext = iCurrentNode;
 	int nCount = iDest+1;
+	int iMaxLoop = m_cNodes; // a route has no more phrases than there are nodes.
 	char *pRoute = m_pRouteInfo + m_pNodes[ iCurrentNode ].m_pNextBestNode[iHull][iCap];
+	char *pRouteEnd = m_pRouteInfo + m_nRouteInfo;
 
 	// Until we decode the next best node
 	//
 	while (nCount > 0)
 	{
+		// A damaged route leads nowhere.
+		//
+		if (iMaxLoop-- <= 0 || pRoute >= pRouteEnd) return iCurrentNode;
+
 		char ch = *pRoute++;
+		int iFarLink = -1;
+		if (ch == ROUTE_FAR_STEP1)
+		{
+			if (pRouteEnd - pRoute < 4) return iCurrentNode;
+			iFarLink = pRoute[1];
+			ch = pRoute[2];
+			pRoute += 3;
+			if (iFarLink < 0 || iFarLink >= m_pNodes[ iCurrentNode ].m_cNumLinks) return iCurrentNode;
+		}
 		//ALERT(at_aiconsole, "C(%d)", ch);
 		if (ch < 0)
 		{
@@ -552,11 +598,14 @@ int CGraph::NextNodeInRoute( int iCurrentNode, int iDest, int iHull, int iCap )
 
 			// Repeat phrase
 			//
+			if (pRoute >= pRouteEnd) return iCurrentNode;
 			if (nCount <= ch+1)
 			{
+				if (iFarLink >= 0) return INodeLink(iCurrentNode, iFarLink);
 				iNext = iCurrentNode + *pRoute;
 				if (iNext >= m_cNodes) iNext -= m_cNodes;
 				else if (iNext < 0) iNext += m_cNodes;
+				if (iNext < 0 || iNext >= m_cNodes) return iCurrentNode;
 				nCount = 0;
 				//ALERT(at_aiconsole, "REP: iNext=%d\n", iNext);
 			}
@@ -1449,6 +1498,8 @@ public:
 
 LINK_ENTITY_TO_CLASS( testhull, CTestHull );
 
+static void StampBsp ( const char *szMapName );
+
 //=========================================================
 // CTestHull::Spawn
 //=========================================================
@@ -1470,6 +1521,7 @@ void CTestHull :: Spawn( entvars_t *pevMasterNode )
 	}
 	else
 	{
+		StampBsp ( STRING( gpGlobals->mapname ) );// the graph is saved later, the BSP file could be another one by then
 		SetThink ( &CTestHull::DropDelay );
 		pev->nextthink = gpGlobals->time + 1;
 	}
@@ -2307,6 +2359,271 @@ void CQueuePriority::Heap_SiftUp(void)
 	}
 }
 
+#define ENTRY_STATE_EMPTY -1
+#define HASH_LINKS( cLinks ) ( 3 * ( cLinks ) / 2 + 3 )// size of the hash table
+
+//=========================================================
+// StampBsp - reads the map's BSP file for s_BspStamp, once
+// per map.
+//=========================================================
+static void StampBsp ( const char *szMapName )
+{
+	char	szFilename[MAX_PATH];
+	int		length = 0;
+	byte	*pFile;
+
+	if ( s_BspStamp.iBspSize )
+		return;
+
+	strcpy ( szFilename, "maps/" );
+	strcat ( szFilename, szMapName );
+	strcat ( szFilename, ".bsp" );
+
+	pFile = LOAD_FILE_FOR_ME( szFilename, &length );
+	if ( !pFile )
+		return;
+
+	if ( length > 0 )
+	{
+		memcpy( s_BspStamp.szMark, NOD_STAMP_MARK, sizeof( s_BspStamp.szMark ) );
+		s_BspStamp.iVersion = NOD_STAMP_VERSION;
+		s_BspStamp.ulBspCrc = MC_Crc32( pFile, length );
+		s_BspStamp.iBspSize = length;
+	}
+	FREE_FILE( pFile );
+}
+
+//=========================================================
+// FReadNodStamp - gets the stamp of a .NOD file, returns 
+// FALSE if the file has none.
+//=========================================================
+static BOOL FReadNodStamp ( const byte *pFile, int length, NOD_STAMP *pStamp )
+{
+	if ( length < (int)sizeof( NOD_STAMP ) )
+		return FALSE;
+
+	memcpy( pStamp, pFile + length - sizeof( NOD_STAMP ), sizeof( NOD_STAMP ) );
+	return !memcmp( pStamp->szMark, NOD_STAMP_MARK, sizeof( pStamp->szMark ) ) && pStamp->iVersion == NOD_STAMP_VERSION;
+}
+
+//=========================================================
+// FStampFitsBsp - is a .NOD file with this stamp for the
+// map's BSP file?
+//=========================================================
+static BOOL FStampFitsBsp ( const NOD_STAMP *pStamp, const char *szMapName )
+{
+	StampBsp( szMapName );
+	return s_BspStamp.iBspSize && !memcmp( pStamp, &s_BspStamp, sizeof( NOD_STAMP ) );
+}
+
+//=========================================================
+// LoadNodFile - reads a map's .NOD file, the caller frees
+// it with free(). The file that this game has saved is used
+// if its stamp fits the BSP file. The engine may find an 
+// older one before it, in the addon folder.
+//=========================================================
+static byte *LoadNodFile ( const char *szMapName, int *pLength )
+{
+	char		szFilename[MAX_PATH];
+	NOD_STAMP	stamp;
+	byte		*pFile;
+	byte		*pEngineFile;
+	FILE		*file;
+
+	GET_GAME_DIR( szFilename );
+	strcat( szFilename, "/maps/graphs/" );
+	strcat( szFilename, szMapName );
+	strcat( szFilename, ".nod" );
+
+	file = fopen ( szFilename, "rb" );
+	if ( file )
+	{
+		fseek ( file, 0, SEEK_END );
+		int length = (int)ftell ( file );
+		fseek ( file, 0, SEEK_SET );
+
+		pFile = length > 0 ? (byte *)malloc( length ) : NULL;
+		BOOL fRead = pFile && fread ( pFile, 1, length, file ) == (size_t)length;
+		fclose ( file );
+
+		if ( fRead && FReadNodStamp( pFile, length, &stamp ) && FStampFitsBsp( &stamp, szMapName ) )
+		{
+			*pLength = length;
+			return pFile;
+		}
+		free( pFile );
+	}
+
+	strcpy ( szFilename, "maps/graphs/" );
+	strcat ( szFilename, szMapName );
+	strcat ( szFilename, ".nod" );
+
+	pEngineFile = LOAD_FILE_FOR_ME( szFilename, pLength );
+	if ( !pEngineFile )
+		return NULL;
+
+	pFile = *pLength > 0 ? (byte *)malloc( *pLength ) : NULL;
+	if ( pFile )
+		memcpy( pFile, pEngineFile, *pLength );
+	FREE_FILE( pEngineFile );
+	return pFile;
+}
+
+//=========================================================
+// CGraph - FIndexesValid - checks every index of a graph
+// that comes from a file, the file can be from any server. 
+// The routes themselves are checked in FRoutesValid.
+//=========================================================
+BOOL CGraph :: FIndexesValid ( void )
+{
+	int		i, j;
+
+	for ( i = 0 ; i < m_cNodes ; i++ )
+	{
+		const CNode &node = m_pNodes[ i ];
+
+		for ( j = 0 ; j < 3 ; j++ )
+		{// written so that NaN fails
+			if ( !( fabs( node.m_vecOrigin[ j ] ) < MAX_NODE_COORD && fabs( node.m_vecOriginPeek[ j ] ) < MAX_NODE_COORD ) )
+				return FALSE;
+
+			if ( m_di[ i ].m_SortedBy[ j ] < 0 || m_di[ i ].m_SortedBy[ j ] >= m_cNodes )
+				return FALSE;
+		}
+
+		if ( !( fabs( node.m_flHintYaw ) < MAX_NODE_COORD ) )
+			return FALSE;
+
+		if ( node.m_cNumLinks < 0 || node.m_iFirstLink < 0 || node.m_iFirstLink > m_cLinks || node.m_cNumLinks > m_cLinks - node.m_iFirstLink )
+			return FALSE;
+
+		for ( j = 0 ; j < MAX_NODE_HULLS * 2 ; j++ )
+		{
+			int iRoute = node.m_pNextBestNode[ j / 2 ][ j % 2 ];
+			if ( iRoute < 0 || iRoute >= m_nRouteInfo )
+				return FALSE;
+		}
+	}
+
+	for ( i = 0 ; i < m_cLinks ; i++ )
+	{
+		const CLink &link = m_pLinkPool[ i ];
+
+		if ( link.m_iSrcNode < 0 || link.m_iSrcNode >= m_cNodes || link.m_iDestNode < 0 || link.m_iDestNode >= m_cNodes )
+			return FALSE;
+	}
+
+	// FindNearestNode goes through m_di from start to end, and CALC_RANGE divides by the size of the region.
+	for ( i = 0 ; i < 3 ; i++ )
+	{
+		if ( !( fabs( m_RegionMin[ i ] ) < MAX_NODE_COORD && fabs( m_RegionMax[ i ] ) < MAX_NODE_COORD && m_RegionMin[ i ] <= m_RegionMax[ i ] ) )
+			return FALSE;
+
+		for ( j = 0 ; j < NUM_RANGES ; j++ )
+		{// an unused range starts behind its end
+			if ( m_RangeStart[ i ][ j ] <= m_RangeEnd[ i ][ j ] && ( m_RangeStart[ i ][ j ] < 0 || m_RangeEnd[ i ][ j ] >= m_cNodes ) )
+				return FALSE;
+		}
+	}
+
+	// HashSearch goes on until it finds the link or an empty entry. It comes to every entry only if the step and the
+	// size of the table have no common divisor.
+	for ( i = 0 ; i < 16 ; i++ )
+	{
+		int a = m_nHashLinks;
+		int b = m_HashPrimes[ i ];
+
+		if ( b < 1 || b >= m_nHashLinks )
+			return FALSE;
+
+		while ( b )
+		{
+			int iRest = a % b;
+			a = b;
+			b = iRest;
+		}
+		if ( a != 1 )
+			return FALSE;
+	}
+
+	BOOL fEmptyEntry = FALSE;
+	for ( i = 0 ; i < m_nHashLinks ; i++ )
+	{
+		if ( m_pHashLinks[ i ] == ENTRY_STATE_EMPTY )
+			fEmptyEntry = TRUE;
+		else if ( m_pHashLinks[ i ] < 0 || m_pHashLinks[ i ] >= m_cLinks )
+			return FALSE;
+	}
+	return fEmptyEntry;
+}
+
+//=========================================================
+// CGraph - FRoutesValid - walks through every route of a
+// graph that comes from a file. A step goes to the node
+// itself ( no way ) or to a node it has a link to, and a
+// route ends with the last node. Older versions wrote other
+// routes when linked nodes have numbers far apart.
+//=========================================================
+BOOL CGraph :: FRoutesValid ( void )
+{
+	byte	fLinked[ MAX_NODES ];
+	char	*pEnd = m_pRouteInfo + m_nRouteInfo;
+	int		i, j;
+
+	for ( i = 0 ; i < m_cNodes ; i++ )
+	{
+		memset( fLinked, 0, sizeof( fLinked ) );
+		fLinked[ i ] = TRUE;
+		for ( j = 0 ; j < m_pNodes[ i ].m_cNumLinks ; j++ )
+		{
+			fLinked[ INodeLink( i, j ) ] = TRUE;
+		}
+
+		for ( j = 0 ; j < MAX_NODE_HULLS * 2 ; j++ )
+		{
+			char *p = m_pRouteInfo + m_pNodes[ i ].m_pNextBestNode[ j / 2 ][ j % 2 ];
+			int iDest = 0;
+
+			while ( iDest < m_cNodes )
+			{
+				if ( pEnd - p < 1 )
+					return FALSE;
+
+				int ch = *p++;
+				if ( ch == ROUTE_FAR_STEP1 )
+				{
+					if ( pEnd - p < 4 || p[ 0 ] != ROUTE_FAR_STEP2 || p[ 1 ] < 0 || p[ 1 ] >= m_pNodes[ i ].m_cNumLinks || p[ 2 ] < 0 || p[ 3 ] != 0 )
+						return FALSE;
+					iDest += p[ 2 ] + 1;
+					p += 4;
+				}
+				else if ( ch < 0 )
+				{// a sequence: the step to each of these nodes is the node
+					for ( ; ch < 0 ; ch++, iDest++ )
+					{
+						if ( iDest >= m_cNodes || !fLinked[ iDest ] )
+							return FALSE;
+					}
+				}
+				else
+				{
+					if ( pEnd - p < 1 )
+						return FALSE;
+					int iNext = i + *p++;
+					if ( iNext >= m_cNodes ) iNext -= m_cNodes;
+					else if ( iNext < 0 ) iNext += m_cNodes;
+					if ( iNext < 0 || iNext >= m_cNodes || !fLinked[ iNext ] )
+						return FALSE;
+					iDest += ch + 1;
+				}
+			}
+			if ( iDest != m_cNodes )
+				return FALSE;
+		}
+	}
+	return TRUE;
+}
+
 //=========================================================
 // CGraph - FLoadGraph - attempts to load a node graph from disk.
 // if the current level is maps/snar.bsp, maps/graphs/snar.nod
@@ -2315,7 +2632,6 @@ void CQueuePriority::Heap_SiftUp(void)
 //=========================================================
 int CGraph :: FLoadGraph ( char *szMapName )
 {
-	char	szFilename[MAX_PATH];
 	int		iVersion;
 	int     length;
 	byte    *aMemFile;
@@ -2329,11 +2645,7 @@ int CGraph :: FLoadGraph ( char *szMapName )
 	strcat( szDirName, "/graphs" );
 	CreateDirectory( szDirName, NULL );
 
-	strcpy ( szFilename, "maps/graphs/" );
-	strcat ( szFilename, szMapName );
-	strcat( szFilename, ".nod" );
-
-	pMemFile = aMemFile = LOAD_FILE_FOR_ME(szFilename, &length);
+	pMemFile = aMemFile = LoadNodFile(szMapName, &length);
 
 	if ( !aMemFile )
 	{
@@ -2341,6 +2653,12 @@ int CGraph :: FLoadGraph ( char *szMapName )
 	}
 	else
 	{
+		// The stamp at the end is not part of the graph
+		//
+		NOD_STAMP stamp;
+		if ( FReadNodStamp( aMemFile, length, &stamp ) )
+			length -= sizeof(NOD_STAMP);
+
 		// Read the graph version number
 		//
 		length -= sizeof(int);
@@ -2371,6 +2689,14 @@ int CGraph :: FLoadGraph ( char *szMapName )
 		m_pRouteInfo = NULL;
 		m_pHashLinks = NULL;
 
+		// Only counts that the game can have written, and that fit in the file.
+		//
+		if ( m_cNodes < 1 || m_cNodes > MAX_NODES || m_cLinks < 0 || m_cLinks > MAX_NODES * MAX_NODE_INITIAL_LINKS ||
+			 m_nRouteInfo < 0 || m_nRouteInfo > length || m_nHashLinks != HASH_LINKS( m_cLinks ) )
+		{
+			ALERT ( at_aiconsole, "**ERROR** Graph has a bad count!\n" );
+			goto ShortFile;
+		}
 
 		// Malloc for the nodes
 		//
@@ -2462,12 +2788,30 @@ int CGraph :: FLoadGraph ( char *szMapName )
 		memcpy(m_pHashLinks, pMemFile, sizeof(short)*m_nHashLinks);
 		pMemFile += sizeof(short)*m_nHashLinks;
 
+		// Nothing was searched yet
+		//
+		memset(m_Cache, 0, sizeof(m_Cache));
+		m_iLastActiveIdleSearch = 0;
+		m_iLastCoverSearch = 0;
+
+		if ( !FIndexesValid() )
+		{
+			ALERT ( at_aiconsole, "**ERROR** Graph has a bad index!\n" );
+			goto ShortFile;
+		}
+
+		if ( !FRoutesValid() )
+		{
+			ALERT ( at_aiconsole, "**ERROR** Graph has a bad route!\n" );
+			goto ShortFile;
+		}
+
 		// Set the graph present flag, clear the pointers set flag
 		//
 		m_fGraphPresent = TRUE;
 		m_fGraphPointersSet = FALSE;
 		
-		FREE_FILE(aMemFile);
+		free(aMemFile);
 
 		if (length != 0)
 		{
@@ -2479,7 +2823,8 @@ int CGraph :: FLoadGraph ( char *szMapName )
 
 ShortFile:
 NoMemory:
-	FREE_FILE(aMemFile);
+	free(aMemFile);
+	InitGraph();// leave nothing of the file, so that the graph is built
 	return FALSE;
 }
 
@@ -2492,7 +2837,9 @@ int CGraph :: FSaveGraph ( char *szMapName )
 	
 	int		iVersion = GRAPH_VERSION;
 	char	szFilename[MAX_PATH];
+	char	szTempFilename[MAX_PATH];
 	FILE	*file;
+	BOOL	fWritten;
 
 	if ( !m_fGraphPresent || !m_fGraphPointersSet )
 	{// protect us in the case that the node graph isn't available or built
@@ -2511,7 +2858,11 @@ int CGraph :: FSaveGraph ( char *szMapName )
 	strcat( szFilename, szMapName );
 	strcat( szFilename, ".nod" );
 
-	file = fopen ( szFilename, "wb" );
+	// the file gets its name when it is complete
+	strcpy( szTempFilename, szFilename );
+	strcat( szTempFilename, ".tmp" );
+
+	file = fopen ( szTempFilename, "wb" );
 
 	ALERT ( at_aiconsole, "Created: %s\n", szFilename );
 
@@ -2547,7 +2898,24 @@ int CGraph :: FSaveGraph ( char *szMapName )
 		{
 			fwrite(m_pHashLinks, sizeof(short), m_nHashLinks, file);
 		}
-		fclose ( file );
+
+		// Write which BSP file this graph is for.
+		//
+		if ( s_BspStamp.iBspSize )
+		{
+			fwrite ( &s_BspStamp, sizeof( NOD_STAMP ), 1, file );
+		}
+
+		fWritten = !ferror ( file );
+		if ( fclose ( file ) != 0 )
+			fWritten = FALSE;
+
+		if ( !fWritten || !MoveFileEx( szTempFilename, szFilename, MOVEFILE_REPLACE_EXISTING ) )
+		{
+			ALERT ( at_aiconsole, "Couldn't write: %s\n", szFilename );
+			remove ( szTempFilename );
+			return FALSE;
+		}
 		return TRUE;
 	}
 }
@@ -2609,6 +2977,9 @@ int CGraph :: FSetGraphPointers ( void )
 // ssociated .NOD file. If the NOD file is not present, or 
 // is older than the BSP file, we rebuild it.
 //
+// A .NOD file with a stamp is checked against the checksum
+// and the size of the BSP file instead, never by the date.
+//
 // returns FALSE if the .NOD file doesn't qualify and needs
 // to be rebuilt.
 //
@@ -2634,6 +3005,26 @@ int CGraph :: CheckNODFile ( char *szMapName )
 	strcat ( szGraphFilename, szMapName );
 	strcat ( szGraphFilename, ".nod" );
 	
+	memset( &s_BspStamp, 0, sizeof( s_BspStamp ) );
+
+	int length = 0;
+	byte *pMemFile = LoadNodFile( szMapName, &length );
+	if ( pMemFile )
+	{
+		NOD_STAMP stamp;
+		BOOL fStamp = FReadNodStamp( pMemFile, length, &stamp );
+		free( pMemFile );
+
+		if ( fStamp )
+		{
+			if ( FStampFitsBsp( &stamp, szMapName ) )
+				return TRUE;
+
+			ALERT ( at_aiconsole, ".NOD File is for another BSP file, it will be updated\n\n" );
+			return FALSE;
+		}
+	}
+
 	retValue = TRUE;
 
 	int iCompare;
@@ -2652,8 +3043,6 @@ int CGraph :: CheckNODFile ( char *szMapName )
 
 	return retValue;
 }
-
-#define ENTRY_STATE_EMPTY -1
 
 struct tagNodePair
 {
@@ -2853,7 +3242,7 @@ void CGraph::SortNodes(void)
 
 void CGraph::BuildLinkLookups(void)
 {
-	m_nHashLinks = 3*m_cLinks/2 + 3;
+	m_nHashLinks = HASH_LINKS( m_cLinks );
 
 	HashChoosePrimes(m_nHashLinks);
 	m_pHashLinks = (short *)calloc(sizeof(short), m_nHashLinks);
@@ -3033,15 +3422,42 @@ void CGraph::BuildRegionTables(void)
 	memset(m_Cache, 0, sizeof(m_Cache));
 }
 
+// Writes a repeat phrase of a route: cRepeats times the step from iFrom to iNext. Returns the end of the phrase.
+//
+char *CGraph :: WriteRepeatPhrase( char *p, int cRepeats, int iFrom, int iNext )
+{
+	int iStep = iNext - iFrom;
+	if (iStep > 127) iStep -= m_cNodes;
+	else if (iStep < -128) iStep += m_cNodes;
+
+	if (iStep < -128 || iStep > 127)
+	{
+		for (int i = 0; i < m_pNodes[ iFrom ].m_cNumLinks && i < MAX_NODE_INITIAL_LINKS; i++)
+		{
+			if (INodeLink( iFrom, i ) == iNext)
+			{
+				*p++ = ROUTE_FAR_STEP1;
+				*p++ = ROUTE_FAR_STEP2;
+				*p++ = i;
+				break;
+			}
+		}
+		iStep = 0;
+	}
+	*p++ = cRepeats - 1;
+	*p++ = iStep;
+	return p;
+}
+
 void CGraph :: ComputeStaticRoutingTables( void )
 {
 	int nRoutes = m_cNodes*m_cNodes;
 #define FROM_TO(x,y) ((x)*m_cNodes+(y))
 	short *Routes = new short[nRoutes];
 
-	int *pMyPath = new int[m_cNodes];
+	int *pMyPath = new int[m_cNodes + 1];// the path from a node to itself has two
 	unsigned short *BestNextNodes = new unsigned short[m_cNodes];
-	char *pRoute = new char[m_cNodes*2];
+	char *pRoute = new char[m_cNodes*5];
 
 
 	if (Routes && pMyPath && BestNextNodes && pRoute)
@@ -3139,7 +3555,7 @@ void CGraph :: ComputeStaticRoutingTables( void )
 					int i; for (i = 0; i < m_cNodes; i++)
 					{
 						BOOL CanRepeat = ((BestNextNodes[i] == iLastNode) && cRepeats < 127);
-						BOOL CanSequence = (BestNextNodes[i] == i && cSequence < 128);
+						BOOL CanSequence = (BestNextNodes[i] == i && cSequence < 127);// 128 is ROUTE_FAR_STEP1
 
 						if (cRepeats)
 						{
@@ -3152,26 +3568,7 @@ void CGraph :: ComputeStaticRoutingTables( void )
 								// Emit the repeat phrase.
 								//
 								CompressedSize += 2; // (count-1, iLastNode-i)
-								*p++ = cRepeats - 1;
-								int a = iLastNode - iFrom;
-								int b = iLastNode - iFrom + m_cNodes;
-								int c = iLastNode - iFrom - m_cNodes;
-								if (-128 <= a && a <= 127)
-								{
-									*p++ = a;
-								}
-								else if (-128 <= b && b <= 127)
-								{
-									*p++ = b;
-								}
-								else if (-128 <= c && c <= 127)
-								{
-									*p++ = c;
-								}
-								else
-								{
-									ALERT( at_aiconsole, "Nodes need sorting (%d,%d)!\n", iLastNode, iFrom);
-								}
+								p = WriteRepeatPhrase( p, cRepeats, iFrom, iLastNode );
 								cRepeats = 0;
 
 								if (CanSequence)
@@ -3243,31 +3640,7 @@ void CGraph :: ComputeStaticRoutingTables( void )
 						// Emit the repeat phrase.
 						//
 						CompressedSize += 2;
-						*p++ = cRepeats - 1;
-#if 0
-						iLastNode = iFrom + *pRoute;
-						if (iLastNode >= m_cNodes) iLastNode -= m_cNodes;
-						else if (iLastNode < 0) iLastNode += m_cNodes;
-#endif
-						int a = iLastNode - iFrom;
-						int b = iLastNode - iFrom + m_cNodes;
-						int c = iLastNode - iFrom - m_cNodes;
-						if (-128 <= a && a <= 127)
-						{
-							*p++ = a;
-						}
-						else if (-128 <= b && b <= 127)
-						{
-							*p++ = b;
-						}
-						else if (-128 <= c && c <= 127)
-						{
-							*p++ = c;
-						}
-						else
-						{
-							ALERT( at_aiconsole, "Nodes need sorting (%d,%d)!\n", iLastNode, iFrom);
-						}
+						p = WriteRepeatPhrase( p, cRepeats, iFrom, iLastNode );
 					}
 					if (cSequence)
 					{

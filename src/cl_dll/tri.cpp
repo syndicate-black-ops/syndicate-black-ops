@@ -27,7 +27,10 @@
 #include "entity_glow.h"	// SBO 2.1: env_entity_glow
 #include "waypoint.h"	// SBO 2.1: info_waypoint
 #include "view.h"	// SoHL env_sky: EnvSky_ShowEntities
+#include "studio_buffers.h"
 #include "env_sky_box.h"
+#include "camera_feed.h"
+#include "worldscreen/worldscreen_gl.h"
 
 #define DLLEXPORT __declspec( dllexport )
 
@@ -323,6 +326,29 @@ static float FogZone_DepthStrength( const fogzone_t &zone, const float *eye )
 	return flDepth / flFull;
 }
 
+// The zone an eye at this point is in, -1: none
+static int FogZone_At( const float *eye, float &flBest )
+{
+	int iBest = -1;
+	flBest = -1.0f;
+
+	for ( int i = 0; i < FOGZONE_MAX; i++ )
+	{
+		// (a zone without density counts: it is a clear volume in a foggy map)
+		if ( !g_FogZones[i].used || !g_FogZones[i].active )
+			continue;
+
+		const float fl = FogZone_DepthStrength( g_FogZones[i], eye );
+		// overlapping zones: the one the eye is deeper in
+		if ( fl > flBest )
+		{
+			flBest = fl;
+			iBest = i;
+		}
+	}
+	return iBest;
+}
+
 // Every frame, from RenderFog: the zone the eye is in and its strength. Returns the zone (NULL: none) and the
 // strength to use for this view.
 static const fogzone_t *FogZone_Update( float &flStrength )
@@ -332,23 +358,8 @@ static const fogzone_t *FogZone_Update( float &flStrength )
 #if !FOGZONE_CLIENT_SIDE
 	return NULL;
 #else
-	int iBest = -1;
-	float flBest = -1.0f;
-
-	for ( int i = 0; i < FOGZONE_MAX; i++ )
-	{
-		// (a zone without density counts: it is a clear volume in a foggy map)
-		if ( !g_FogZones[i].used || !g_FogZones[i].active )
-			continue;
-
-		const float fl = FogZone_DepthStrength( g_FogZones[i], v_origin );
-		// overlapping zones: the one the eye is deeper in
-		if ( fl > flBest )
-		{
-			flBest = fl;
-			iBest = i;
-		}
-	}
+	float flBest;
+	const int iBest = FogZone_At( v_origin, flBest );
 
 	// the spectator's camera inset has another eye: what its position gives, not smoothed
 	if ( gHUD.m_Spectator.m_bInsetDrawPass )
@@ -590,6 +601,67 @@ static void FogZone_Draw( void )
 #endif
 }
 
+// The triangle API's fog. What the player's views set last is kept: a camera's view (camera_feed.cpp) ends with it.
+static FogParameters s_ViewFog;
+static bool s_bViewFogOn = false;
+
+static void Fog_ToEngine( const FogParameters &fog, bool on )
+{
+	if ( !gHUD.m_bFeedDrawPass )
+	{
+		s_ViewFog = fog;
+		s_bViewFogOn = on;
+	}
+	// SBO: FogParams is a Steam engine addition to the triangle API
+	if ( gEngfuncs.pTriAPI->FogParams )
+		gEngfuncs.pTriAPI->FogParams( fog.density, fog.affectsSkyBox );
+	gEngfuncs.pTriAPI->Fog( (float *)fog.color, 100.0f, 2000.0f, on );
+}
+
+bool Fog_ViewHasFog( void )
+{
+	return s_bViewFogOn;
+}
+
+// The fog where a camera is: the map's, or the fog zone's it is in; none under water
+static void Fog_AtCamera( const float *eye, FogParameters &fog )
+{
+	fog = g_FogParameters;
+	float flStrength;
+	const int iZone = FOGZONE_CLIENT_SIDE ? FogZone_At( eye, flStrength ) : -1;
+	if ( iZone >= 0 )
+	{
+		const fogzone_t *pZone = &g_FogZones[iZone];
+		for ( int i = 0; i < 3; i++ )
+			fog.color[i] = fog.density <= 0.0f ? pZone->color[i]
+				: fog.color[i] + ( pZone->density > 0.0f ? ( pZone->color[i] - fog.color[i] ) * flStrength : 0.0f );
+		fog.density += ( pZone->density - fog.density ) * flStrength;
+	}
+	const int iContents = gEngfuncs.PM_PointContents( (float *)eye, NULL );
+	if ( iContents == CONTENTS_WATER || iContents == CONTENTS_SLIME || iContents == CONTENTS_LAVA )
+		fog.density = 0.0f;
+}
+
+/*
+=================
+Fog_SetFeedView
+
+camera_feed.cpp, before the engine draws what a camera sees. The world of a view gets the fog that the view before it left
+on, here the player's of the last frame: this sets the camera's (sky: of the sky room, which is drawn first). With the
+engine's shaders (sv_allow_shaders 1; 0 is the default) a world has fog only if the engine had it on at the end of the
+view before: the picture then has none while the player's view has none.
+=================
+*/
+void Fog_SetFeedView( bool sky )
+{
+	FogParameters fog;
+	Fog_AtCamera( v_origin, fog );
+	Fog_ToEngine( fog, fog.density > 0.0f );
+	if ( sky )
+		fog = gHUD.m_SkyFog;
+	wsgl::SetViewFog( fog.color, fog.density > 0.0f ? fog.density : 0.0f );
+}
+
 /*
 =================
 RenderFog
@@ -606,6 +678,13 @@ void RenderFog( void )
 	static bool bUnderwater = false;
 
 	Fog_Update();
+	if ( gHUD.m_bFeedDrawPass )
+	{
+		FogParameters fog;
+		Fog_AtCamera( v_origin, fog );
+		Fog_ToEngine( fog, fog.density > 0.0f );
+		return;
+	}
 
 	FogParameters fog = g_FogParameters;
 
@@ -632,10 +711,7 @@ void RenderFog( void )
 		bUnderwater = ( iContents == CONTENTS_WATER || iContents == CONTENTS_SLIME || iContents == CONTENTS_LAVA );
 	}
 
-	// SBO: FogParams is a Steam engine addition to the triangle API
-	if ( gEngfuncs.pTriAPI->FogParams )
-		gEngfuncs.pTriAPI->FogParams( fog.density, fog.affectsSkyBox );
-	gEngfuncs.pTriAPI->Fog( fog.color, 100.0f, 2000.0f, !bUnderwater ? fog.density > 0.0f : 0 );
+	Fog_ToEngine( fog, !bUnderwater && fog.density > 0.0f );
 }
 
 /*
@@ -657,14 +733,15 @@ void RenderSkyFog( void )
 
 	if ( fog.density > 0.0f )
 	{
-		// SBO: FogParams is a Steam engine addition to the triangle API (RenderFog)
-		if ( gEngfuncs.pTriAPI->FogParams )
-			gEngfuncs.pTriAPI->FogParams( fog.density, false );
-		gEngfuncs.pTriAPI->Fog( (float *)fog.color, 100.0f, 2000.0f, 1 );
+		FogParameters sky = fog;
+		sky.affectsSkyBox = false;
+		Fog_ToEngine( sky, true );
 		return;
 	}
 
 	gEngfuncs.pTriAPI->Fog( g_FogParameters.color, 100.0f, 2000.0f, 0 );
+	if ( !gHUD.m_bFeedDrawPass )
+		s_bViewFogOn = false;	// with the density of the view's
 }
 
 /*
@@ -764,6 +841,8 @@ Non-transparent triangles-- add them here
 */
 void DLLEXPORT HUD_DrawNormalTriangles( void )
 {
+	StudioBuffers_ViewEnd();	// SBO 2.4: monsters and players, if the props' entity did not get into the engine's list
+
 	// SoHL env_sky: nothing of the client's own in the sky room drawn before the view (view.cpp V_SkyViewStart), but
 	// SBO 2.1 the sky fog on its 2D skybox (env_sky_box.cpp)
 	if ( gHUD.m_bSkyDrawPass )
@@ -780,12 +859,19 @@ void DLLEXPORT HUD_DrawNormalTriangles( void )
 	// SBO 2.0: the current frames of animated sprays (spray_anim.cpp), once per frame
 	SprayAnim_Frame();
 
+	if ( gHUD.m_bFeedDrawPass )
+		CameraFeed_ViewDrawing();
+
 	EnvSkyBox_Draw();	// SBO 2.1: the 2D skybox on the env_sky faces while the 3D sky is off (env_sky_box.cpp)
 
-	gHUD.m_Spectator.DrawOverview();
+	if ( !gHUD.m_bFeedDrawPass )
+		gHUD.m_Spectator.DrawOverview();
 	
 	Draw_Triangles();
 	WorldScreen_DrawWorld();	// prototype: world-space VGUI2 screens
+#ifdef SBO_TEST_COMMANDS
+	CameraFeed_DrawTestScreens();
+#endif
 
 	// SBO 2.0: point_worldtext (worldtext.cpp): before the engine's transparent entities (drawn after this call,
 	// without depth writes), so one in front of a text is blended over it: a box with rendermode texture hides it at
@@ -825,7 +911,12 @@ void DLLEXPORT HUD_DrawTransparentTriangles( void )
 		return;
 	}
 
+#ifdef SBO_TEST_COMMANDS
+	if ( gHUD.m_bFeedDrawPass )
+		CameraFeed_TestMark( 3 );
+#endif
 	// SoHL env_sky: this view's entities are drawn; the sky room's entities, moved out of it, go back (view.cpp)
+	CameraFeed_ShowEntities();
 	EnvSky_ShowEntities();
 
 	// SBO 2.0: env_fogzone: the zones' fog, on this view's world and models (before color correction grades the view;
@@ -839,6 +930,25 @@ void DLLEXPORT HUD_DrawTransparentTriangles( void )
 		EntityGlow_Draw();
 	else
 		EntityGlow_SkipView();
+
+	// a camera's view (camera_feed.cpp): no HUD marker, the effects without a step (they move once a frame, in the
+	// player's view), and the fog of the player's view for its world, which is next
+	if ( gHUD.m_bFeedDrawPass )
+	{
+		gHUD.m_Flamme.m_List.DrawOnly();
+		gHUD.m_Fumee.m_List.DrawOnly();
+		Aurora_DrawCameraView();
+		if ( g_pParticleMan )
+		{
+			g_Environment.UpdateView( v_origin, CameraFeed_SinceLast() );
+			g_pParticleMan->DrawView( v_origin, v_angles );
+		}
+		Fog_ToEngine( s_ViewFog, s_bViewFogOn );
+#ifdef SBO_TEST_COMMANDS
+		CameraFeed_TestMark( 4 );
+#endif
+		return;
+	}
 
 	// SBO 2.1: info_waypoint: the main view places the HUD markers, and a spectator's first-person inset its own
 	if ( !gHUD.m_Spectator.m_bOverviewDrawPass && !gHUD.m_Spectator.m_bInsetDrawPass )

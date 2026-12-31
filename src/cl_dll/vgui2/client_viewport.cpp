@@ -15,6 +15,7 @@
 #include <vgui/IPanel.h>
 #include <vgui/IScheme.h>
 #include <vgui/ISurface.h>
+#include <vgui/ISystem.h>
 
 #include "client_vgui.h"
 #include "client_viewport.h"
@@ -204,6 +205,20 @@ bool CGameUIViewport::TakeMenuEscape()
 	return pressed;
 }
 
+void CGameUIViewport::GuardPageEscape(double seconds)
+{
+	m_flPageEscapeGuardEnd = vgui2::system()->GetCurrentTime() + seconds;
+	if (seconds <= 0.0)
+		m_bPageEscapePressed = false;
+}
+
+bool CGameUIViewport::TakePageEscape()
+{
+	const bool pressed = m_bPageEscapePressed;
+	m_bPageEscapePressed = false;
+	return pressed;
+}
+
 bool CGameUIViewport::TakeVideoEscape()
 {
 	const bool pressed = m_bVideoEscapePressed;
@@ -216,10 +231,13 @@ void CGameUIViewport::OnThink()
 	BaseClass::OnThink();
 
 	// game_playvideo: this panel thinks only while GameUI is shown, so GameUI coming up while a video plays is Esc;
-	// the same while a server menu window is up (its Esc closes its popup, dropdown or dialog, else the window). The
-	// console opens GameUI too: a server menu leaves it up (the console key is not Esc)
-	const bool menuGuard = m_bMenuEscapeGuard && !(g_pGameConsole && g_pGameConsole->IsConsoleVisible());
-	if (m_bVideoEscapeGuard || menuGuard)
+	// the same while a server menu window is up (its Esc closes its popup, dropdown or dialog, else the window), and
+	// while a map's web page has the keyboard (Esc gives the keyboard back). The console opens GameUI too: a server menu
+	// and a page leave it up (the console key is not Esc)
+	const bool consoleUp = g_pGameConsole && g_pGameConsole->IsConsoleVisible();
+	const bool menuGuard = m_bMenuEscapeGuard && !consoleUp;
+	const bool pageGuard = !consoleUp && vgui2::system()->GetCurrentTime() < m_flPageEscapeGuardEnd;
+	if (m_bVideoEscapeGuard || menuGuard || pageGuard)
 	{
 		const char *levelName = sbo::GetLevelName();
 		if (levelName && levelName[0])
@@ -228,6 +246,7 @@ void CGameUIViewport::OnThink()
 			g_pVGuiSurface->CalculateMouseVisible();
 			m_bVideoEscapePressed = m_bVideoEscapeGuard;
 			m_bMenuEscapePressed = menuGuard;
+			m_bPageEscapePressed = pageGuard;
 			return;
 		}
 	}

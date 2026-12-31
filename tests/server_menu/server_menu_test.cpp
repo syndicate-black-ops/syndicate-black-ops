@@ -1145,6 +1145,116 @@ static void TestInclude(const char *path)
 	}
 }
 
+//! An OPEN behind one of the game's own menus waits for it to close; the CLOSE, a new map or a newer OPEN end the wait;
+//! between the menus of the join nothing opens
+static void TestWaitingOpen()
+{
+	WaitingOpen w;
+	CHECK(w.Menu() == -1 && !w.Blocked(false, 10.0f));
+
+	// the map briefing is up: it waits as long as that takes, and opens in the first frame without it
+	CHECK(w.Blocked(true, 10.0f));
+	w.Set(4, 1, 2);
+	CHECK(w.Blocked(true, 500.0f));
+	CHECK(!w.Blocked(false, 500.01f));
+	CHECK(w.Menu() == 4 && w.Tab() == 1 && w.Item() == 2);
+
+	// the latest one counts
+	w.Set(7, 0, 0);
+	CHECK(w.Menu() == 7 && w.Tab() == 0 && w.Item() == 0);
+
+	// the server's CLOSE: another menu's changes nothing, its own and CLOSE_ANY end the wait
+	w.ServerClosed(4);
+	CHECK(w.Menu() == 7);
+	w.ServerClosed(7);
+	CHECK(w.Menu() == -1);
+	w.Set(0, 0, 0);
+	w.ServerClosed(CLOSE_ANY);
+	CHECK(w.Menu() == -1);
+	w.ServerClosed(CLOSE_ANY); // nothing waits
+	CHECK(w.Menu() == -1);
+
+	// the join: OK in the MOTD, the readme comes 0.3 s later, Go!, the loadout 0.2 s later
+	CHECK(w.Blocked(true, 20.0f));
+	w.Set(4, 0, 0);
+	w.NextMenuAsked(21.0f);
+	CHECK(w.Blocked(false, 21.0f));
+	CHECK(w.Blocked(false, 21.29f));
+	CHECK(w.Blocked(true, 21.3f));
+	CHECK(w.Blocked(true, 30.0f));
+	w.NextMenuAsked(30.0f);
+	CHECK(w.Blocked(false, 30.19f));
+	CHECK(w.Blocked(true, 30.2f));
+	CHECK(!w.Blocked(false, 30.4f)); // the loadout is closed: no further menu was asked for, no wait
+	CHECK(w.Menu() == 4);
+
+	// no menu follows (a spectator's MOTD): NEXT_MENU_TIME, then never again
+	w.NextMenuAsked(40.0f);
+	CHECK(w.Blocked(false, 41.99f));
+	CHECK(!w.Blocked(false, 42.0f));
+	CHECK(!w.Blocked(false, 41.0f));
+
+	// the clock went back (a new map)
+	w.NextMenuAsked(600.0f);
+	CHECK(!w.Blocked(false, 1.0f));
+
+	// a new map or connection
+	w.Set(4, 1, 1);
+	w.NextMenuAsked(50.0f);
+	w.Reset();
+	CHECK(w.Menu() == -1 && !w.Blocked(false, 50.1f));
+}
+
+// An open menu that gave way to one of the game's own (the map briefing's key during a vote)
+static void TestGaveWay()
+{
+	WaitingOpen w;
+	CHECK(!w.WasOpen());
+
+	// it waits as long as the briefing is up and comes back with the player's own tab and item
+	w.SetOpen(4);
+	CHECK(w.Blocked(true, 10.0f) && w.Blocked(true, 500.0f));
+	CHECK(!w.Blocked(false, 500.01f));
+	CHECK(w.Menu() == 4 && w.WasOpen());
+	CHECK(w.Tab() == WaitingOpen::AS_LEFT && w.Item() == WaitingOpen::AS_LEFT);
+	const WaitingOpen open = w; // as ServerMenu_Frame
+	w.Drop();
+	CHECK(open.Menu() == 4 && open.WasOpen());
+	CHECK(w.Menu() == -1 && !w.WasOpen());
+
+	// the server closes it meanwhile (the vote is over): it does not come back; another menu's CLOSE changes nothing
+	w.SetOpen(4);
+	w.ServerClosed(5);
+	CHECK(w.Menu() == 4 && w.WasOpen());
+	w.ServerClosed(4);
+	CHECK(w.Menu() == -1 && !w.WasOpen());
+	w.SetOpen(4);
+	w.ServerClosed(CLOSE_ANY);
+	CHECK(w.Menu() == -1 && !w.WasOpen());
+
+	// a new map or connection
+	w.SetOpen(4);
+	w.Reset();
+	CHECK(w.Menu() == -1 && !w.WasOpen());
+
+	// the server opens the same menu again meanwhile: its tab and item, the rest as it was left
+	w.SetOpen(4);
+	w.Set(4, 2, 3);
+	CHECK(w.Menu() == 4 && w.WasOpen() && w.Tab() == 2 && w.Item() == 3);
+
+	// the server opens another menu meanwhile: that one counts, as a new one; the menu that waited first is gone
+	w.SetOpen(4);
+	w.Set(7, 0, 0);
+	CHECK(w.Menu() == 7 && !w.WasOpen() && w.Tab() == 0 && w.Item() == 0);
+
+	// the menu that came during the MOTD, was opened after it and then gave way itself
+	w.Set(4, 1, 1);
+	CHECK(!w.WasOpen());
+	w.Drop();
+	w.SetOpen(4);
+	CHECK(w.WasOpen() && w.Tab() == WaitingOpen::AS_LEFT);
+}
+
 int main(int argc, char **argv)
 {
 	TestRoundTrip();
@@ -1158,6 +1268,8 @@ int main(int argc, char **argv)
 	TestSelectConfirmPicture();
 	TestTruncatedAndMutated();
 	TestRandom();
+	TestWaitingOpen();
+	TestGaveWay();
 	if (argc > 1)
 		TestInclude(argv[1]);
 	printf("server_menu: %d checks, %d failed\n", s_iChecks, s_iFailures);

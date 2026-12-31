@@ -176,7 +176,7 @@ private:
 	vgui2::Menu *m_pPlayerMenu = nullptr;
 
 	std::array<TeamData, SECTION_COUNT> m_TeamData;
-	std::array<bool, SECTION_COUNT> m_IsTeamSectionCreated;
+	std::array<bool, SECTION_COUNT> m_IsTeamSectionCreated = {}; //!< read by the first OnThink, before any RefreshItems
 	std::array<PlayerData, MAX_PLAYERS + 1> m_PlayerData;
 	std::array<int, SECTION_COUNT> m_SortedTeamIDs;
 	std::map<CSteamID, CAvatarImage *> m_PlayerAvatars;

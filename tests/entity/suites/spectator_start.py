@@ -11,6 +11,9 @@ from etest import Suite
 
 SUITE = Suite('spectator_start', 'Spectator start: info_intermission points', players=0,
               requires=('SpectatorStart_LoadoutAccepted',))
+# The suite's clock runs fast (timescale): the engine's once-a-second check of a player's command time (clockwindow, 0.5 s)
+# would now and then drop a test player's commands for a moment, and with them a single button press or a walk.
+SUITE.server_args = ('+clockwindow', '1000')
 S = SUITE
 DOC = 'SPECTATOR.md#spectator-start'
 OBS_CHASE_LOCKED, OBS_ROAMING = 1, 3
@@ -19,6 +22,7 @@ EYE = 28    # VEC_VIEW: a waiting player's view is origin + view_ofs
 FL_FROZEN, FL_PROXY = 4096, 1 << 20
 MOVETYPE_WALK = 3
 OBSERVES, IN_PLAY = 1, 2            # m_iSpawnMode
+DEAD_OPS, NO_LOADOUT, SPECTATORS = 2, 3, 5     # the scoreboard's categories (ScoreInfo team)
 RC28, K444 = 1 << 12, 1 << 13       # pev->weapons bits (weapons.h)
 FAR = (300, 100000)                 # in the lobby (the spawn points), not in this room
 
@@ -424,6 +428,107 @@ def accept_spectate(t):
     remove_points(t, 'pf')
 
 
+# ---- a player without a loadout who closed the menus flies ----------------------------------------------------------
+
+def roam(t, label, player='player1', spot='spot'):
+    """What the client sends at the first movement key with no menu open; `label`0: right after it."""
+    t.cmd('=' + player, 'specmode', '3')
+    where(t, label + '0', player, spot)
+    t.wait(0.3)
+    where(t, label, player, spot)
+
+
+def roams_without_loadout(t, label, player='player1'):
+    t.expect.value(label, '=' + player, 'iuser1', OBS_ROAMING)
+    t.expect.value(label, '=' + player, 'iuser2', 0)
+    t.expect.value(label, '=' + player, 'spawn_mode', 0)            # no loadout, for the rounds and the scoreboard
+    t.expect.value(label, '=' + player, 'flags', FL_FROZEN, op='!&')
+
+
+@S.test('no loadout, menus closed: held still until the client asks for free roam, then the camera starts at the eyes '
+        'and flies; still No Loadout on the scoreboard and *NOLOAD* in the chat; the zones and triggers it flies '
+        'through do not see the player; the loadout accepted then keeps the camera there', doc=DOC,
+        covers=('info_intermission',))
+def noload_roams(t):
+    t.point('info_target', targetname='spot', at=(-128, 0, 150))
+    t.point('game_counter', targetname='ic', health='100', frags='5')
+    t.trigger('game_zone_player', size=(480, 480, 280), at=(0, 0, 0), targetname='zone', incount='ic')
+    t.point('trigger_relay', targetname='touched', target='nothing')
+    t.trigger('trigger_multiple', size=(200, 400, 280), at=(100, 0, 0), target='touched', wait='0.2')
+    make_point(t, 'pa', (-128, 0, 150), angles='0 0 0')
+    t.wait(0.3)
+    joiner(t, 'one')
+    where(t, 'menus')
+    t.walk('=player1', 300, 0, 0.7)
+    where(t, 'held')
+    t.cmd('=player1', 'specmode', '1')          # another mode is for observers only
+    t.wait(0.2)
+    where(t, 'held1')
+    t.mark('roams')
+    roam(t, 'roam')
+    t.walk('=player1', 300, 0, 0.7)
+    where(t, 'flown')
+    t.fire('zone', activator='world')
+    t.wait(0.2)
+    t.snap('zone', 'ic', 'frags')
+    t.mark('says')
+    t.cmd('=player1', 'say', 'hello')
+    t.wait(0.3)
+    where(t, 'before_go')
+    confirm(t, 'wait')
+    in_the_menus_at(t, 'menus')
+    t.expect.value('menus', '=player1', 'flags', FL_FROZEN, op='&')
+    for lab in ('held', 'held1'):
+        in_the_menus_at(t, lab)
+    roams_without_loadout(t, 'roam0')
+    t.expect.moved('menus', 'roam0', '=player1', delta=(0, 0, EYE), tol=0.5)
+    t.expect.moved('roam0', 'roam', '=player1', delta=(0, 0, 0), tol=0.5)
+    t.expect.moved('roam', 'flown', '=player1', min_dist=60)
+    roams_without_loadout(t, 'flown')
+    t.expect.msg('ScoreInfo', after='roams', min=1, within=(0, 0.2), fields={'client': 1, 'team': NO_LOADOUT})
+    for team in (DEAD_OPS, SPECTATORS):
+        t.expect.msg('ScoreInfo', after='roams', count=0, within=(0, 1.2), fields={'client': 1, 'team': team})
+    t.expect.msg('SayText', after='says', min=1, fields={'text': '\x02*NOLOAD* one: hello\n'})
+    t.expect.value('zone', 'ic', 'frags', 0)
+    t.expect.not_fired('touched')
+    t.expect.moved('before_go', 'wait', '=player1', delta=(0, 0, 0), tol=0.5)
+    t.expect.value('wait', '=player1', 'iuser1', OBS_ROAMING)
+    t.expect.value('wait', '=player1', 'spawn_mode', OBSERVES)
+    remove_points(t, 'pa')
+    leave(t, 'player1')
+
+
+@S.test('no loadout: a loadout accepted in the same moment as the request joins as always; spectator mode on and off '
+        'from free roam keeps the camera', doc=DOC, covers=('info_intermission',))
+def noload_roam_edges(t):
+    t.point('info_target', targetname='spot', at=(-128, 0, 150))
+    make_point(t, 'pa', (-128, 0, 150), angles='0 0 0')
+    t.wait(0.3)
+    joiner(t, 'one')
+    t.console('test_join player1')
+    t.cmd('=player1', 'specmode', '3')
+    t.wait(0.5)
+    where(t, 'both')
+    leave(t, 'player1')
+    joiner(t, 'two')
+    roam(t, 'roam')
+    t.walk('=player1', 300, 0, 0.5)
+    where(t, 'flown')
+    t.cmd('=player1', 'spectate')
+    t.wait(0.5)
+    where(t, 'on')
+    t.wait(3.0)
+    t.cmd('=player1', 'spectate')
+    t.wait(0.5)
+    where(t, 'off')
+    waits_at(t, 'both')
+    for lab in ('on', 'off'):
+        t.expect.moved('flown', lab, '=player1', delta=(0, 0, 0), tol=1.0)
+        t.expect.value(lab, '=player1', 'iuser1', OBS_ROAMING)
+    remove_points(t, 'pa')
+    leave(t, 'player1')
+
+
 # ---- round 1 and later ----------------------------------------------------------------------------------------------
 
 @S.test('round 1 starts: the players who accepted a loadout are alive on spawn points; one still in the menus and an '
@@ -610,6 +715,48 @@ def later_alive_new_loadout(t):
     t.expect.value('next_kit', '=player1', 'weapons', RC28, op='!&')
     remove_points(t, 'pf')
     leave(t, 'player1')
+
+
+@S.test('a player without a loadout flies in free roam: the round waits for them, and starts without them when '
+        'mp_loadouttime is over; they fly on, and pick a loadout: they follow a living player, and the next round '
+        'puts them in the game', doc='ROUNDS.md', covers=('info_intermission',))
+def noload_round(t):
+    t.point('info_target', targetname='spot', at=(0, 0, 200))
+    make_point(t, 'pt', (0, 0, 200), angles='0 90 0')
+    t.wait(0.3)
+    joiner(t, 'one')
+    joiner(t, 'idle')
+    confirm(t, 'wait')
+    roam(t, 'roam', 'player2')
+    t.console('test_round start')
+    t.wait(1.0)
+    where(t, 'waits')
+    t.console('mp_loadouttime 1')
+    round_start(t, 'player1')
+    t.console('mp_loadouttime 45')
+    where(t, 'round')
+    where(t, 'round', 'player2')
+    t.walk('=player2', 300, 0, 0.5)
+    where(t, 'flown', 'player2')
+    confirm(t, 'picked', 'player2')
+    t.console('test_round restart')
+    t.wait_for_round(3, 15)
+    t.console('wait_for alive player2 20')
+    t.duration += 20
+    t.wait(0.5)
+    where(t, 'next', 'player2')
+    t.expect.value('waits', '=player1', 'spawn_mode', OBSERVES)
+    alive_at_a_spawn_point(t, 'round')
+    for lab in ('roam', 'round', 'flown'):
+        roams_without_loadout(t, lab, 'player2')
+    t.expect.distance('round', '=player2', 'spot', 0, 1, flat=False)
+    t.expect.moved('round', 'flown', '=player2', min_dist=40)
+    t.expect.value('picked', '=player2', 'iuser2', 1)
+    t.expect.value('picked', '=player2', 'iuser1', OBS_CHASE_LOCKED)
+    alive_at_a_spawn_point(t, 'next', 'player2')
+    t.expect.value('next', '=player2', 'spawn_mode', IN_PLAY)
+    remove_points(t, 'pt')
+    leave(t, 'player2', 'player1')
 
 
 @S.test('a mission end held longer (mp_missionendtime): the living become observers where they stand; a player who '

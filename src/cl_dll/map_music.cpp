@@ -14,6 +14,10 @@
 // "mp3 loop" went into the command buffer before that stop and the track stopped at once (seen on the HL25 Linux
 // client). The engine draws the HUD only once the client is active, so a command put in the buffer there runs after
 // GameUI's stop.
+//
+// Nothing in the engine stops the MP3 when a game ends (disconnect, map change, connect to another server): only that
+// "mp3 stop" of GameUI's, once the next map has been entered. So the last map's track went on through the whole
+// loading screen, and in the main menu for good. MapMusic_GameEnded stops it when the game ends.
 //=========================================================
 
 #include "hud.h"
@@ -32,6 +36,9 @@ static char s_szPath[ MAPMUSIC_PATH_MAX ];
 
 // the command to run at the next redraw (the last message's)
 static char s_szCommand[ MAPMUSIC_PATH_MAX + 16 ];
+
+// a map's track was started here and not stopped since. Not cleared by MapMusic_Reset: the MP3 player goes on then
+static bool s_bPlaying = false;
 
 static int MsgFunc_MapMusic( const char *pszName, int iSize, void *pbuf )
 {
@@ -81,6 +88,19 @@ void MapMusic_Redraw( void )
 
 	gEngfuncs.pfnClientCmd( s_szCommand );
 	s_szCommand[0] = '\0';
+	s_bPlaying = s_iState != MAPMUSIC_STOP;	// the command is the last message's
+}
+
+bool MapMusic_IsPlaying( void )
+{
+	return s_bPlaying;
+}
+
+void MapMusic_GameEnded( void )
+{
+	gEngfuncs.pfnClientCmd( "mp3 stop\n" );
+	s_szCommand[0] = '\0';
+	s_bPlaying = false;
 }
 
 void MapMusic_Reset( void )

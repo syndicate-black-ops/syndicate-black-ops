@@ -108,6 +108,8 @@ TYPEDESCRIPTION	CVGuiScreen::m_SaveData[] =
 {
 	DEFINE_FIELD( CVGuiScreen, m_iszPanelName, FIELD_STRING ),
 	DEFINE_FIELD( CVGuiScreen, m_iszMovie, FIELD_STRING ),
+	DEFINE_FIELD( CVGuiScreen, m_iszCamera, FIELD_STRING ),
+	DEFINE_FIELD( CVGuiScreen, m_bCamera, FIELD_BOOLEAN ),
 	DEFINE_FIELD( CVGuiScreen, m_bLooping, FIELD_BOOLEAN ),
 	DEFINE_FIELD( CVGuiScreen, m_flRadius, FIELD_FLOAT ),
 	DEFINE_FIELD( CVGuiScreen, m_flMovieStart, FIELD_TIME ),
@@ -143,6 +145,12 @@ void CVGuiScreen::KeyValue( KeyValueData *pkvd )
 	{
 		if ( pkvd->szValue[0] )
 			m_iszMovie = ALLOC_STRING( pkvd->szValue );
+		pkvd->fHandled = TRUE;
+	}
+	else if ( FStrEq( pkvd->szKeyName, "camera" ) )
+	{
+		// a camera screen is one from the start: at run time the key changes the camera only
+		m_iszCamera = pkvd->szValue[0] ? ALLOC_STRING( pkvd->szValue ) : 0;
 		pkvd->fHandled = TRUE;
 	}
 	else if ( FStrEq( pkvd->szKeyName, "looping" ) )
@@ -225,6 +233,11 @@ void CVGuiScreen::Spawn( void )
 	// a movie screen shows no panel: "panelname" is not needed (the FGD's default is ignored)
 	if ( IsMovie() )
 		m_iszPanelName = MAKE_STRING( "movie" );
+	else if ( !FStringNull( m_iszCamera ) )
+	{
+		m_bCamera = TRUE;
+		m_iszPanelName = MAKE_STRING( "camera" );
+	}
 	if ( m_flRadius <= 0 )
 		m_flRadius = VGUI_SCREEN_DEFAULT_MOVIE_RADIUS;
 
@@ -255,6 +268,8 @@ void CVGuiScreen::Spawn( void )
 
 void CVGuiScreen::Precache( void )
 {
+	if ( IsCamera() )
+		return;
 	if ( IsMovie() )
 	{
 		// the movie, so players download it (FastDL); no layout
@@ -350,9 +365,30 @@ int CVGuiScreen::FindButton( const char *name )
 	return -1;
 }
 
+// PointCamera_Find gave the screen no camera: say so, unless the map has that camera (one too many: PointCamera_Find said it)
+static void NoCameraNote( CBaseEntity *pScreen, const char *name )
+{
+	CBaseEntity *pEntity = NULL;
+	while ( ( pEntity = UTIL_FindEntityByTargetname( pEntity, name ) ) != NULL )
+	{
+		if ( FClassnameIs( pEntity->pev, "point_camera" ) )
+			return;
+	}
+	ALERT( at_console, "vgui_screen \"%s\": no point_camera named \"%s\", so the screen stays black\n",
+		STRING( pScreen->pev->targetname ), name );
+}
+
 // Bound mode: find the carrier (every entity has spawned by now) and make its {screen faces invisible.
 void CVGuiScreen::Activate( void )
 {
+	if ( IsCamera() )
+	{
+		m_iCamera = PointCamera_Find( STRING( m_iszCamera ) );
+		if ( !m_iCamera )
+			NoCameraNote( this, STRING( m_iszCamera ) );
+		PointCamera_AddScreen( this );
+	}
+
 	if ( FStringNull( m_iszSurface ) || m_bBound )
 		return;
 
@@ -407,6 +443,59 @@ void CVGuiScreen::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE u
 	SendState();
 }
 
+// "camera": it shows another one (trigger_changevalue)
+void CVGuiScreen::RuntimeKeyValueChanged( const char *keyName )
+{
+	if ( !IsCamera() || stricmp( keyName, "camera" ) )
+		return;
+	m_iCamera = FStringNull( m_iszCamera ) ? 0 : PointCamera_Find( STRING( m_iszCamera ) );
+	if ( !m_iCamera && !FStringNull( m_iszCamera ) )
+		NoCameraNote( this, STRING( m_iszCamera ) );
+	if ( CountPlayers() == 0 )
+		return;	// the players who come get it with the DEFINE
+	PointCamera_Send( m_iCamera, NULL );
+	MESSAGE_BEGIN( MSG_ALL, gmsgWScreen );
+		WRITE_BYTE( WSCREEN_OP_SHOW );
+		WRITE_SHORT( entindex() );
+		WRITE_BYTE( m_iCamera );
+	MESSAGE_END();
+}
+
+int PointCamera_ScreenPlace( CBaseEntity *pScreen, Vector &mins, Vector &maxs, Vector &front, float &dist )
+{
+	return ( (CVGuiScreen *)pScreen )->CameraPlace( mins, maxs, front, dist );
+}
+
+int CVGuiScreen::CameraPlace( Vector &mins, Vector &maxs, Vector &front, float &dist )
+{
+	if ( !m_bActive )
+		return 0;
+	// the client's worldscreen_update_dist is 1024
+	dist = m_iUpdateDist < 0 ? 0.0f : ( m_iUpdateDist > 0 ? (float)m_iUpdateDist : 1024.0f );
+	if ( m_bBound )
+	{
+		CBaseEntity *pCarrier = Carrier();
+		if ( !pCarrier )
+			return 0;
+		mins = pCarrier->pev->absmin;
+		maxs = pCarrier->pev->absmax;
+		front = g_vecZero;	// it may have faces on several sides
+		return m_iCamera;
+	}
+
+	Vector right, up;
+	g_engfuncs.pfnAngleVectors( pev->angles, front, right, up );
+	// from its bottom left corner: to the viewer's right, and up
+	const Vector corner = pev->origin - right * m_flWidth, high = up * m_flHeight;
+	mins = maxs = pev->origin;
+	for ( int i = 0; i < 3; i++ )
+	{
+		mins[i] = min( min( pev->origin[i], corner[i] ), min( pev->origin[i] + high[i], corner[i] + high[i] ) );
+		maxs[i] = max( max( pev->origin[i], corner[i] ), max( pev->origin[i] + high[i], corner[i] + high[i] ) );
+	}
+	return m_iCamera;
+}
+
 // Removed (killtarget): the clients keep their copy of the screen until the next map, so it goes off for them; a movie
 // stops with its sound
 void CVGuiScreen::UpdateOnRemove( void )
@@ -432,7 +521,7 @@ static int MovieFlags( BOOL movie, BOOL looping, int spawnflags )
 }
 
 #define SCREEN_FLAGS	( ScreenFlags( m_bActive, m_bNoCursor, m_bBound, ( pev->spawnflags & SF_VGUI_SCREEN_INPUT_DISABLED ) != 0 ) \
-						| MovieFlags( IsMovie(), m_bLooping, pev->spawnflags ) )
+						| MovieFlags( IsMovie(), m_bLooping, pev->spawnflags ) | ( IsCamera() ? WSCREEN_FLAG_NOINPUT : 0 ) )
 
 // "health" as ambient_generic's volume, 0 - 10; empty (0): 10
 int CVGuiScreen::MovieVolume( void )
@@ -448,6 +537,11 @@ static void WriteAngle16( float a )
 	WRITE_SHORT( (int)( a * ( 65536.0f / 360.0f ) ) & 0xFFFF );
 }
 
+BOOL CVGuiScreen::IsFar( void )
+{
+	return !m_bBound && WScreen_IsFar( pev->origin );
+}
+
 int CVGuiScreen::DefineSize( void )
 {
 	int iParent;
@@ -455,11 +549,15 @@ int CVGuiScreen::DefineSize( void )
 	const BOOL bParent = !m_bBound && MoveWith_ClientLink( this, &iParent, &lo, &la );
 	return VGUI_SCREEN_MSG_OVERHEAD + 24 + 4 + 1 + (int)strlen( STRING( m_iszPanelName ) ) + 1 + ( m_bBound ? 4 : 0 ) +
 		( IsMovie() ? (int)strlen( STRING( m_iszMovie ) ) + 1 + 4 + 1 + 2 : 0 ) +
-		( bParent ? VGUI_SCREEN_MSG_OVERHEAD + 1 + 2 + 2 + 12 + 6 : 0 );
+		( bParent ? VGUI_SCREEN_MSG_OVERHEAD + 1 + 2 + 2 + 12 + 6 : 0 ) + ( IsFar() ? 12 : 0 ) +
+		( IsCamera() ? 1 + PointCamera_MessageSize( m_iCamera ) : 0 );
 }
 
 void CVGuiScreen::SendDefine( CBasePlayer *pPlayer )
 {
+	if ( IsCamera() )
+		PointCamera_Send( m_iCamera, pPlayer );
+
 	MESSAGE_BEGIN( MSG_ONE, gmsgWScreen, NULL, pPlayer->pev );
 		WRITE_BYTE( WSCREEN_OP_DEFINE );
 		WRITE_SHORT( entindex() );
@@ -493,7 +591,11 @@ void CVGuiScreen::SendDefine( CBasePlayer *pPlayer )
 			WRITE_SHORT( (int)( m_flRadius > 32767 ? 32767 : m_flRadius ) );
 		}
 		WRITE_LONG( m_iUpdateDist );
-		WRITE_BYTE( SharesClicks() ? 1 : 0 );
+		WRITE_BYTE( ( SharesClicks() ? WSCREEN_DEFINE_CLICKS : 0 ) | ( IsFar() ? WSCREEN_DEFINE_FAR : 0 ) );
+		if ( IsFar() )
+			WScreen_WriteExact( pev->origin );
+		if ( IsCamera() )
+			WRITE_BYTE( m_iCamera );
 	MESSAGE_END();
 
 	// SBO 2.1: a screen with a parent (movewith; not "surface", which follows its carrier already): the clients draw
@@ -506,13 +608,7 @@ void CVGuiScreen::SendDefine( CBasePlayer *pPlayer )
 			WRITE_BYTE( WSCREEN_OP_PARENT );
 			WRITE_SHORT( entindex() );
 			WRITE_SHORT( iParent );
-			for ( int i = 0; i < 3; i++ )
-			{
-				float f = localOrigin[i];
-				int bits;
-				memcpy( &bits, &f, sizeof( bits ) );
-				WRITE_LONG( bits );
-			}
+			WScreen_WriteExact( localOrigin );
 			WriteAngle16( localAngles.x );
 			WriteAngle16( localAngles.y );
 			WriteAngle16( localAngles.z );

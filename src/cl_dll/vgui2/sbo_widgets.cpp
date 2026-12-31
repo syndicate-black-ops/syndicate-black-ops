@@ -142,16 +142,36 @@ void CSboMenuPanel::HideMenu()
 	vgui2::surface()->CalculateMouseVisible();
 }
 
+//! The cursor and the keyboard follow the visible popups only when something asks the surface to recalculate. A menu
+//! opened while the map is still loading (MOTD) is followed by the loading screen closing, which hides the cursor and
+//! locks it, and Panel::SetKeyBoardInputEnabled doesn't ask. So: recalculate when the cursor is hidden or the keyboard's
+//! state is out of date. Not without a reason: it also sets the arrow, and a frame later the panel under the mouse sets
+//! its own cursor again, so the hand on a web page's link and the text cursor in a text field flickered.
+static void KeepCursor()
+{
+	bool bKeyboard = false;
+	for (int i = 0; i < vgui2::surface()->GetPopupCount() && !bKeyboard; i++)
+	{
+		const vgui2::VPANEL popup = vgui2::surface()->GetPopup(i);
+		bKeyboard = vgui2::ipanel()->IsKeyBoardInputEnabled(popup);
+		for (vgui2::VPANEL p = popup; p && bKeyboard; p = vgui2::ipanel()->GetParent(p))
+			bKeyboard = vgui2::ipanel()->IsVisible(p);
+	}
+
+	if (!vgui2::surface()->IsCursorVisible() || bKeyboard != vgui2::surface()->NeedKBInput())
+		vgui2::surface()->CalculateMouseVisible();
+	else
+		vgui2::surface()->UnlockCursor(); // the panel under the mouse can set the cursor after the lock, without effect
+}
+
 void CSboMenuPanel::OnThink()
 {
 	BaseClass::OnThink();
 
-	// The cursor follows the visible popups only when something asks the surface to recalculate. A menu opened
-	// while the map is still loading (MOTD) is followed by the loading screen closing, which hid the cursor
-	// again: re-check every frame while the menu is up and takes the mouse (the spectator bars are up during play
-	// without it: nothing to do then).
+	// every frame while the menu is up and takes the mouse (the spectator bars are up during play without it: nothing
+	// to do then)
 	if (IsVisible() && IsMouseInputEnabled())
-		vgui2::surface()->CalculateMouseVisible();
+		KeepCursor();
 
 	int wide, tall;
 	vgui2::surface()->GetScreenSize(wide, tall);
@@ -239,7 +259,7 @@ void CSboLabel::SetPlainText(const char *text)
 	wchar_t wbuf[1024];
 	sboui::TextToWide(text, wbuf, sizeof(wbuf));
 	TrimTrailingSpace(wbuf);
-	SetText(wbuf);
+	SetText(sboui::LabelText(wbuf).c_str());
 }
 
 void CSboLabel::SetColor(Color fgColor)
@@ -623,7 +643,7 @@ void CSboSpectButton::SetCommandText(const wchar_t *text, char boundKey)
 			wcscpy(buf, L"     ");
 	}
 	wcsncat(buf, m_szMainText, sizeof(buf) / sizeof(buf[0]) - wcslen(buf) - 1);
-	SetText(buf);
+	SetText(sboui::LabelText(buf).c_str());
 	InvalidateLayout();
 }
 

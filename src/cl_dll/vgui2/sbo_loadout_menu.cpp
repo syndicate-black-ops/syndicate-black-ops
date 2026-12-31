@@ -1049,9 +1049,7 @@ void CSboLoadoutMenu::Pick(int slot, int item)
 		return;
 	if (slot == SLOT_PRIMARY && HeavyFull(item))
 		return; // the team has all of them (the server would refuse it too)
-	m_Sel[slot] = item;
-	// CSboBriefMenu::Choose: the viewport keeps the choice (sent on DEPLOY)
-	sbo::SetBriefChoice(Slots()[slot].choice, item + 1);
+	m_Sel[slot] = item; // the menu's own until DEPLOY: closing it any other way keeps the loadout as it was
 	LayoutGrid();
 }
 
@@ -1084,7 +1082,6 @@ void CSboLoadoutMenu::Randomize()
 		}
 		else
 			m_Sel[i] = rand() % (int)Slots()[i].items.size();
-		sbo::SetBriefChoice(Slots()[i].choice, m_Sel[i] + 1);
 	}
 	m_iHover = -1;
 	m_bList = false;
@@ -1104,6 +1101,7 @@ void CSboLoadoutMenu::Deploy()
 		{ sbo::BRIEF_ITEM, "item %d" }, { sbo::BRIEF_CYBERWARE, "cyberware %d" }, { sbo::BRIEF_ARMOR, "armor %d" },
 		{ sbo::BRIEF_MALEFEMALE, "malefemale %d" },
 	};
+	const int previousHeavy = sbo::GetBriefChoice(sbo::BRIEF_HEAVY);
 	for (int i = 0; i < NUM_SLOTS; i++)
 		sbo::SetBriefChoice(Slots()[i].choice, m_Sel[i] + 1);
 	for (const auto &c : s_Commands)
@@ -1112,6 +1110,9 @@ void CSboLoadoutMenu::Deploy()
 		snprintf(sz, sizeof(sz), c.format, sbo::GetBriefChoice(c.choice));
 		sbo::ExecClientCmd(sz);
 	}
+	// a primary that became full after it was picked: the server refuses it and the player keeps the one before
+	if (HeavyFull(m_Sel[SLOT_PRIMARY]))
+		sbo::SetBriefChoice(sbo::BRIEF_HEAVY, previousHeavy);
 	// the last loadout, for the next game
 	memcpy(m_Last, m_Sel, sizeof(m_Last));
 	m_bHaveLast = true;
@@ -2219,7 +2220,6 @@ void CSboLoadoutMenu::AreaPressed(CSboLoadoutArea *pArea, int x, int y)
 					// a full primary: the one picked before stays, as the server keeps it (FreeHeavy)
 					if (s == SLOT_PRIMARY)
 						m_Sel[s] = FreeHeavy(m_Sel[s], previous);
-					sbo::SetBriefChoice(Slots()[s].choice, m_Sel[s] + 1);
 				}
 				m_iHover = -1;
 			}

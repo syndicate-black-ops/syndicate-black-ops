@@ -31,6 +31,7 @@
 #include "r_studioint.h"
 #include "waypoint.h"
 #include "waypoint_core.h"
+#include "camera_feed.h"
 #include "pm_shared.h"		// OBS_IN_EYE
 
 extern engine_studio_api_t IEngineStudio;
@@ -225,7 +226,7 @@ void Waypoint_ViewDrawn( int iView )
 
 		const bool front = DotProduct( dir, forward ) > 1.0f;
 		if ( front )
-			gEngfuncs.pTriAPI->WorldToScreen( pos, screen );
+			View_WorldToScreen( pos, screen );
 		const waypoint::Place p = waypoint::Locate( screen[0], screen[1], front, DotProduct( dir, right ),
 			DotProduct( dir, up ), w, h, margin, margin, margin + hudRow );
 		if ( p.edge && ( c.m.flags & WAYPOINT_FLAG_NO_EDGE ) )

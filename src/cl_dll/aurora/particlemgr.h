@@ -41,3 +41,5 @@ void Aurora_DrawFrame( void );	// HUD_DrawTransparentTriangles: update and draw,
 // SBO 2.4 env_sky: the same in the sky pass, for the systems that stand in its sky room. eye: the sky camera's;
 // bEyeInRoom: it is in open space (with a scale it can move into a wall, where the engine's PVS is the whole map)
 void Aurora_DrawSkyFrame( const float *eye, bool bEyeInRoom );
+
+void Aurora_DrawCameraView( void );	// the same in a camera's view (camera_feed.cpp)

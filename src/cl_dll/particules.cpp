@@ -52,8 +52,9 @@ static void DrawMirroredQuad( const Particule &p, const Vector &right, const Vec
 bool CParticulesEmetteur::SetEmetteur( int iNumParticules, int iHeight, Vector vecOrigin, float flSpeed, int iLife, int iSpread, float r, float g, float b, float a, int bActive )
 {
 	// the count is the server's (FlammePos short, a map key value): a negative one threw bad_array_new_length, the
-	// client terminated
-	if ( iNumParticules < 0 )
+	// client terminated. A life of 0 (iHauteur 0 or not set) is a division by zero below: such an emitter, whose
+	// particles would end as soon as they start, gets none
+	if ( iNumParticules < 0 || iLife == 0 )
 		iNumParticules = 0;
 
 	m_iNumParticules = iNumParticules;
@@ -269,7 +270,7 @@ CParticulesEmetteur::~CParticulesEmetteur()
 
 bool CSmokeEmit::SetEmetteur( int iNumParticules, int iHeight, Vector vecOrigin, float flSpeed, int iLife, int iParam8, int iParam9, int iParam10, int iParam11, int iParam12, int iParam13, int iParam14, int iParam15, int iParam16, int iParam17, int bActive )
 {
-	if ( iNumParticules < 0 )	// as CParticulesEmetteur::SetEmetteur (FumeePos short)
+	if ( iNumParticules < 0 || iLife == 0 )	// as CParticulesEmetteur::SetEmetteur (FumeePos shorts)
 		iNumParticules = 0;
 
 	m_iNumParticules = iNumParticules;
@@ -596,6 +597,12 @@ void CListeEmetteur::Afficher( float flTime )
 	}
 }
 
+void CListeEmetteur::DrawOnly( void )
+{
+	for ( CParticulesEmetteur *pEmetteur = m_pFirst; pEmetteur; pEmetteur = pEmetteur->m_pNext )
+		pEmetteur->Render( 0 );
+}
+
 void CListeEmetteur::Clear( void )
 {
 	if ( m_pFirst )
@@ -659,6 +666,12 @@ void CListeFumee::Afficher( float flTime )
 		pEmit->UpdateMouvementPhysics( flTime );
 		pEmit = pEmit->m_pNext;
 	}
+}
+
+void CListeFumee::DrawOnly( void )
+{
+	for ( CSmokeEmit *pEmit = m_pFirst; pEmit; pEmit = pEmit->m_pNext )
+		pEmit->Render( 0 );
 }
 
 void CListeFumee::ChangeState( int iId )

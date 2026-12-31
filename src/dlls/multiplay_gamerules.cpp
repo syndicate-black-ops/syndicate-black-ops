@@ -33,6 +33,7 @@
 #include	"hltv.h"
 #include	"pm_shared.h"	// OBS_* spectator modes
 #include	"gmmode.h"	// SBO 2.0: a Game Master's monster in the kill feed
+#include	"chat_typing.h"	// SBO 2.4.2: who is typing in the chat
 
 extern DLL_GLOBAL CGameRules	*g_pGameRules;
 extern DLL_GLOBAL BOOL	g_fGameOver;
@@ -545,6 +546,8 @@ void CHalfLifeMultiplay :: SendHUDState( CBasePlayer *pl, BOOL bJoin )
 			}
 		}
 	}
+
+	ChatTyping_ClientInit( pl->edict() );	// SBO 2.4.2: who is typing (forgotten with InitHUD too), also when nobody is
 
 	if ( g_fGameOver )
 	{

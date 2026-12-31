@@ -3001,11 +3001,24 @@
 	text(string) : "Text / value / sequence (at most 127 characters)" : : "Bars and sliders take a percentage, and Play animation takes a sequence of the layout's _anims.txt. A #Token gives localized text."
 ]
 
+// Shows a live view on every vgui_screen that has its name in Camera. Trigger: on, off or toggle; its screens are black
+// while it is off.
+@PointClass base(Targetname, Angles, MoveWith) size(-4 -4 -4, 4 4 4) color(80 255 120) studio("models/editor/trigger_camera.mdl") = point_camera : "World Screen Camera"
+[
+	FOV(string) : "Field of view (degrees, 5 - 140)" : "90" : "How wide the camera's view is, from 5 for a narrow, zoomed-in view up to 140 for a very wide one. If left empty, it is 90."
+	framerate(integer) : "Framerate" : 15 : "How many times per second the picture updates, from 1 to 60. A higher number looks smoother but costs players more performance. If left empty or set to 0, it is 15."
+	spawnflags(flags) =
+	[
+		1 : "Start Off" : 0
+	]
+]
+
 // World screen: a VGUI2 panel (ui/scripts/screens/<Panel Name>.res) on a rectangle in the world that players click.
 // The origin is the lower-left corner seen from the front; the screen faces along Angles. A button fires Target and
 // the key "~<command>" (add it with SmartEdit off). Trigger: on, off or toggle.
 // Surface: a brush entity whose {screen faces (sbo_tools.wad) show the panel; Angles, Width and Height are then unused.
 // Movie File: shows an Ogg Theora video instead of the panel; keep Width : Height equal to the video's.
+// Camera: shows a live view from a point_camera instead of the panel.
 @PointClass base(Targetname, Target, Angles, MoveWith) size(-4 -4 -4, 4 4 4) color(80 255 120) studio("models/editor/vgui_screen.mdl") = vgui_screen : "World Screen (VGUI2 panel)"
 [
 	panelname(string) : "Panel Name (ui/scripts/screens/<name>.res)" : "example_screen" : "The panel the screen shows when it has no Movie File. If left empty and there is no Movie File, the entity is removed."
@@ -3015,6 +3028,7 @@
 		0 : "No (stops on its last frame)"
 		1 : "Yes"
 	]
+	camera(target_destination) : "Camera (point_camera name)" : : "The screen shows a live view from this point_camera instead of the panel. A trigger_changevalue can switch it to another camera."
 	health(integer) : "Movie Volume (10 = loudest)" : 10 : "How loud the movie is. If left empty or set to 0, it plays at full volume."
 	radius(integer) : "Movie Sound Radius (units; silent beyond)" : 1250
 	surface(target_destination) : "Surface (brush entity)" : : "A brush entity whose {screen faces show the panel. If left empty, the panel is placed by Angles, Width and Height."

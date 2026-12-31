@@ -357,7 +357,7 @@
 {
 "classname" "point_worldtext"
 "origin" "831 0 172"
-"message" "Each bay is one setup of the Locus guide, with the same names.\nSetups 1-4 on the north wall, 5 and 6 on the south wall.\nThe explosions have No Damage on, so they never hurt you."
+"message" "Each bay is one setup of the Locus guide.\nSetups 1-4 on the north wall, 5 and 6 on the south wall.\nThe explosions have No Damage on, so they never hurt you."
 "textsize" "6"
 "color" "210 210 210 255"
 "font" "0"
@@ -421,7 +421,7 @@
 "origin" "-808 -296 232"
 "targetname" "info_setup1"
 "title" "Setup 1: an explosion where you stand"
-"message" "The button targets boom, an env_explosion whose Position is !activator.\n\nThe button passes you on as the activator, and the explosion asks you for your position."
+"message" "Press the button, and an explosion goes off where you stand.\n\nThe button triggers boom1, an env_explosion with !activator as its Position. The activator is the player who pressed the button, so the explosion asks you for your position."
 }
 {
 "classname" "func_button"
@@ -505,7 +505,7 @@
 "origin" "-776 -296 232"
 "targetname" "info_setup2"
 "title" "Setup 2: an explosion above your head"
-"message" "The button targets boom2, an env_explosion whose Position is overhead.\n\noverhead is a calc_position: Entity to use *locus (the activator), Position to calculate Eyes, Add offset 0 0 50. It asks you where your eyes are and adds 50 units on top."
+"message" "Press the button, and an explosion goes off 50 units above your eyes.\n\nThe button triggers boom2, an env_explosion with overhead_position as its Position. overhead_position is a calc_position that asks you where your eyes are and adds 50 units on top with Add offset. It has *locus in Entity to use, which is the player who pressed the button."
 }
 {
 "classname" "func_button"
@@ -528,7 +528,7 @@
 {
 "classname" "calc_position"
 "origin" "-760 -296 232"
-"targetname" "overhead"
+"targetname" "overhead_position"
 "netname" "*locus"
 "impulse" "1"
 "message" "0 0 50"
@@ -537,7 +537,7 @@
 "classname" "env_explosion"
 "origin" "-744 -296 232"
 "targetname" "boom2"
-"target" "overhead"
+"target" "overhead_position"
 "iMagnitude" "60"
 "spawnflags" "3"
 }
@@ -597,7 +597,7 @@
 "origin" "-728 -296 232"
 "targetname" "info_setup3"
 "title" "Setup 3: remember where you were"
-"message" "The yellow square is a trigger_multiple with Target spot. spot is a locus_variable with its editor defaults: each time the trigger fires it, it records the position of the player who stepped in.\n\nThe button targets boom3, an env_explosion whose Position is spot, so it goes off where the last player came in, no matter who presses the button."
+"message" "Walk over the yellow square, and the map remembers the last spot where you stood on it. The button then sets off an explosion at that spot, no matter who presses it.\n\nThe yellow square is a trigger_multiple that triggers saved_position, a locus_variable, and each trigger makes it record your position. The button triggers boom3, an env_explosion with saved_position as its Position."
 }
 {
 "classname" "func_button"
@@ -630,7 +630,7 @@
 }
 {
 "classname" "trigger_multiple"
-"target" "spot"
+"target" "saved_position"
 "wait" "0.2"
 {
 ( 96 48 72 ) ( 96 48 0 ) ( 96 144 72 ) AAATRIGGER [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
@@ -644,14 +644,14 @@
 {
 "classname" "locus_variable"
 "origin" "-712 -296 232"
-"targetname" "spot"
+"targetname" "saved_position"
 "m_iszPosition" "*locus"
 }
 {
 "classname" "env_explosion"
 "origin" "-696 -296 232"
 "targetname" "boom3"
-"target" "spot"
+"target" "saved_position"
 "iMagnitude" "60"
 "spawnflags" "3"
 }
@@ -711,11 +711,11 @@
 "origin" "-680 -296 232"
 "targetname" "info_setup4"
 "title" "Setup 4: heal only when hurt"
-"message" "The green button targets check, a trigger_compare: Base value !activator (your health divided by 100), Compare value 0.5, Comparison to pass Less, Fire on comparison pass heal.\n\nheal is a game_player_hurt with Damage To Apply -25. Below 50 health you get 25 back, above it nothing happens.\n\nThe red button is a game_player_hurt with Damage To Apply 60, so you can try it."
+"message" "The red button takes 60 of your health. The green button gives you 25 health back, but only if you have less than 50.\n\nThe green button triggers health_check, a trigger_compare with !activator as its Base value. That reads your health as a number from 0 to 1, so 40 of 100 health is 0.4. If the number is less than 0.5, health_check triggers heal_player.\n\nheal_player is a game_player_hurt with Damage To Apply set to -25, and a negative damage heals you. The red button triggers hurt_player, another game_player_hurt."
 }
 {
 "classname" "func_button"
-"target" "hurt"
+"target" "hurt_player"
 "angles" "0 90 0"
 "speed" "5"
 "lip" "1"
@@ -733,7 +733,7 @@
 }
 {
 "classname" "func_button"
-"target" "check"
+"target" "health_check"
 "angles" "0 90 0"
 "speed" "5"
 "lip" "1"
@@ -774,22 +774,22 @@
 {
 "classname" "game_player_hurt"
 "origin" "-664 -296 232"
-"targetname" "hurt"
+"targetname" "hurt_player"
 "dmg" "60"
 }
 {
 "classname" "trigger_compare"
 "origin" "-648 -296 232"
-"targetname" "check"
+"targetname" "health_check"
 "initial_value" "!activator"
 "compare_value" "0.5"
 "testtype" "4"
-"pass_target" "heal"
+"pass_target" "heal_player"
 }
 {
 "classname" "game_player_hurt"
 "origin" "-632 -296 232"
-"targetname" "heal"
+"targetname" "heal_player"
 "dmg" "-25"
 }
 {
@@ -818,35 +818,35 @@
 "classname" "monster_zombie"
 "origin" "-480 -600 0"
 "angles" "0 90 0"
-"TriggerTarget" "count"
+"TriggerTarget" "add_kill"
 "TriggerCondition" "4"
 }
 {
 "classname" "monster_zombie"
 "origin" "-400 -536 0"
 "angles" "0 90 0"
-"TriggerTarget" "count"
+"TriggerTarget" "add_kill"
 "TriggerCondition" "4"
 }
 {
 "classname" "monster_zombie"
 "origin" "-320 -600 0"
 "angles" "0 90 0"
-"TriggerTarget" "count"
+"TriggerTarget" "add_kill"
 "TriggerCondition" "4"
 }
 {
 "classname" "monster_zombie"
 "origin" "-240 -536 0"
 "angles" "0 90 0"
-"TriggerTarget" "count"
+"TriggerTarget" "add_kill"
 "TriggerCondition" "4"
 }
 {
 "classname" "monster_zombie"
 "origin" "-160 -600 0"
 "angles" "0 90 0"
-"TriggerTarget" "count"
+"TriggerTarget" "add_kill"
 "TriggerCondition" "4"
 }
 {
@@ -862,30 +862,30 @@
 {
 "classname" "game_number"
 "origin" "-616 -296 232"
-"targetname" "kills"
+"targetname" "kill_count"
 }
 {
 "classname" "calc_eval_number"
 "origin" "-600 -296 232"
-"targetname" "count"
-"left_operand" "kills"
+"targetname" "add_kill"
+"left_operand" "kill_count"
 "right_operand" "1"
 "operation" "0"
-"store_result" "kills"
-"target" "check5"
+"store_result" "kill_count"
+"target" "kill_check"
 }
 {
 "classname" "trigger_compare"
 "origin" "-584 -296 232"
-"targetname" "check5"
-"initial_value" "kills"
+"targetname" "kill_check"
+"initial_value" "kill_count"
 "compare_value" "5"
 "testtype" "1"
-"pass_target" "gate"
+"pass_target" "closet_door"
 }
 {
 "classname" "func_door"
-"targetname" "gate"
+"targetname" "closet_door"
 "angles" "-90 0 0"
 "speed" "60"
 "wait" "-1"
@@ -944,7 +944,7 @@
 "origin" "-568 -296 232"
 "targetname" "info_setup5"
 "title" "Setup 5: open a door after five kills"
-"message" "Each zombie has TriggerTarget count and Trigger Condition Death.\n\ncount is a calc_eval_number: First operand kills, Second operand 1, Operation Add, Store result in kills, Trigger after operation check5. kills is a game_number.\n\ncheck5 is a trigger_compare: Base value kills, Compare value 5, Comparison to pass Greater or equal, Fire on comparison pass gate. The fifth death opens the door gate."
+"message" "Shoot the five zombies behind the window, and the door next to it opens with the fifth kill.\n\nEach zombie has add_kill as its TriggerTarget and Death as its Trigger Condition, so it triggers add_kill when it dies. add_kill is a calc_eval_number that adds 1 to kill_count, a game_number, and stores the result back in it.\n\nAfter that, add_kill triggers kill_check, a trigger_compare. It opens closet_door when kill_count is 5 or higher."
 }
 {
 "classname" "point_worldtext"
@@ -970,7 +970,7 @@
 }
 {
 "classname" "func_button"
-"target" "tether"
+"target" "player_beam"
 "angles" "0 270 0"
 "speed" "5"
 "lip" "1"
@@ -1020,19 +1020,19 @@
 "origin" "-552 -296 232"
 "targetname" "info_setup6"
 "title" "Setup 6: a beam that follows you"
-"message" "zapper is an info_target in the ceiling (above the dark square). tether is a locus_beam: Start & End are Position & Entity, Start at zapper, End at *locus (the player who pressed), Brightness 255, Color 0 128 255, Width 20, Duration 3, flag End sparks."
+"message" "Press the button and walk away, and a beam from the ceiling follows you for 3 seconds.\n\nThe button triggers player_beam, a locus_beam that starts at beam_start, an info_target in the ceiling. End at is *locus, which is the player who pressed the button.\n\nThe Start & End are key is set to Position & Entity, so the start stays in one place while the end follows you."
 }
 {
 "classname" "info_target"
 "origin" "560 -160 248"
-"targetname" "zapper"
+"targetname" "beam_start"
 }
 {
 "classname" "locus_beam"
 "origin" "-536 -296 232"
-"targetname" "tether"
+"targetname" "player_beam"
 "impulse" "1"
-"m_iszStart" "zapper"
+"m_iszStart" "beam_start"
 "m_iszEnd" "*locus"
 "renderamt" "255"
 "rendercolor" "0 128 255"

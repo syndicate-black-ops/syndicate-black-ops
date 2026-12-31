@@ -65,7 +65,7 @@ static int s_iNumRules;
 //---------------------------------------------------------
 // CRC-32 (IEEE 802.3, as zlib.crc32)
 //---------------------------------------------------------
-static unsigned int MC_Crc32( const unsigned char *data, size_t len )
+unsigned int MC_Crc32( const unsigned char *data, size_t len )
 {
 	static unsigned int table[256];
 	static int init;

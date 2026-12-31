@@ -860,6 +860,36 @@ static void SpectatorStart_NoTarget( CBasePlayer *pPlayer )
 }
 
 //=========================================================
+// SBO 2.0: a player without a loadout who closed the menus flies around as an observer in free roam. SBO kept him frozen
+// for good. The client asks for it ("specmode 3") at the first movement key with no menu open (cl_dll/input.cpp
+// CL_WaitingPlayerMove): the server can't see either, closing a menu sends nothing and the engine clears a frozen
+// player's buttons (SV_ParseMove). It starts with his eyes and his view where they are. He stays without a loadout
+// (m_iSpawnMode 0) for the rounds, mp_loadouttime and the scoreboard, and joins as from the menus.
+//=========================================================
+void SpectatorStart_FreeRoam( CBasePlayer *pPlayer )
+{
+	// only a player who waits in the menus (the modes' InitHUD). Not with a loadout just accepted: StartObserver would
+	// run the join (RemoveAllItems, UpdateClientData)
+	if ( g_fGameOver || !SboScoreboard_Active() || pPlayer->IsObserver() || pPlayer->m_iSpawnMode != 0
+		|| !( pPlayer->m_afPhysicsFlags & PFLAG_OBSERVER ) || pPlayer->pev->deadflag != DEAD_NO
+		|| pPlayer->m_bNotInGame || pPlayer->m_bGameMaster || pPlayer->m_bSpectating || pPlayer->m_bLoadoutJoinPending
+		|| ( pPlayer->pev->flags & FL_PROXY ) )
+		return;
+
+	// StartObserver enters the player's last mode: roaming for now, the last mode stays the player's own
+	const int iLastMode = pPlayer->m_iObserverLastMode;
+
+	pPlayer->m_iObserverLastMode = OBS_ROAMING;
+	// the eyes at standing height, not view_ofs (SpectatorStart_LoadoutAccepted)
+	pPlayer->StartObserver( pPlayer->pev->origin + VEC_VIEW, pPlayer->pev->v_angle );
+	pPlayer->m_iObserverLastMode = iLastMode;
+
+	pPlayer->pev->velocity = g_vecZero;
+	// the client keeps its view: the engine doesn't take a frozen player's angles, so v_angle is still the one he joined with
+	pPlayer->pev->fixangle = FALSE;
+}
+
+//=========================================================
 // A dead or waiting player accepted the loadout (co-op) or pressed go (BR) and waits for the round as an observer: at a
 // spawn point, or following somebody. On a map with an info_intermission point the camera stays where it is until the
 // map's first round starts: the player keeps the point (or wherever they flew to) and the view of the menus.

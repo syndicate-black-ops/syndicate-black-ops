@@ -238,6 +238,7 @@ void HideTopMenu()
 
 void HideAllMenus()
 {
+	ServerMenu_DropWaiting();
 	if ( gViewPort )
 		gViewPort->HideVGUIMenu();
 }
@@ -330,6 +331,11 @@ bool HudMenuShouldDraw()
 
 	// CHudMenu::Draw: don't draw the menu if the scoreboard is being shown
 	return !( gViewPort && gViewPort->IsScoreBoardVisible() );
+}
+
+bool HudMenuWaitsForKey()
+{
+	return gHUD.m_Menu.m_fMenuDisplayed != 0;
 }
 
 bool IsHudScaled()

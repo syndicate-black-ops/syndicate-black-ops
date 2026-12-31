@@ -213,7 +213,7 @@ public:
 
 		wchar_t wbuf[128];
 		sboui::TextToWide(szBuf, wbuf, sizeof(wbuf));
-		SetText(wbuf);
+		SetText(sboui::LabelText(wbuf).c_str());
 	}
 
 	virtual vgui2::Panel *GetButtonPanel() override { return this; }

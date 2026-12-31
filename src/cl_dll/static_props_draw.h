@@ -19,4 +19,9 @@ void StaticPropsDraw_End( void );
 // is this the entity of StaticPropsDraw_End? CStudioModelRenderer::StudioDrawStaticProps draws the props then
 bool StaticPropsDraw_IsList( const struct cl_entity_s *ent );
 
+// For the models that are no props (studio_buffers.cpp): can models be drawn from buffers in this frame, and does an entity
+// light reach one at this point?
+bool StaticPropsDraw_Active( void );
+bool StaticPropsDraw_EntityLightAt( const float *origin, double time );
+
 #endif // STATIC_PROPS_DRAW_H

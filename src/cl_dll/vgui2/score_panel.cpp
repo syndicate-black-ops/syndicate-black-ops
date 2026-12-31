@@ -54,6 +54,7 @@
 #include "tga_image.h"
 #include "sbo_bridge.h"
 #include "sbo_cvar.h"
+#include "sbo_menus.h"
 #include "vgui2_api.h"
 #include "hud_objectives.h"
 
@@ -240,7 +241,7 @@ public:
 	void SetName(const char *text, bool bColorCodes)
 	{
 		wchar_t in[160];
-		wchar_t out[160];
+		wchar_t out[2 * 160]; // "&" twice (sboui::LabelText)
 		g_pVGuiLocalize->ConvertANSIToUnicode(text, in, sizeof(in));
 
 		ClearColorChangeStream();
@@ -269,6 +270,8 @@ public:
 					AddColorChange(pending, n);
 				bPending = false;
 			}
+			if (*p == L'&')
+				out[n++] = L'&';
 			out[n++] = *p++;
 		}
 		out[n] = L'\0';
@@ -542,7 +545,7 @@ void CScorePanel::UpdateServerName()
 {
 	wchar_t wbuf[64];
 	g_pVGuiLocalize->ConvertANSIToUnicode(sbo::GetServerName(), wbuf, sizeof(wbuf));
-	m_pServerNameLabel->SetText(wbuf);
+	m_pServerNameLabel->SetText(sboui::LabelText(wbuf).c_str());
 }
 
 void CScorePanel::EnableMousePointer(bool bEnable)
@@ -1347,7 +1350,7 @@ void CScorePanel::UpdateMapName()
 	const char *levelName = sbo::GetLevelName();
 	V_FileBase(levelName ? levelName : "", buf, sizeof(buf));
 	g_pVGuiLocalize->ConvertANSIToUnicode(buf, wbuf, sizeof(wbuf));
-	m_pMapNameLabel->SetText(wbuf);
+	m_pMapNameLabel->SetText(sboui::LabelText(wbuf).c_str());
 }
 
 void CScorePanel::UpdateModeInfo()
@@ -1949,7 +1952,7 @@ void CScorePanel::UpdateScoresAndCounts()
 			V_snwprintf(wbuf, 128, L"%ls (%d)", wname, td.iPlayerCount);
 		else
 			V_snwprintf(wbuf, 128, L"%ls", wname);
-		m_pPlayerList->ModifyColumn(nTeamID, "name", wbuf);
+		m_pPlayerList->ModifyColumn(nTeamID, "name", sboui::LabelText(wbuf).c_str());
 
 		// SBO categories (Dead Ops, Alive Ops, ...) aren't teams: level/score, deaths and efficiency are individual
 		// stats, so their sections have no totals (BHL's team mode keeps them: real teamplay teams)

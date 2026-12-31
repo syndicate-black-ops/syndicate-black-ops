@@ -7,6 +7,7 @@
 #include <string.h>
 #include <vector>
 #include "static_props_shared.h"
+#include "../../src/cl_dll/static_prop_preload.h"
 
 static int s_iFailed = 0;
 #define CHECK( x )	do { if ( !( x ) ) { printf( "FAILED %s:%d: %s\n", __FILE__, __LINE__, #x ); s_iFailed++; } } while ( 0 )
@@ -252,9 +253,39 @@ static void TestMessage( void )
 	}
 }
 
+static void TestPreload()
+{
+	char paths[2][64];
+	const char *text = R"(
+	{ "classname" "env_model" "model" "models/skip.mdl" }
+	{ "model" "models/a.mdl" "classname" "env_static" }
+	{ "classname" "env_static" "model" "models/a.mdl" }
+	{ "classname" "env_static" "model" "models/../bad.mdl" }
+	{ "classname" "env_static" "model" "models/12345678901234567890123456789012345678901234567890123456789.mdl" }
+	{ "classname" "env_static" "model" "models/test/b-2.mdl" }
+	{ "classname" "env_static" "model" "models/c.mdl" }
+	)";
+	CHECK( prop_preload::Collect( text, paths, 3 ) == 1 );
+	CHECK( prop_preload::Collect( text, paths, 1024 ) == 2 );
+	CHECK( !strcmp( paths[0], "models/a.mdl" ) && !strcmp( paths[1], "models/test/b-2.mdl" ) );
+	CHECK( !prop_preload::ModelPath( "models//a.mdl" ) );
+	CHECK( !prop_preload::ModelPath( "models/b.wav" ) );
+	CHECK( !prop_preload::ModelPath( "/models/b.mdl" ) );
+	CHECK( !prop_preload::ModelPath( "models/editor/a.mdl" ) );
+	char copy[1024];
+	for ( size_t i = 0; i <= strlen( text ); ++i )
+	{
+		memcpy( copy, text, i );
+		copy[i] = 0;
+		int count = prop_preload::Collect( copy, paths, 1024 );
+		CHECK( count >= 0 && count <= 2 );
+	}
+}
+
 int main( void )
 {
 	srand( 12345 );
+	TestPreload();
 	TestZones();
 	TestBytes();
 	TestProps();

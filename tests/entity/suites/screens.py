@@ -34,6 +34,35 @@ def define_keys(t):
     t.expect.precached('ui/scripts/screens/security_main_anims.txt', kind='generic')
 
 
+@S.test('a place that a coord of a message can hold (-4096 to 4095.875) is sent as it always was; one beyond that, on any '
+        'axis, also as floats, for a panel, a movie, a screen with a camera and one with Move with; not for a screen on a '
+        'brush', players=1, doc=DOC, covers=('vgui_screen', 'vgui_screen.movewith'))
+def far_place(t):
+    # the compiler lets nothing be outside of the map: they are moved there
+    t.brush('func_wall_toggle', size=(32, 32, 32), at=(-150, -200, 0), targetname='p')
+    t.brush('func_wall', size=(96, 8, 64), at=(0, 200, 0), targetname='carrier')
+    cases = ((41, [4095.5, -4096, 100], None, {'panelname': 'security_main'}),
+             (42, [100, 4096, 100], [100, 4096, 100], {'panelname': 'security_main'}),
+             (43, [-4096.5, 100, 7000.25], [-4096.5, 100, 7000.25], {'moviefilename': 'sbo_sample.ogv'}),
+             (44, [100, 100, -5000], [100, 100, -5000], {'camera': 'nobody'}),
+             (45, [200, -6000, 100], [200, -6000, 100], {'panelname': 'security_main', 'movewith': 'p'}),
+             (46, [200, -6000, 200], None, {'panelname': 'security_main', 'surface': 'carrier'}))
+    for i, (width, place, _exact, keys) in enumerate(cases):
+        t.point('vgui_screen', targetname='scr%d' % i, at=(-100 + 40 * i, 0, 100), width=str(width), **keys)
+        t.point('trigger_changevalue', targetname='place', target='scr%d' % i, m_iszValueName='origin',
+                m_iszNewValue='%g %g %g' % tuple(place))
+    t.wait(0.3)
+    t.fire('place')
+    t.wait(0.3)
+    t.mark('fu')
+    t.cmd('player1', 'fullupdate')
+    t.wait(1.5)
+    for width, _place, exact, _keys in cases:
+        t.expect.msg('WScreen', to='player1', count=1, after='fu', fields={'op': DEFINE, 'width': width, 'exact': exact})
+    t.expect.msg('WScreen', to='player1', count=1, after='fu', fields={'op': DEFINE, 'width': 41, 'origin': [4095.5, -4096, 100]})
+    t.expect.msg('WScreen', to='player1', count=1, after='fu', fields={'op': DEFINE, 'width': 44, 'camera': 0})
+
+
 @S.test('keys left out: width and height 32, input distance 128, the cursor shown (Show Cursor -1 and 1 the same); '
         'an input distance above 4096 is 4096', players=1, doc=DOC,
         covers=('vgui_screen.width', 'vgui_screen.height', 'vgui_screen.inputdistance', 'vgui_screen.showcursor=-1',

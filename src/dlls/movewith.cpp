@@ -3028,6 +3028,14 @@ BOOL MoveWith_ClientLink( CBaseEntity *pEntity, int *piParent, Vector *pLocalOri
 	return TRUE;
 }
 
+// point_camera: the clients can keep such a child on its parent: they receive it, and no axis of the child is locked
+BOOL MoveWith_ClientFollows( CBaseEntity *pEntity )
+{
+	edict_t *pParent;
+	MoveWithNode *n = MW_PoseNode( pEntity, &pParent );
+	return n && !n->flags && MW_Sendable( pParent );
+}
+
 // run-time keys (keyvalue.cpp KeyValue_DispatchRuntime)
 static BOOL MW_IsPoseKey( const char *szKeyName, int &which )
 {

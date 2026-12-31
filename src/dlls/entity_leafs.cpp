@@ -110,6 +110,20 @@ int EntityLeafs_CheckVisibility( int e, const edict_t *ent, byte *pSet )
 	return list.leafs.Seen( pSet );
 }
 
+bool EntityLeafs_Box( const Vector &mins, const Vector &maxs, byte *pSet )
+{
+	std::vector<byte> bits;
+	if ( !s_Tree.Loaded() || !s_Tree.Touched( mins, maxs, bits ) )
+		return false;
+	memcpy( pSet, &bits[0], bits.size() );
+	return true;
+}
+
+int EntityLeafs_SetBytes( void )
+{
+	return s_Tree.Loaded() ? s_Tree.SetBytes() : 0;
+}
+
 #ifdef SBO_TEST_COMMANDS
 int EntityLeafs_TestCompare( const edict_t *ent )
 {

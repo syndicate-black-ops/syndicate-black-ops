@@ -27,12 +27,14 @@
 #include <Color.h>
 
 #include "sbo_bridge.h"
+#include "sbo_text_entry.h"
 
 class CHudChatInputLine;
 class CHudChatEntry;
 class CHudChatColorButton;
 class CHudChatColorPicker;
 class CHudChatColorTooltip;
+class CHudChatTypingLine;
 
 namespace vgui2
 {
@@ -692,6 +694,10 @@ public:
 
 	//! SayText user message (hooked in Init)
 	int MsgFunc_SayText(const char *pszName, int iSize, void *pbuf);
+	//! SBO: Typing user message (hooked in Init): who is typing in the chat (dlls/chat_typing.cpp)
+	int MsgFunc_Typing(const char *pszName, int iSize, void *pbuf);
+	//! SBO: a key was typed in the input line
+	void OnTypingKey() { m_bTypingKey = true; }
 
 protected:
 	CHudChatLine *FindUnusedChatLine(void);
@@ -750,6 +756,17 @@ private:
 	ChatColorTarget m_ColorPickerTarget = ChatColorTarget::Chat; //!< the setting the popup edits
 	sbo::CvarHandle m_hNameColorCvar = nullptr;   //!< "namecolor" (registered by the HUD, hud.cpp)
 
+	// SBO: who is typing: a line under the input line, only while that is open
+	void SendTyping();       //!< tells the server when this player starts and stops typing
+	void UpdateTypingLine(); //!< the text of the line
+	CHudChatTypingLine *m_pTypingLine = nullptr;
+	int m_iResTall = 0;               //!< the window's height in chat.res; it is taller, for m_pTypingLine
+	unsigned int m_iTypingPlayers = 0; //!< bit n - 1: player n is typing
+	bool m_bServerHasTyping = false;  //!< this server sent a Typing message: it knows the command
+	bool m_bTypingSent = false;       //!< the last command was "typing 1"
+	float m_flTypingSentTime = 0;
+	bool m_bTypingKey = false;        //!< a key was typed since the last tick
+
 public:
 	// memory handling, uses calloc so members are zero'd out on instantiation
 	void *operator new(size_t stAllocateBlock)
@@ -766,9 +783,9 @@ public:
 	}
 };
 
-class CHudChatEntry : public vgui2::TextEntry
+class CHudChatEntry : public CSboTextEntry
 {
-	typedef vgui2::TextEntry BaseClass;
+	typedef CSboTextEntry BaseClass;
 
 public:
 	CHudChatEntry(vgui2::Panel *parent, char const *panelName, vgui2::Panel *pChat)
@@ -797,6 +814,7 @@ public:
 
 	virtual void OnThink();
 	virtual void OnKeyCodeTyped(vgui2::KeyCode code);
+	virtual void OnKeyTyped(wchar_t unichar);
 	virtual void OnMouseWheeled(int delta);
 
 private:

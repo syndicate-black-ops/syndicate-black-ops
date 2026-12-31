@@ -70,8 +70,10 @@ static inline bool EntityGlow_SendsTo( int e, edict_t *host )
 #include "vgui_screen.h"	// SBO 2.0: world screens
 #include "version_gate.h"	// SBO 2.0: the version gate
 #include "client_info.h"	// SBO 2.0: per-player client info (version, engine, renderer) for the server log
+#include "chat_typing.h"	// SBO 2.4.2: who is typing in the chat
 #include "gmmode.h"
 #include "inventory.h"	// SBO 2.0 inventory
+#include "point_camera.h"
 #include "entity_leafs.h"	// SBO 2.3: visibility of big brush entities
 #include "trains.h"
 
@@ -89,6 +91,7 @@ extern void CopyToBodyQue(entvars_t* pev);
 extern int giPrecacheGrunt;
 extern int gmsgSayText;
 extern void ShowVGUI( CBasePlayer *pPlayer, int iMenu );
+extern void SpectatorStart_FreeRoam( CBasePlayer *pPlayer );	// observer.cpp
 
 extern int g_teamplay;
 
@@ -569,6 +572,7 @@ void ClientDisconnect( edict_t *pEntity )
 	Overlay_ClientDisconnected( pEntity );	// SBO 2.0: env_overlay: the slot's channels
 	Semiclip_ClientDisconnect( pEntity );	// SBO 2.0 semiclip: the slot's state
 	ClientInfo_ClientDisconnect( pEntity );	// SBO 2.0 client info: the next client in this slot starts clean
+	ChatTyping_Clear( pEntity );	// SBO 2.4.2: he no longer types
 	if ( pEntity->pvPrivateData )	// SBO 2.0 inventory: his items go back to their placed spots
 		Inventory_ClientDisconnected( GetClassPtr((CBasePlayer *)&pEntity->v) );
 
@@ -709,6 +713,7 @@ void ClientPutInServer( edict_t *pEntity )
 	Tutor_ClientPutInServer( pPlayer );	// CS:CZ tutor window (before Spawn)
 
 	EnvStatic_ClientPutInServer( ENTINDEX( pEntity ) );	// SBO 2.3: env_model "zones": no last zone yet
+	PointCamera_ClientPutInServer( pEntity );	// point_camera: his updates are counted from the start
 	MsgBox_ClientPutInServer( pPlayer );	// game_messagebox: no open boxes on a new connection / map
 	Overlay_ClientPutInServer( pPlayer );	// SBO 2.0: env_overlay: nothing shown on a new connection / map
 	Inventory_ClientPutInServer( pPlayer );	// SBO 2.0 inventory: a new client holds nothing
@@ -782,6 +787,8 @@ void Host_Say( edict_t *pEntity, int teamonly )
 
 	entvars_t *pev = &pEntity->v;
 	CBasePlayer* player = GetClassPtr((CBasePlayer *)pev);
+
+	ChatTyping_Clear( pEntity );	// SBO 2.4.2: the line is sent
 
 	// Flood check (BugfixedHL-Rebased). The engine's real time is used instead of gpGlobals->time, which stops
 	// during a pause.
@@ -1045,6 +1052,10 @@ void ClientCommand( edict_t *pEntity )
 	{
 		Host_Say( pEntity, 0 );
 	}
+	else if ( FStrEq(pcmd, "typing" ) )	// SBO 2.4.2: his chat line has text, or no longer
+	{
+		ChatTyping_ClientCommand( pEntity );
+	}
 	else if ( FStrEq(pcmd, "fullupdate" ) )
 	{
 		// HL SDK: the engine sends this when a demo recording starts, so the demo gets the client state that was
@@ -1108,6 +1119,8 @@ void ClientCommand( edict_t *pEntity )
 			if ( bWasRoaming && iMode != OBS_ROAMING && pPlayer->pev->iuser1 == OBS_ROAMING )
 				ClientPrint( pPlayer->pev, HUD_PRINTCENTER, "#Spec_NoTarget" );
 		}
+		else if ( atoi( CMD_ARGV(1) ) == OBS_ROAMING )
+			SpectatorStart_FreeRoam( pPlayer );	// a player without a loadout, no menu open (observer.cpp)
 	}
 	else if ( FStrEq(pcmd, "follownext" ) )	// follow next player (halflife SDK 2.3; the spectator panel's < and >)
 	{
@@ -1398,13 +1411,16 @@ void ServerDeactivate( void )
 	RenderFade_Reset();		// SBO 2.0: env_render fades of the map
 	EnvStatic_Reset();		// SBO 2.0: env_static props of the map
 	memset( g_bAlwaysSend, 0, sizeof( g_bAlwaysSend ) );	// SBO 2.0: env_model "Always send" of the map
+	PointCamera_ServerDeactivate();
 	EntityGlow_ServerDeactivate();	// SBO 2.1: env_entity_glow: its share of "Always send"
 	EnvSky_ClearEntities();	// SBO 2.0: the entities of the map's 3D sky (effects.cpp)
 	EnvStatic_ClearAllEntityZones();	// SBO 2.3: env_model "zones" (env_static.cpp)
 	Semiclip_ServerDeactivate();	// SBO 2.0 semiclip
+	ChatTyping_ServerDeactivate();	// SBO 2.4.2: who is typing in the chat
 	KillFeedIcons_Reset();	// SBO 2.0: plugins' killfeed icons (killfeed_icons.cpp): set again on the next map
 	MoveWith_ServerDeactivate();	// SBO 2.0 movewith
 	SBO_TEST_CALL( Test_ServerDeactivate() );
+	EntityList_Set( NULL );	// the next map has its own
 	//
 }
 
@@ -1415,6 +1431,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 
 	// Every call to ServerActivate should be matched by a call to ServerDeactivate
 	g_serveractive = 1;
+	EntityList_Set( pEdictList );
 
 	MapCompat_MapLoaded();	// SBO 2.0: the map's entities are loaded; keys set from now on are never filtered
 
@@ -1564,10 +1581,13 @@ void StartFrame( void )
 	RenderFade_Frame();	// SBO 2.0: env_render scale fades: the box follows the drawn scale
 	GmMode_StartFrame();	// SBO 2.0 GM mode: weapon drops and teleporters on moving platforms
 	ClientInfo_Frame();	// SBO 2.0 client info: the log line for a player whose answers did not all come
+	ChatTyping_StartFrame();	// SBO 2.4.2: who is typing in the chat, also in the intermission
 
 	// SBO 2.0 movewith: steer the children for this frame, before the engine moves anything (also during the
 	// intermission: the map keeps moving)
 	MoveWith_StartFrame();
+	if ( g_iCameraScreens )
+		PointCamera_StartFrame();	// point_camera: one that moved, after its parent's move
 
 	if ( g_fGameOver )
 		return;
@@ -1902,7 +1922,12 @@ void SetupVisibility( edict_t *pViewEntity, edict_t *pClient, unsigned char **pv
 		org = org + ( VEC_HULL_MIN - VEC_DUCK_HULL_MIN );
 	}
 
+	if ( g_iCameraScreens )
+		PointCamera_SetView( pClient, pView->v.origin + pView->v.view_ofs );	// before the sets below: it asks the engine for others
+
 	*pvs = ENGINE_SET_PVS ( (float *)&org );
+	if ( g_iCameraScreens )
+		PointCamera_SetRoom( pClient, *pvs );
 	*pas = ENGINE_SET_PAS ( (float *)&org );
 }
 
@@ -2087,7 +2112,8 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 
 	// SBO 2.3: an env_model with "zones" goes only to players whose view is in one of its func_prop_zone areas
 	// (SetupVisibility; the spectator proxy gets it)
-	if ( !( host->v.flags & FL_PROXY ) && !EnvStatic_ZoneSend( e, ent, host ) )
+	const bool bOtherZone = !( host->v.flags & FL_PROXY ) && !EnvStatic_ZoneSend( e, ent, host );
+	if ( bOtherZone && !( g_iCameraScreens && PointCamera_SendsTo( e, ent, host ) ) )
 		return 0;
 
 	// Don't send spectators to other players
@@ -2103,7 +2129,8 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	// the sky room) is an ordinary entity for him. The spectator proxy (no pSet) gets every entity: the sky's are
 	// marked for its viewers too.
 	bool bSkyEntity = false;
-	if ( ent != host )
+	bool bCameraEntity = bOtherZone;	// he gets it for a camera's picture only (point_camera.cpp)
+	if ( ent != host && !bCameraEntity )
 	{
 		// SBO 2.0: env_model "Always send" (env_model.cpp g_bAlwaysSend; Featureful's EFLAG_ALWAYS_SEND)
 		// SBO 2.3: a brush entity in more leaves than the engine keeps is tested with all of them (entity_leafs.cpp)
@@ -2114,7 +2141,11 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 			// SBO 2.1: env_entity_glow "Only the activator sees it": its targets go to its player whatever his PVS
 			if ( !bSkyEntity && !ScaledUpStudioModel( ent, player ) && !g_bAlwaysSend[ e ]
 				&& !GmMode_PipSend( ent, host ) && !EntityGlow_SendsTo( e, host ) )
-				return 0;
+			{
+				if ( !g_iCameraScreens || !PointCamera_SendsTo( e, ent, host ) )
+					return 0;
+				bCameraEntity = true;
+			}
 		}
 		else if ( !pSet )
 			bSkyEntity = EnvSky_IsSkyEntity( e, ent, host );
@@ -2223,6 +2254,10 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	state->renderfx      = ent->v.renderfx;
 	if ( bSkyEntity )
 		state->renderfx |= kRenderFxSkyEntityBit;	// SoHL 1.9 env_sky: drawn in the 3D sky (above)
+	if ( bCameraEntity )
+		state->renderfx |= kRenderFxCameraEntityBit;
+	else if ( g_iCameraScreens )
+		PointCamera_EntitySent( e, host, bSkyEntity );
 	state->rendercolor.r = ent->v.rendercolor.x;
 	state->rendercolor.g = ent->v.rendercolor.y;
 	state->rendercolor.b = ent->v.rendercolor.z;
@@ -2351,6 +2386,9 @@ void CreateBaseline( int player, int eindex, struct entity_state_s *baseline, st
 
 		MoveWith_CreateBaseline( baseline, entity );	// SBO 2.0 movewith: a placed child as it is sent
 	}
+
+	if ( g_iCameraScreens )
+		PointCamera_Baseline( eindex, baseline );
 }
 
 typedef struct
@@ -2410,7 +2448,7 @@ void Entity_Encode( struct delta_s *pFields, const unsigned char *from, const un
 	t = (entity_state_t *)to;
 
 	// Never send origin to local player, it's sent with more resolution in clientdata_t structure
-	localplayer =  ( t->number - 1 ) == ENGINE_CURRENT_PLAYER();
+	localplayer = t->number <= gpGlobals->maxClients && ( t->number - 1 ) == ENGINE_CURRENT_PLAYER();
 	if ( localplayer )
 	{
 		DELTA_UNSETBYINDEX( pFields, entity_field_alias[ FIELD_ORIGIN0 ].field );

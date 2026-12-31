@@ -481,6 +481,7 @@ void ResetGlobalState( void )
 {
 	gGlobalState.ClearStates();
 	gInitHUD = TRUE;	// Init the HUD on a new game / load game
+	EntityList_Set( NULL );	// an engine error while the last map started leaves out ServerDeactivate
 }
 
 // moved CWorld class definition to cbase.h

@@ -19,6 +19,7 @@
 #include "wrect.h"
 #include "cl_dll.h"
 #include "cl_util.h"
+#include "triangleapi.h"
 
 #ifdef max
 #undef max
@@ -159,6 +160,36 @@ void CMiniMem::ProcessAll()
 	}
 
 	g_flOldTime = time;
+}
+
+void CMiniMem::DrawView(const Vector& eye, const Vector& forward)
+{
+	static std::vector<std::pair<float, CBaseParticle*>> list;
+	list.clear();
+
+	const float time = gEngfuncs.GetClientTime();
+	for (auto effect : _particles)
+	{
+		if (0 != effect->m_flDieTime && time >= effect->m_flDieTime)
+			continue;
+		const Vector delta = effect->m_vOrigin - eye;
+		const float radius = effect->m_flSize * (std::max)(1.0f, (std::max)(effect->m_flStretchX, effect->m_flStretchY));
+		if (DotProduct(delta, forward) < -radius)
+			continue;
+		const Vector radiusVector{radius, radius, radius};
+		Vector mins = effect->m_vOrigin - radiusVector, maxs = effect->m_vOrigin + radiusVector;
+		if ((effect->GetRenderFlags() & CULL_PVS) == 0 || gEngfuncs.pTriAPI->BoxInPVS(mins, maxs))
+			list.emplace_back(DotProduct(delta, delta), effect);
+	}
+
+	std::sort(list.begin(), list.end(), [](const auto& lhs, const auto& rhs) { return lhs.first > rhs.first; });
+
+	for (const auto& entry : list)
+	{
+		const Vector angles = entry.second->m_vAngles;	//Draw turns it to the view.
+		entry.second->Draw();
+		entry.second->m_vAngles = angles;
+	}
 }
 
 int CMiniMem::ApplyForce(Vector vOrigin, Vector vDirection, float flRadius, float flStrength)

@@ -7,12 +7,13 @@
 //
 // Same behaviour as VGUI1:
 //   * cursor over an item: its picture and description (CSyndBrief::SetActiveInfo); nothing is armed by hovering
-//   * click on an item: the choice goes into the viewport (TeamFortressViewport::m_iBlade ... through
-//     sbo::SetBriefChoice), only that button of the column is armed, then HideCommandMenu (CMenuHandler_<category>)
+//   * click on an item: only that button of the column is armed, then HideCommandMenu (CMenuHandler_<category>)
 //   * "Go !": "blade n", "light n", "heavy n", "item n", "cyberware n", "armor n", "malefemale n", then HideTopMenu
 //     (CMenuHandler_Go)
 //   * Cancel: HideTopMenu, ClientCmd( "" ), HideTopMenu (also closes the menu queued next), disarm
 //   * no keys (TeamFortressViewport::KeyInput has none for menu 10; the proxy's SlotInput returns false)
+// Not as VGUI1: the choices go into the viewport (TeamFortressViewport::m_iBlade ... through sbo::SetBriefChoice) on
+// "Go !", not on every click, which left a canceled choice armed the next time the menu opened.
 //
 // SDK world (hl1_source_sdk headers).
 //=================================================================//
@@ -77,6 +78,7 @@ private:
 	CSboTransparentPanel *m_pImagePanel = nullptr; //!< 320x320 (screen wider than 800) or 200x200, centred
 	CSboImagePanel *m_pImage[NUM_ITEMS] = {};
 
+	int m_iChoice[NUM_CATEGORIES] = {}; //!< 1-based, the viewport's until a click; stored on "Go !"
 	int m_iImageRes = 0; //!< 320 / 640: the TGA set loaded (0 = none yet)
 };
 

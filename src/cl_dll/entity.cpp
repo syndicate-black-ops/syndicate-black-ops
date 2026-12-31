@@ -34,6 +34,7 @@
 #include "view.h"	// SoHL env_sky: the sky room's entities
 #include "mover_prediction.h"	// SBO 2.0: mover prediction
 #include "worldscreen/worldscreen.h"	// SBO 2.4: the other players' arrows on world screens
+#include "camera_feed.h"
 
 #define DLLEXPORT __declspec( dllexport )
 
@@ -64,6 +65,9 @@ HUD_AddEntity
 */
 int DLLEXPORT HUD_AddEntity( int type, struct cl_entity_s *ent, const char *modelname )
 {
+	if ( !CameraFeed_AddEntity( type, ent ) )
+		return 0;
+
 	// SoHL 1.9 env_sky: an entity of the 3D sky (its render FX back as the mapper set them, before anything reads them)
 	EnvSky_AddEntity( type, ent );
 
@@ -645,7 +649,8 @@ static void PlayerAfk_CreateEntities( void )
 		pEnt->origin[1] = pPlayer->origin[1];
 		pEnt->origin[2] = pPlayer->origin[2] + AFK_SPRITE_HEIGHT;
 
-		gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, pEnt );
+		if ( CameraFeed_AddChild( pPlayer, pEnt ) )
+			gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, pEnt );
 	}
 }
 
@@ -706,6 +711,8 @@ void DLLEXPORT HUD_CreateEntities( void )
 	DLights_CreateEntities();	// SBO 2.0: env_dlight lights follow their entities
 
 	Flashlight_CreateEntities();	// SBO 2.0: the local player's flashlight light, traced against the drawn world
+
+	CameraFeed_CreateEntities();
 }
 
 /*
@@ -718,6 +725,9 @@ fired during this frame, handle the event by it's tag ( e.g., muzzleflash, sound
 */
 void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct cl_entity_s *entity )
 {
+#ifdef SBO_TEST_COMMANDS
+	CameraFeed_TestEvent();
+#endif
 	switch( event->event )
 	{
 	case 5001:

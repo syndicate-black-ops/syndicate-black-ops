@@ -104,6 +104,7 @@ struct FakePlayer
 	long frames;			// input held for this many frames (-1: until changed)
 	int lightlevel;			// the light a client reports in its moves (pev->light_level; test_lightlevel)
 	unsigned long msecTotal;	// the msec of all its moves: the clock its weapons run on (wait_for cmdtime)
+	float msecRest;			// what its last moves left of the frames' time (a move carries whole milliseconds)
 };
 static std::vector<FakePlayer> s_fakes;
 
@@ -434,6 +435,15 @@ static std::string MoverSnapshot( edict_t *e )
 }
 
 static edict_t *ViewEntityOf( edict_t *pHost );
+
+// the updates of a player since his last test_fullpack
+struct fullpack_count_t
+{
+	int					updates, most;	// the most entities that one of them had
+	std::vector<int>	had;			// by entity index: how many of them had it
+};
+static fullpack_count_t s_FullpackCounts[ MAX_CLIENTS + 1 ];
+
 static std::string Snapshot( edict_t *e, const Args &fields, size_t from )
 {
 	std::string s = "\"ent\":" + EntRef( e ) + ",\"v\":{";
@@ -556,12 +566,13 @@ static std::string Snapshot( edict_t *e, const Args &fields, size_t from )
 		if ( strncmp( fields[j].c_str(), "userinfo:", 9 ) )
 			continue;
 		char *pszInfo = g_engfuncs.pfnGetInfoKeyBuffer( e );
-		const char *pszValue = pszInfo ? g_engfuncs.pfnInfoKeyValue( pszInfo, fields[j].c_str() + 9 ) : NULL;
+		const char *pszValue = pszInfo ? g_engfuncs.pfnInfoKeyValue( pszInfo, (char *)fields[j].c_str() + 9 ) : NULL;
 		s += Fmt( "%s%s:", first ? "" : ",", Json( fields[j].c_str() ).c_str() ) + Json( pszValue ? pszValue : "" );
 		first = false;
 	}
 	// fullpack:<player>: what the game sends that player of this entity in his next update: -1 not sent, else the
-	// state's renderfx (SetupVisibility with the player's eye, then AddToFullPack, as the engine calls them; suite sky)
+	// state's renderfx (SetupVisibility with the player's eye, then AddToFullPack, as the engine calls them; suite sky).
+	// The player it is attached to comes before it
 	for ( size_t j = from; j < fields.size(); j++ )
 	{
 		if ( strncmp( fields[j].c_str(), "fullpack:", 9 ) )
@@ -574,6 +585,9 @@ static std::string Snapshot( edict_t *e, const Args &fields, size_t from )
 			entity_state_t state;
 			SetupVisibility( ViewEntityOf( pHost ), pHost, &pvs, &pas );
 			const int index = ENTINDEX( e );
+			edict_t *pOn = e->v.movetype == MOVETYPE_FOLLOW ? e->v.aiment : NULL;
+			if ( pOn && ENTINDEX( pOn ) >= 1 && ENTINDEX( pOn ) <= gpGlobals->maxClients )
+				AddToFullPack( &state, ENTINDEX( pOn ), pOn, pHost, 0, TRUE, pvs );
 			if ( AddToFullPack( &state, index, e, pHost, 0, index >= 1 && index <= gpGlobals->maxClients, pvs ) )
 				iSent = state.renderfx;
 		}
@@ -616,6 +630,25 @@ static std::string Snapshot( edict_t *e, const Args &fields, size_t from )
 			}
 		}
 		s += Fmt( "%s%s:", first ? "" : ",", Json( f ).c_str() ) + val;
+		first = false;
+	}
+	// fullpack_had:<player>, fullpack_missed:<player>: how many of the updates since his last test_fullpack had this entity,
+	// and how many did not; fullpack_most:<player>: the most entities that one of them had
+	for ( size_t j = from; j < fields.size(); j++ )
+	{
+		const char *f = fields[j].c_str();
+		const bool had = !strncmp( f, "fullpack_had:", 13 ), missed = !strncmp( f, "fullpack_missed:", 16 );
+		if ( !had && !missed && strncmp( f, "fullpack_most:", 14 ) )
+			continue;
+		edict_t *pHost = ResolveOne( strchr( f, ':' ) + 1, NULL, "test_snap fullpack" );
+		const int h = pHost ? ENTINDEX( pHost ) : 0;
+		int iValue = -1;
+		if ( h >= 1 && h <= MAX_CLIENTS && s_FullpackCounts[h].updates )
+		{
+			const fullpack_count_t &c = s_FullpackCounts[h];
+			iValue = had ? c.had[ ENTINDEX( e ) ] : missed ? c.updates - c.had[ ENTINDEX( e ) ] : c.most;
+		}
+		s += Fmt( "%s%s:%d", first ? "" : ",", Json( f ).c_str(), iValue );
 		first = false;
 	}
 	// ammo:<name>: a player's ammo of that type (CBasePlayer::AmmoInventory; -1: no such ammo type)
@@ -1340,6 +1373,10 @@ static void FullpackFrame( void )
 			continue;
 		unsigned char *pvs = NULL, *pas = NULL;
 		SetupVisibility( ViewEntityOf( pHost ), pHost, &pvs, &pas );
+		fullpack_count_t &c = s_FullpackCounts[ s_FullpackHosts[k] ];
+		c.had.resize( gpGlobals->maxEntities, 0 );
+		c.updates++;
+		int count = 0;
 		for ( int i = 1; i < gpGlobals->maxEntities; i++ )
 		{
 			edict_t *e = INDEXENT( i );
@@ -1347,8 +1384,13 @@ static void FullpackFrame( void )
 				continue;
 			entity_state_t state;
 			memset( &state, 0, sizeof( state ) );
-			AddToFullPack( &state, i, e, pHost, 0, i >= 1 && i <= gpGlobals->maxClients, pvs );
+			if ( !AddToFullPack( &state, i, e, pHost, 0, i >= 1 && i <= gpGlobals->maxClients, pvs ) )
+				continue;
+			c.had[i]++;
+			count++;
 		}
+		if ( count > c.most )
+			c.most = count;
 	}
 }
 
@@ -1359,7 +1401,10 @@ static void Cmd_Fullpack( const Args &a, edict_t *pSelf )
 	{
 		edict_t *pHost = ResolveOne( a[i], pSelf, "test_fullpack" );
 		if ( pHost && ENTINDEX( pHost ) >= 1 && ENTINDEX( pHost ) <= gpGlobals->maxClients )
+		{
 			s_FullpackHosts.push_back( ENTINDEX( pHost ) );
+			s_FullpackCounts[ ENTINDEX( pHost ) ] = fullpack_count_t();
+		}
 	}
 	Trace( "fullpack", Fmt( "\"hosts\":%d", (int)s_FullpackHosts.size() ) );
 }
@@ -2068,6 +2113,18 @@ static void Cmd_Kv( const Args &a, edict_t *pSelf )
 	}
 }
 
+// test_follow <entity> <player>: attached to the player as a plugin attaches a weapon or a hat to him
+static void Cmd_Follow( const Args &a, edict_t *pSelf )
+{
+	edict_t *e = a.size() > 2 ? ResolveOne( a[1], pSelf, "test_follow" ) : NULL;
+	edict_t *pPlayer = e ? ResolvePlayer( a[2], pSelf, "test_follow" ) : NULL;
+	if ( !pPlayer )
+		return;
+	e->v.solid = SOLID_NOT;
+	e->v.movetype = MOVETYPE_FOLLOW;
+	e->v.aiment = pPlayer;
+}
+
 extern void ClearMultiDamage( void );	// weapons.h / combat.cpp
 extern void ApplyMultiDamage( entvars_t *pevInflictor, entvars_t *pevAttacker );
 
@@ -2343,7 +2400,7 @@ static const CmdEntry s_cmds[] =
 	{ "test_run", Cmd_Run }, { "test_trace", Cmd_Trace }, { "test_seed", Cmd_Seed }, { "test_mark", Cmd_Mark },
 	{ "test_time", Cmd_Time }, { "test_snap", Cmd_Snap }, { "test_player", Cmd_Player }, { "test_join", Cmd_Join },
 	{ "test_cmd", Cmd_Cmd }, { "test_spawn", Cmd_Spawn }, { "test_teleport", Cmd_Teleport }, { "test_move", Cmd_Move }, { "test_lightlevel", Cmd_LightLevel },
-	{ "test_look", Cmd_Look }, { "test_observe", Cmd_Observe }, { "test_fire", Cmd_Fire }, { "test_kv", Cmd_Kv }, { "test_damage", Cmd_Damage },
+	{ "test_look", Cmd_Look }, { "test_observe", Cmd_Observe }, { "test_fire", Cmd_Fire }, { "test_kv", Cmd_Kv }, { "test_follow", Cmd_Follow }, { "test_damage", Cmd_Damage },
 	{ "test_round", Cmd_Round }, { "test_quit", Cmd_Quit }, { "test_userinfo", Cmd_Userinfo },
 	{ "test_flags", Cmd_Flags }, { "test_precache_first", Cmd_PrecacheFirst }, { "test_create", Cmd_Create },
 	{ "test_hitscan", Cmd_Hitscan }, { "test_weaponlist", Cmd_WeaponList }, { "test_weapon_hi", Cmd_WeaponHi }, { "test_drop", Cmd_Drop }, { "test_inventory", Cmd_Inventory }, { "test_clientinfo", Cmd_ClientInfo },
@@ -2563,7 +2620,10 @@ void Test_StartFrame( void )
 		s_flFrameLen = gpGlobals->time - s_flLastFrameStart;
 	s_flLastFrameStart = gpGlobals->time;
 
-	// fake players: one move per frame, as a client sends one
+	// fake players: one move per frame, as a client sends one. The engine leaves their last command's length in
+	// gpGlobals->frametime (half or less of a frame over 50 ms, which it splits); after a real client's commands it puts
+	// the frame's length back (SV_ReadPackets), and so does this
+	const float flFrameTime = gpGlobals->frametime;
 	for ( size_t i = 0; i < s_fakes.size(); i++ )
 	{
 		FakePlayer &fp = s_fakes[i];
@@ -2573,8 +2633,11 @@ void Test_StartFrame( void )
 			s_fakes.erase( s_fakes.begin() + i-- );
 			continue;
 		}
-		float ms = gpGlobals->frametime * 1000.0f;
+		// a move carries whole milliseconds; the rest of the frame goes into the next one, as in a client's moves, so
+		// that the player's clock keeps up with the game's. Cut off, it lost a fifth of the time in frames of 3 ms
+		float ms = flFrameTime * 1000.0f + fp.msecRest;
 		byte msec = (byte)( ms < 1 ? 1 : ms > 255 ? 255 : ms );
+		fp.msecRest = ms > 255 ? 0 : ms - msec;
 		bool held = fp.frames != 0;
 		s_engine.pfnRunPlayerMove( fp.ed, fp.angles, held ? fp.fwd : 0, held ? fp.side : 0, 0, held ? fp.buttons : 0, 0, msec );
 		fp.msecTotal += msec;
@@ -2594,6 +2657,7 @@ void Test_StartFrame( void )
 		if ( fp.frames > 0 )
 			fp.frames--;
 	}
+	gpGlobals->frametime = flFrameTime;
 
 	// the engine calls SetupVisibility when it builds a client's packet (SV_WriteEntitiesToClient), which it never
 	// does for a fake client: called here for the test players, so what the game does there (an observer moved to

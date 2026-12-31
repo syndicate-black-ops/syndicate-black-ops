@@ -1,6 +1,6 @@
 # Example map: co_example_locus
 
-Locus keys. The six setups of the Locus guide, with the same names: an explosion where you stand, one above your head, one where you last stepped in, a button that only heals you when you are hurt, a door that opens after five kills and a beam that follows you. The explosions of setups 1 to 3 have **No Damage** on. Every setup has a label on the wall next to it and an INFO button that opens a box with the entities and keys it uses. Open the `.map` in your editor to see how it is built.
+Locus keys. The six setups of the Locus guide: an explosion where you stand, one above your head, one where you last stepped in, a button that only heals you when you are hurt, a door that opens after five kills and a beam that follows you. The explosions of setups 1 to 3 have **No Damage** on. Every setup has a label on the wall next to it and an INFO button that opens a box with the entities and keys it uses. Open the `.map` in your editor to see how it is built.
 
 SBO docs: Locus guide.
 
@@ -20,7 +20,7 @@ The worldspawn `wad` key is `halflife.wad;anzymut.wad;roux.wad;co_escape.wad;sbo
 
 ## Compiling
 
-The map compiles with ReSDHLT (https://github.com/metita/ReSDHLT) or SDHLT, as the docs page Compiling shows:
+The map compiles with [ReSDHLT](https://github.com/MisterCalvin/ReSDHLT/releases), [SDHLT](https://github.com/seedee/SDHLT/releases) or [VHLT](https://github.com/twhl-community/VHLT-V34). These are the commands for ReSDHLT and SDHLT. The VHLT tools are named `hlcsg`, `hlbsp`, `hlvis` and `hlrad`:
 
 ```
 sdHLCSG -chart co_example_locus
@@ -28,5 +28,7 @@ sdHLBSP -chart co_example_locus
 sdHLVIS -chart co_example_locus
 sdHLRAD -bounce 2 -chart co_example_locus
 ```
+
+See [Editor setup](https://sbo.sbotnas.io/mapping/getting-started/editor-setup) and [Compiling](https://sbo.sbotnas.io/mapping/getting-started/compiling) in the SBO docs for more info about setting up your editor.
 
 Worldspawn sets `MaxRange` `100000`.

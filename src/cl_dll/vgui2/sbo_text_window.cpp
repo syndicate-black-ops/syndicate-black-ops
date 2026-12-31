@@ -12,6 +12,7 @@
 #include "sbo_bridge.h"
 #include "sbo_html_panel.h"
 #include "sbo_menus.h"
+#include "sbo_server_menu.h"
 #include "sbo_text_window.h"
 #include "sbo_ui_style.h"
 #include "vgui2_api.h"
@@ -468,6 +469,7 @@ void CSboTextWindow::OnCommand(const char *command)
 		sbo::HideTopMenu();
 		// ... CMenuHandler_StringCommand( "ShowVGUI 2", true ) (SBO): the command, then HideTopMenu once more
 		sbo::ExecClientCmd("ShowVGUI 2");
+		ServerMenu_NextMenuAsked();
 		sbo::HideTopMenu();
 		return;
 	}

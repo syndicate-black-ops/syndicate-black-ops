@@ -1,5 +1,5 @@
 //=========================================================
-// SBO 2.3 env_static: the props that stand still, drawn from OpenGL buffers (static_props_gl.h).
+// SBO 2.3 env_static: the props drawn from OpenGL buffers (static_props_gl.h).
 //
 // The engine works out every vertex and every normal of a model again in each frame and sends them one by one. An
 // env_static never moves: a prop with a normal render mode, no render effect and a pose that stands still is put into
@@ -13,13 +13,16 @@
 // pass (StudioRenderFullbright) and its reflections (StudioDrawMirrorCopies). A prop with baked light
 // (static_props_light.cpp) has its baked colors, and dynamic light in a pass over them (StudioDrawBakedPropDynamic).
 //
+// An animated prop (static_props_moving.h) has the vertices of the parts that the view shows worked out from its bones
+// in every view, and its colors when its light or the direction of a bone changes; the rest of it is in the buffers.
+//
 // The light sample is the engine's own (StudioDynamicLight). It is taken again when a dynamic light reaches the prop,
 // in every frame while light styles change it, and otherwise a few times a second; the colors are made again when it is
 // another one, or when gamma or brightness change.
 //
-// Some props are drawn as any other model (StudioDrawModel), in their place in the order: with a render effect, an
-// animation or sequence events, or not in the buffers yet; and for a frame a prop that an entity light reaches (the
-// engine adds it per vertex). Handed to the engine one by one: props with another render mode (it sorts them by their
+// Some props are drawn as any other model (StudioDrawModel), in their place in the order: with a render effect or
+// sequence events, animated with baked light, or not in the buffers yet; and for a frame a prop that an entity light
+// reaches (the engine adds it per vertex) and an animated one that a mirror shows. Handed to the engine one by one: props with another render mode (it sorts them by their
 // distance), and every prop on the software renderer, without buffer objects, with r_drawentities 2 and up,
 // r_fullbright 2 and up or r_shadows.
 //=========================================================
@@ -47,8 +50,10 @@
 #include "static_props_draw.h"
 #include "static_props_gl.h"
 #include "static_props_light.h"
+#include "static_props_moving.h"
 #include "static_props_shared.h"
 #include "static_props_studio.h"
+#include "studio_buffers.h"
 
 #include <string.h>
 #include <math.h>
@@ -88,6 +93,9 @@ struct static_draw_t
 	spgl_place_t	place;
 	int				vertices;
 	std::vector<sps_group_t> groups;	// its triangles, in the order they are drawn
+	bool			animated;	// its pose changes
+	spm_prop_t		*moving;	// an animated prop in the buffers, NULL: another one
+	int				points;		// its first vertex of those the view brought (StaticPropsGL_StartPoints)
 	bool			baked;		// it has baked light
 	bool			engineLight;	// some of the vertices have the engine's light
 
@@ -118,11 +126,11 @@ static cl_entity_t		s_ListEntity;
 static cvar_t			*s_pDrawEntities, *s_pFullbright, *s_pShadows;
 
 #ifdef SBO_TEST_COMMANDS
-static int				s_iTestMode = 1;
+static int				s_iTestMode = 1;	// 2: the animated props as models
 static int				s_iTestViews, s_iTestBuffers, s_iTestDraws, s_iTestModels, s_iTestSamples, s_iTestColors;	// since the last report
 
-// test_cl_staticbuffers 0: every prop drawn by the engine, 1: from buffers again; without a value: what was drawn since
-// the last call
+// test_cl_staticbuffers 0: every prop drawn by the engine, 1: from buffers again, 2: the animated ones as models; without
+// a value: what was drawn since the last call
 static void StaticPropsDraw_TestCommand( void )
 {
 	if ( gEngfuncs.Cmd_Argc() > 1 )
@@ -214,6 +222,17 @@ static bool EntityLightAt( const float *origin )
 	return false;
 }
 
+bool StaticPropsDraw_EntityLightAt( const float *origin, double time )
+{
+	s_iFrameELights = FrameLights( s_pELights, ENGINE_ELIGHTS, time, s_FrameELights );
+	return EntityLightAt( origin );
+}
+
+bool StaticPropsDraw_Active( void )
+{
+	return s_bActive;
+}
+
 //--------------------------------------------------------- the list
 
 void StaticPropsDraw_Reset( void )
@@ -223,6 +242,8 @@ void StaticPropsDraw_Reset( void )
 		s_Draw[i].state = PROP_NEW;
 		s_Draw[i].ent = NULL;
 		std::vector<sps_group_t>().swap( s_Draw[i].groups );
+		delete s_Draw[i].moving;
+		s_Draw[i].moving = NULL;
 		std::vector<float>().swap( s_Draw[i].outside );
 	}
 	s_iHighest = 0;
@@ -292,8 +313,9 @@ void StaticPropsDraw_Begin( void )
 }
 
 // How a prop is drawn (PROP_*)
-static int PropState( const cl_entity_t *ent )
+static int PropState( const cl_entity_t *ent, bool *animated )
 {
+	*animated = false;
 	if ( ent->curstate.rendermode != kRenderNormal )
 		return PROP_ENGINE;
 
@@ -312,8 +334,9 @@ static int PropState( const cl_entity_t *ent )
 		return PROP_MODEL;
 	const int sequence = ent->curstate.sequence > 0 && ent->curstate.sequence < hdr->numseq ? ent->curstate.sequence : 0;
 	const mstudioseqdesc_t *seq = (mstudioseqdesc_t *)( (byte *)hdr + hdr->seqindex ) + sequence;
-	if ( seq->numevents > 0 || ( seq->numframes > 1 && ent->curstate.framerate != 0 ) )
+	if ( seq->numevents > 0 )
 		return PROP_MODEL;
+	*animated = seq->numframes > 1 && ent->curstate.framerate != 0;
 
 	const int vertices = SPS_BodyEntries( hdr, ent->curstate.body );
 	return vertices > 0 && vertices <= SPGL_MAX_VERTICES ? PROP_WAITING : PROP_MODEL;
@@ -329,7 +352,7 @@ bool StaticPropsDraw_Add( int id, cl_entity_t *ent, bool sky, const float *mins,
 	{
 		if ( id >= s_iHighest )
 			s_iHighest = id + 1;
-		d->state = PropState( ent );
+		d->state = PropState( ent, &d->animated );
 		d->measured = false;
 		d->outside.clear();
 		d->lit = d->colors = d->dynamic = d->added = false;
@@ -348,13 +371,19 @@ bool StaticPropsDraw_Add( int id, cl_entity_t *ent, bool sky, const float *mins,
 
 void StaticPropsDraw_End( void )
 {
-	if ( !s_iList )
+	// the engine calls the studio renderer for a studio model. Without a prop the entity is still where the monsters and
+	// players are drawn
+	const cl_entity_t *first = s_iList ? s_Draw[ s_List[0] ].ent : NULL;
+	model_t *model = first ? first->model : ( s_bActive ? StudioBuffers_AnyModel() : NULL );
+	if ( !model )
 		return;
-	const cl_entity_t *first = s_Draw[ s_List[0] ].ent;
 	s_ListEntity = cl_entity_t();
-	s_ListEntity.model = first->model;	// the engine calls the studio renderer for a studio model
-	VectorCopy( first->origin, s_ListEntity.origin );
-	VectorCopy( first->origin, s_ListEntity.curstate.origin );
+	s_ListEntity.model = model;
+	if ( first )
+	{
+		VectorCopy( first->origin, s_ListEntity.origin );
+		VectorCopy( first->origin, s_ListEntity.curstate.origin );
+	}
 	s_ListEntity.curstate.solid = SOLID_NOT;
 	s_ListEntity.curstate.movetype = MOVETYPE_NONE;
 	s_ListEntity.curstate.iuser3 = LIST_ENT_TAG;
@@ -505,6 +534,8 @@ bool CStudioModelRenderer::StudioBuildStaticProp( struct static_draw_t *d )
 	d->baked = StaticProps_BakedLight( d->ent, hdr ) != NULL;
 	int triangles;
 	const int meshes = StudioMeasureStaticProp( d, texhdr, &triangles );
+	if ( d->animated )
+		return StudioBuildMovingProp( d, texhdr );
 
 	static std::vector<unsigned short> indices;
 	static std::vector<sps_group_t> groups;
@@ -527,6 +558,38 @@ bool CStudioModelRenderer::StudioBuildStaticProp( struct static_draw_t *d )
 
 	SPS_BoxAround( s_Vertices, d->vertices, SPGL_VERTEX_FLOATS, *m_protationmatrix, &d->box );
 	d->colors = false;
+	return true;
+}
+
+// The same for an animated prop: its texture coordinates and triangles
+bool CStudioModelRenderer::StudioBuildMovingProp( struct static_draw_t *d, const studiohdr_t *texhdr )
+{
+	if ( d->baked )
+		return false;	// lit in one pose (StudioDrawBakedProp)
+	spm_prop_t *p = new spm_prop_t;
+	const int body = d->ent->curstate.body, skin = d->ent->curstate.skin;
+	if ( !SPM_Build( m_pStudioHeader, texhdr, body, skin, p ) || p->indices.empty() ||
+		!StaticPropsGL_Alloc( (int)p->shade.size(), (int)p->indices.size(), &d->place ) )
+	{
+		delete p;
+		return false;
+	}
+	const int vertices = (int)p->shade.size();
+	for ( int i = 0; i < vertices; i++ )
+	{
+		float *v = s_Vertices + i * SPGL_VERTEX_FLOATS;
+		v[0] = v[1] = v[2] = 0;	// not used
+		v[3] = p->coords[ i * 2 ];
+		v[4] = p->coords[ i * 2 + 1 ];
+	}
+	StaticPropsGL_SetGeometry( &d->place, s_Vertices, vertices, &p->indices[0], (int)p->indices.size() );
+	const mstudiotexture_t *tex = (mstudiotexture_t *)( (byte *)texhdr + texhdr->textureindex );
+	d->groups = p->groups;
+	for ( size_t i = 0; i < d->groups.size(); i++ )
+		d->groups[i].texture = (unsigned int)tex[ d->groups[i].texture ].index;
+	d->vertices = vertices;
+	d->moving = p;
+	d->engineLight = p->engineLight;
 	return true;
 }
 
@@ -667,6 +730,81 @@ bool CStudioModelRenderer::StudioLightStaticProp( struct static_draw_t *d, bool 
 	return style && still;
 }
 
+//--------------------------------------------------------- animated props
+
+static std::vector<float> s_Points;	// the vertices of the view's animated props
+
+// An animated prop as it is now: the vertices of its parts in the view go to s_Points, from number *points on, which
+// then counts the prop's too, and new colors to the buffer. False: the view shows nothing of it.
+bool CStudioModelRenderer::StudioPoseMovingProp( struct static_draw_t *d, const struct static_prop_gamma_t &gamma, const float planes[5][4], int *points )
+{
+	spm_prop_t *p = d->moving;
+	if ( !StudioStaticPropPose( d->ent ) )
+		return false;
+	bool chrome = false;	// sent by hand, whole
+	for ( size_t i = 0; i < d->groups.size(); i++ )
+		chrome |= d->groups[i].chrome;
+	if ( !SPM_Cull( p, *m_pbonetransform, planes ) && !chrome )
+		return false;
+
+	d->points = *points;
+	*points += d->vertices;
+	if ( s_Points.size() < (size_t)*points * SPGL_POINT_FLOATS )
+		s_Points.resize( (size_t)*points * SPGL_POINT_FLOATS );
+	SPM_Points( p, *m_pbonetransform, &s_Points[ d->points * SPGL_POINT_FLOATS ] );
+
+	const spm_light_t light = { gamma.model, gamma.made, d->ambient, d->shade, d->color, d->lightvec };
+	for ( size_t i = 0; i < p->blocks.size(); i++ )
+	{
+		spm_block_t *b = &p->blocks[i];
+		if ( p->seen[ b->part ] && SPM_Colors( p, b, *m_plighttransform, &light, s_Colors ) )
+		{
+			StaticPropsGL_SetColorsAt( &d->place, b->vertex, s_Colors, b->vertices );
+			TEST_COUNT( s_iTestColors );
+		}
+	}
+	return true;
+}
+
+// What StudioPoseMovingProp worked out, into the buffer: the vertices that lie together in one go
+static void SetPoints( const static_draw_t *d )
+{
+	const spm_prop_t *p = d->moving;
+	for ( size_t i = 0; i < p->blocks.size(); )
+	{
+		if ( !p->seen[ p->blocks[i].part ] )
+		{
+			i++;
+			continue;
+		}
+		const int first = p->blocks[i].vertex;
+		int end = first;
+		for ( ; i < p->blocks.size() && p->seen[ p->blocks[i].part ]; i++ )
+			end = p->blocks[i].vertex + p->blocks[i].vertices;
+		StaticPropsGL_SetPoints( d->points + first, &s_Points[ ( d->points + first ) * SPGL_POINT_FLOATS ], end - first );
+	}
+}
+
+void CStudioModelRenderer::StudioDrawMovingProp( struct static_draw_t *d )
+{
+	static std::vector<int> first, count;
+	first.resize( d->moving->runs.size() + 1 );
+	count.resize( d->moving->runs.size() + 1 );
+	for ( size_t i = 0; i < d->groups.size(); i++ )
+	{
+		const sps_group_t *group = &d->groups[i];
+		const int ranges = group->chrome ? 0 : SPM_Ranges( d->moving, (int)i, &first[0], &count[0] );
+		if ( !ranges && !group->chrome )
+			continue;
+		StaticPropsGL_SetState( group );
+		if ( group->chrome )
+			StudioDrawStaticChrome( d, group, false );
+		else
+			StaticPropsGL_DrawMoving( &d->place, d->points, &first[0], &count[0], ranges );
+		TEST_COUNT( s_iTestDraws );
+	}
+}
+
 //--------------------------------------------------------- drawing
 
 // Does the view being drawn show the prop? By its zones, its draw distance and the box around it against the view's PVS,
@@ -791,6 +929,8 @@ void CStudioModelRenderer::StudioDrawStaticMirrors( struct static_draw_t *d, uns
 int CStudioModelRenderer::StudioDrawStaticProps( int flags )
 {
 	cl_entity_t *list = IEngineStudio.GetCurrentEntity();
+	if ( flags & STUDIO_RENDER )
+		StudioBuffers_ViewEnd();	// the monsters and players
 	if ( !( flags & STUDIO_RENDER ) || !s_iList )
 		return 0;
 
@@ -824,7 +964,8 @@ int CStudioModelRenderer::StudioDrawStaticProps( int flags )
 			if ( d->state == PROP_BUILT )
 			{
 				StudioLightStaticProp( d, DynamicLightOn( d->ent ) );
-				StudioColorStaticProp( d, gamma );
+				if ( !d->moving )
+					StudioColorStaticProp( d, gamma );
 			}
 		}
 		else if ( d->state == PROP_MODEL && !d->measured && s_iBuild > 0 )
@@ -844,15 +985,21 @@ int CStudioModelRenderer::StudioDrawStaticProps( int flags )
 		static_shown_t *v = &s_Shown[ shown ];
 		v->id = id;
 		v->mirrors = 0;
-		if ( d->state != PROP_BUILT || EntityLightAt( d->ent->origin ) )
+		bool model = d->state != PROP_BUILT || EntityLightAt( d->ent->origin );
+		for ( int k = 0; k < mirrors && d->moving && !model; k++ )
+			model = Mirror_Reflects( Mirror_Get( k ), d->ent->origin, m_vRenderOrigin );
+#ifdef SBO_TEST_COMMANDS
+		model |= d->moving && s_iTestMode == 2;
+#endif
+		if ( model )
 		{
 			v->model = true;	// StudioDrawModel looks for itself where it is seen
 			shown++;
 			continue;
 		}
 		v->model = false;
-		v->view = !SPS_BoxOutside( planes, &d->box );
-		for ( int k = 0; k < mirrors; k++ )
+		v->view = d->moving || !SPS_BoxOutside( planes, &d->box );
+		for ( int k = 0; k < mirrors && !d->moving; k++ )
 		{
 			const sbo_mirror_t *mirror = Mirror_Get( k );
 			if ( !Mirror_Reflects( mirror, d->ent->origin, m_vRenderOrigin ) )
@@ -876,6 +1023,7 @@ int CStudioModelRenderer::StudioDrawStaticProps( int flags )
 			styles |= StudioLightStaticProp( d, dynamic );
 	}
 
+	int points = 0;	// the vertices of the animated ones
 	for ( int i = 0; i < shown; i++ )
 	{
 		static_shown_t *v = &s_Shown[i];
@@ -886,6 +1034,11 @@ int CStudioModelRenderer::StudioDrawStaticProps( int flags )
 		// the other props that this light style lights change in the same frame
 		if ( styles && d->lightTime != m_clTime )
 			StudioLightStaticProp( d, false );
+		if ( d->moving )
+		{
+			v->view = StudioPoseMovingProp( d, gamma, planes, &points );
+			continue;
+		}
 		if ( d->baked )
 		{
 			float ambient, shade;
@@ -895,6 +1048,20 @@ int CStudioModelRenderer::StudioDrawStaticProps( int flags )
 		}
 		if ( !v->model && ( !d->colors || d->gamma != gamma.made ) )
 			StudioColorStaticProp( d, gamma );
+	}
+	if ( points )
+	{
+		const bool room = StaticPropsGL_StartPoints( points );
+		for ( int i = 0; i < shown; i++ )
+		{
+			static_shown_t *v = &s_Shown[i];
+			if ( v->model || !v->view || !s_Draw[ v->id ].moving )
+				continue;
+			if ( room )
+				SetPoints( &s_Draw[ v->id ] );
+			else
+				v->model = true;
+		}
 	}
 
 	TEST_COUNT( s_iTestViews );
@@ -913,11 +1080,16 @@ int CStudioModelRenderer::StudioDrawStaticProps( int flags )
 			continue;
 		}
 
+		if ( !v->view && !v->mirrors )
+			continue;
 		BuffersBegin();
 		( *m_pModelsDrawn )++;
 		if ( v->view )
 		{
-			StudioDrawStaticProp( d );
+			if ( d->moving )
+				StudioDrawMovingProp( d );
+			else
+				StudioDrawStaticProp( d );
 			TEST_COUNT( s_iTestBuffers );
 		}
 		if ( v->mirrors )

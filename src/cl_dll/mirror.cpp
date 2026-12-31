@@ -21,6 +21,7 @@
 #include "com_model.h"	// model_t type (sprites)
 #include "r_efx.h"		// TEMPENTITY
 #include "mirror.h"
+#include "camera_feed.h"
 #include "mirror_gl.h"
 #include "triangleapi.h"
 #include "r_studioint.h"	// IEngineStudio.GetViewInfo: the view being drawn
@@ -47,6 +48,7 @@ static int			s_iMirrors = 0;
 static cl_entity_t	s_PlayerCopy;			// the view player's entity, for his reflection in first person
 static int			s_iPlayerCopyIndex = 0;	// his index, 0 = no copy this frame
 static int			s_fPlayerCopyLocal = 0;	// the copy is the local player (not the player watched in eye)
+static bool s_fPlayerCopyReflected = false;	// a mirror near him shows him
 
 static float		s_vecLocalOrigin[3];		// the local player's predicted origin and view angles (Mirror_SetLocalView)
 static float		s_vecLocalAngles[3];
@@ -201,13 +203,16 @@ void Mirror_CreateEntities( void )
 {
 	s_iPlayerCopyIndex = 0;
 
-	if ( !s_iMirrors )
-	{
-		s_iSpriteEnts = 0;
-		return;
-	}
+	// a camera's picture in this frame shows him too (camera_feed.cpp)
+	const bool fFeed = CameraFeed_NeedsBody();
 
-	Mirror_CreateSpriteCopies();
+	if ( !s_iMirrors )
+		s_iSpriteEnts = 0;
+	else
+		Mirror_CreateSpriteCopies();
+
+	if ( !s_iMirrors && !fFeed )
+		return;
 
 	// third person (or a spectator's chase view of himself): the engine draws the player, his reflections with him
 	if ( CL_IsThirdPerson() )
@@ -248,13 +253,14 @@ void Mirror_CreateEntities( void )
 		if ( s_Mirrors[i].drawPlayers && Mirror_Reflects( &s_Mirrors[i], pPlayer->origin, pPlayer->origin ) )
 			break;
 	}
-	if ( i == s_iMirrors )
+	s_fPlayerCopyReflected = ( i < s_iMirrors );
+	if ( !s_fPlayerCopyReflected && !fFeed )
 		return;
 
-	// a plain entity for the engine (index 0, not a player): it hands it to StudioDrawModel, which recognises it
-	// (Mirror_PlayerCopyIndex) and draws the player's reflections from his player state
+	// a plain entity for the engine (not a player): it hands it to StudioDrawModel, which recognises it
+	// (Mirror_PlayerCopyIndex) and draws the player's reflections from his player state. It keeps his index: what
+	// follows him is drawn with the entity of that index in the engine's list, and he is not in it himself
 	s_PlayerCopy = *pPlayer;
-	s_PlayerCopy.index = 0;
 	s_PlayerCopy.player = 0;
 
 	gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, &s_PlayerCopy );
@@ -291,9 +297,19 @@ int Mirror_PlayerCopyPredicted( float *origin, float *angles )
 	return 1;
 }
 
+bool Mirror_PlayerCopyReflected( void )
+{
+	return s_fPlayerCopyReflected;
+}
+
 int Mirror_PlayerCopyIndex( const struct cl_entity_s *ent )
 {
 	return ( s_iPlayerCopyIndex && ent == &s_PlayerCopy ) ? s_iPlayerCopyIndex : 0;
+}
+
+bool Mirror_FollowsPlayerCopy( const struct cl_entity_s *ent )
+{
+	return s_iPlayerCopyIndex && ent->curstate.movetype == MOVETYPE_FOLLOW && ent->curstate.aiment == s_iPlayerCopyIndex;
 }
 
 //=========================================================

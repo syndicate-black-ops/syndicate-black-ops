@@ -26,6 +26,7 @@
 #include "parsemsg.h"
 #include "viewport.h"
 #include "view.h"	// SoHL env_sky: EnvSky_Reset
+#include "camera_feed.h"
 
 #include "demo.h"
 #include "demo_api.h"
@@ -499,6 +500,7 @@ void CHud :: Init( void )
 	m_Health.Init();
 	SboHud_InitChat();	// VGUI2 chat, or m_SayText as fallback
 	WorldScreen_Init();	// SBO 2.0: world screens (vgui_screen)
+	CameraFeed_Init();
 	m_Spectator.Init();
 	m_Geiger.Init();
 	m_Train.Init();
@@ -695,7 +697,8 @@ void CHud :: VidInit( void )
 	DLights_Reset();	// SBO 2.0: env_dlight: a new map has none until the server sends them
 	LightOrigin_Reset();	// SBO 2.0: info_light_origin: none until the server sends them
 	StaticProps_Reset();	// SBO 2.0: env_static: a new map has none until the server sends them
-	MapMusic_Reset();	// SBO 2.0: ambient_music: the engine stops the MP3 at a level load; the next state runs
+	CameraFeed_Reset();
+	MapMusic_Reset();	// SBO 2.0: ambient_music: the server's next state is run whatever it is
 	Video_Reset();		// SBO 2.0: game_playvideo: a new map or server stops a video
 	MoverPrediction_Reset();	// SBO 2.0: mover prediction: nothing carried over from the last map
 

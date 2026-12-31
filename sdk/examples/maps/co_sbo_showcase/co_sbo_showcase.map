@@ -4405,7 +4405,7 @@
 "origin" "-432 -1000 232"
 "targetname" "about_box"
 "title" "SBO 2.0.0 Showcase"
-"message" "This map shows what is new in Syndicate Black Ops 2.0.0.\n\nLabels: point_worldtext, text drawn in the world.\nMaterials: footsteps and impacts differ by surface.\nAurora particles (env_particle): smoke, sparks, fire, fireflies.\nLight styles: flicker, pulse, power failure (trigger_lightstyle).\nFades: a crate fades out, in and to a ghost (env_render).\nModel scale: big and tiny models, smooth growing (env_render), random 3x monsters to fight.\nWashroom: mirrors on a wall and a floor (env_mirror).\nApache: a helicopter fires real rockets at you from its yard.\nCourtyard: 3D sky, rain and snow, grass, jump pads, safe falls.\nDay / night (global_light_control), map fog on / off and a fog zone.\n\nGoal: climb the courtyard tower and press the button: a 10 s countdown (game_timer), then the mission ends."
+"message" "This map shows what is new in Syndicate Black Ops 2.0.0. Follow the route through the north door, and the signs in each room tell you what you see and which entities make it.\n\nInside, you walk over floors that sound and break differently, past particle effects and lights that flicker or fail. You can fade a crate, grow monsters to three times their size and fight them, watch a helicopter fire rockets at you, and see yourself in the washroom mirror.\n\nThe route ends in a courtyard under a 3D sky with rain, snow, grass and jump pads. Buttons there switch between day and night and turn the fog on and off.\n\nTo complete the mission, climb the courtyard tower and press the button on top. The mission ends after a 10 second countdown."
 "distance" "0"
 }
 {

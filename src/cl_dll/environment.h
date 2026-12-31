@@ -56,6 +56,7 @@ struct WeatherData
 	Vector absmax;
 
 	float updateTime;
+	mutable float spawnTime = -1.0f;	// SBO 2.4: the client time it last made particles
 
 	// SBO 2.0: the server's wind_x / wind_y (units per second; used with WEATHER_FIXED_WIND) and wind_rand_x /
 	// wind_rand_y (0: no spread)
@@ -139,6 +140,7 @@ public:
 	void Reset();
 	void Clear();
 	void Update();
+	void UpdateView(const Vector& vecOrigin, float elapsed);	// SBO 2.4: in a camera's view (camera_feed.cpp)
 	void RestoreWeather();
 
 	int MsgFunc_ReceiveW(const char *pszName, int iSize, void *pbuf);

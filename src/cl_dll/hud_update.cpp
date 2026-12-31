@@ -19,6 +19,7 @@
 #include <math.h>
 #include "hud.h"
 #include "cl_util.h"
+#include "camera_feed.h"
 #include <stdlib.h>
 #include <memory.h>
 
@@ -41,7 +42,8 @@ int CHud::UpdateClientData(client_data_t *cdata, float time)
 
 	Think();
 
-	cdata->fov = m_iRenderFOV;	// SBO 2.0: m_iFOV, except for a spectator over a map overview (CHud::Think)
+	// SBO 2.0: m_iFOV, except for a spectator over a map overview (CHud::Think)
+	cdata->fov = CameraFeed_FrameFOV( m_iRenderFOV );
 	
 	v_idlescale = m_iConcussionEffect;
 

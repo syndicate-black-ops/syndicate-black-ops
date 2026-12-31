@@ -17,6 +17,7 @@
 
 #include "colorcorrection_gl.h"
 #include "colorcorrection_core.h"
+#include "camera_feed.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -509,6 +510,7 @@ bool ColorCorrGL_GetViewport(int vp[4])
 		return false;
 	CGLint v[4] = { 0, 0, 0, 0 };
 	qgl.GetIntegerv(CGL_VIEWPORT, v);
+	CameraFeed_WindowPart(v);
 	for (int i = 0; i < 4; i++)
 		vp[i] = v[i];
 	return v[2] > 0 && v[3] > 0;

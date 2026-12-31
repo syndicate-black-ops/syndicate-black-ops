@@ -62,7 +62,7 @@ static int s_Record[ STATICPROP_MAX_PROPS ];	// index in s_Recs per prop id, -1 
 static vlt_prop_t s_Recs[ STATICPROP_MAX_PROPS ];
 
 // the texture headers of models with a <model>T.mdl (StaticPropLight_TextureHeader)
-#define BAKED_TEXHDR_CACHE	64
+#define BAKED_TEXHDR_CACHE	128
 static struct { model_t *model; model_t *texmodel; } s_TexHdr[ BAKED_TEXHDR_CACHE ];
 static int s_iTexHdr;
 

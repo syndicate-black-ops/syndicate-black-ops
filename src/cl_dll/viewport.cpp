@@ -35,6 +35,7 @@
 #include "vgui2/vgui2_api.h"
 #include "vgui2/sbo_menu_proxy.h"
 #include "vgui2/sbo_command_menu.h"
+#include "vgui2/sbo_server_menu.h"
 
 extern int g_iVisibleMouse;
 int g_iPlayerClass;
@@ -141,6 +142,7 @@ void TeamFortressViewport::Initialize( void )
 	}
 
 	// Make sure all menus are hidden
+	ServerMenu_DropWaiting();	// a server menu waiting for the game's own menu to close: the old map's
 	HideVGUIMenu();
 	HideCommandMenu();
 
@@ -461,12 +463,13 @@ CViewportMenu* TeamFortressViewport::CreateTextWindow( int iTextToShow )
 		else
 		{
 			const char *level = gEngfuncs.pfnGetLevelName();
-			if (!level)
+			if (!level || !level[0])	// SBO: "" without a map ("showbriefing" in the main menu)
 				return NULL;
 
 			strcpy( sz, level );
 			char *ch = strchr( sz, '.' );
-			*ch = '\0';
+			if ( ch )
+				*ch = '\0';
 			strcat( sz, ".txt" );
 
 			// pull out the map name
@@ -586,12 +589,12 @@ void TeamFortressViewport::ShowVGUIMenu( int iMenu )
 	if ( gHUD.m_iIntermission && iMenu != MENU_INTRO )
 		return;
 
-	// SBO 2.0: server menus (docs/SERVER_MENUS.md): one is never queued behind another menu (the plugin opens it
-	// again), and every other menu takes the screen from it (the client tells the server it closed)
+	// SBO 2.0: server menus (docs/SERVER_MENUS.md): one is never queued behind another menu (ServerMenu_Frame opens
+	// it), and every other menu takes the screen from it (it comes back when that one is closed)
 	if ( iMenu == MENU_SERVERMENU && m_pCurrentMenu )
 		return;
-	if ( iMenu != MENU_SERVERMENU && m_pCurrentMenu && m_pCurrentMenu->GetMenuID() == MENU_SERVERMENU )
-		HideTopMenu();
+	if ( iMenu != MENU_SERVERMENU )
+		ServerMenu_GiveWay();
 
 	// Don't create one if it's already in the list
 	if (m_pCurrentMenu)
@@ -964,6 +967,11 @@ int	TeamFortressViewport::KeyInput( int down, int keynum, const char *pszCurrent
 	if ( keynum == K_SHIFT )
 		s_bShift = down != 0;
 
+	// the key that closed a text window, until it is let go: its repeats are not for the server menu that opens next
+	static int s_iCloseKey = 0;
+	if ( !down && keynum == s_iCloseKey )
+		s_iCloseKey = 0;
+
 	// Open Text Window?
 	if (m_pCurrentMenu && gEngfuncs.Con_IsVisible() == false)
 	{
@@ -973,6 +981,9 @@ int	TeamFortressViewport::KeyInput( int down, int keynum, const char *pszCurrent
 		// Esc comes through the viewport's menu Esc guard: the engine opens GameUI first); the other keys stay the player's
 		if ( iMenuID == MENU_SERVERMENU && down )
 		{
+			if ( keynum == s_iCloseKey )
+				return 0;
+
 			int key = 0;
 			switch ( keynum )
 			{
@@ -1016,6 +1027,7 @@ int	TeamFortressViewport::KeyInput( int down, int keynum, const char *pszCurrent
 		{
 			if ( iMenuID == MENU_MAPBRIEFING || iMenuID == MENU_INTRO || iMenuID == MENU_CLASSHELP )
 			{
+				s_iCloseKey = keynum;
 				HideTopMenu();
 				return 0;
 			}

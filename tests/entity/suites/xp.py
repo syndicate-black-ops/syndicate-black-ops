@@ -248,7 +248,7 @@ def medikit_levels(t, player, n):
         t.wait(0.1)
         t.kv(player, 'health', '10')
         t.move(player, 0, 0, 3, '+attack2')
-        t.wait(8.5)     # the medikit's heal delay (CMedikit::SecondaryAttack: 4 s; a fake client's weapon clock runs slow)
+        t.wait(8.5)     # the medikit's heal delay (CMedikit::SecondaryAttack: 4 s), with room
 
 
 def medikit_self_ready(t, player, level):

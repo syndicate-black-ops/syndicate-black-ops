@@ -1,4 +1,5 @@
 # tool	check	file	message (digits as N)	count	reason -- triaged findings (false alarms and style). New warnings only are reported. A new false alarm: add its line with a reason; a real bug: fix it, never add it here. Regenerate with report.py --update-baseline only after triage (reasons are kept).
+clang	-Wcomma	src/cl_dll/camera_feed.cpp	possible misuse of comma operator here	1	two assignments in one statement, intended
 clang	-Wcomma	src/cl_dll/statusbar.cpp	possible misuse of comma operator here	6	comma-separated assignments on one line, intended
 clang	-Wcomma	src/cl_dll/updater/updater_install.cpp	possible misuse of comma operator here	2	comma-separated assignments on one line, intended
 clang	-Wcomma	src/cl_dll/util_vector.h	possible misuse of comma operator here	1	
@@ -26,6 +27,7 @@ clang	-Wconditional-uninitialized	src/dlls/nodes.cpp	variable 'iCapMask' may be 
 clang	-Wconditional-uninitialized	src/dlls/nodes.cpp	variable 'iHullMask' may be uninitialized when used here	1	
 clang	-Wconditional-uninitialized	src/dlls/nodes.cpp	variable 'jCode' may be uninitialized when used here	1	
 clang	-Wconditional-uninitialized	src/dlls/nodes.cpp	variable 'kCode' may be uninitialized when used here	1	
+clang	-Wconditional-uninitialized	src/dlls/point_camera.cpp	variable 'dist' may be uninitialized when used here	1	CVGuiScreen::CameraPlace sets it before it returns a camera; without one the loop goes on
 clang	-Wconditional-uninitialized	src/dlls/sound.cpp	variable 'ipick' may be uninitialized when used here	1	
 clang	-Wdelete-non-abstract-non-virtual-dtor	src/cl_dll/particules.cpp	delete called on non-final 'CParticulesEmetteur' that has virtual functions but non-virtual destructor	3	
 clang	-Wdelete-non-abstract-non-virtual-dtor	src/cl_dll/particules.cpp	delete called on non-final 'CSmokeEmit' that has virtual functions but non-virtual destructor	3	
@@ -146,9 +148,12 @@ clang-tidy	bugprone-parent-virtual-call	src/dlls/werewolf_hunter.cpp	qualified n
 clang-tidy	bugprone-signed-char-misuse	src/cl_dll/parsemsg.cpp	'signed char' to 'int' conversion; consider casting to 'unsigned char' first.	1	
 clang-tidy	bugprone-signed-char-misuse	src/dlls/lights.cpp	'signed char' to 'int' conversion; consider casting to 'unsigned char' first.	2	
 clang-tidy	bugprone-signed-char-misuse	src/dlls/multiplay_gamerules.cpp	'signed char' to 'int' conversion; consider casting to 'unsigned char' first.	3	
+clang-tidy	bugprone-signed-char-misuse	src/dlls/nodes.cpp	'signed char' to 'int' conversion; consider casting to 'unsigned char' first.	2	route codes are signed (a sequence is below 0), a link number is checked against 0 and the number of links before it is used
 clang-tidy	bugprone-sizeof-expression	src/cl_dll/vgui2/stb_image.h	suspicious usage of 'sizeof()' on an expression of pointer type	2	third-party stb_image.h
 clang-tidy	bugprone-suspicious-include	src/cl_dll/video/stb_vorbis_impl.c	suspicious #include of file with '.c' extension	1	stb_vorbis compiled as a single-file library, intended
 clang-tidy	bugprone-suspicious-include	src/cl_dll/video/video_decoder.cpp	suspicious #include of file with '.c' extension	1	stb_vorbis compiled as a single-file library, intended
+clang-tidy	bugprone-suspicious-memory-comparison	src/cl_dll/GameStudioModelRenderer.cpp	comparing object representation of type 'Vector' which does not have a unique object representation; consider comparing the members of the object manually	1	asks whether the bytes changed, to put them back; -0.0 against 0.0 only costs a copy
+clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/GameStudioModelRenderer.cpp	function 'memcmp' is called without explicitly comparing result	1	used as true = different, intended
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/aurora/particlemgr.cpp	function 'strcasecmp' is called without explicitly comparing result	1	
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/death.cpp	function 'strcmp' is called without explicitly comparing result	1	
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/discord/discord_rpc.cpp	function 'strcmp' is called without explicitly comparing result	1	
@@ -160,14 +165,19 @@ clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/inventory_core.cpp	func
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/materials.cpp	function 'strcmp' is called without explicitly comparing result	1	strcmp result used as "differs": checked, conditions correct
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/objecthint.cpp	function 'strncmp' is called without explicitly comparing result	1	strcmp result used as "differs": checked, conditions correct
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/overlay.cpp	function 'strcasecmp' is called without explicitly comparing result	1	strcmp used as "differs"; condition read and correct
+clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/static_prop_preload.h	function 'strcmp' is called without explicitly comparing result	1	used as true = different, intended
+clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/static_prop_preload.h	function 'strncmp' is called without explicitly comparing result	1	used as true = different, intended
+clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/static_props.cpp	function 'strcmp' is called without explicitly comparing result	1	used as true = different, intended
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/static_props_light.cpp	function 'strcasecmp' is called without explicitly comparing result	1	used as true = different, intended
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/static_props_light_file.cpp	function 'memcmp' is called without explicitly comparing result	1	used as true = different, intended
+clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/studio_buffers.cpp	function 'memcmp' is called without explicitly comparing result	1	used as true = different, intended
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/vgui2/hud_deathnotice.cpp	function 'strncmp' is called without explicitly comparing result	1	strcmp result used as "differs": checked, conditions correct
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/vgui2/hud_game_timer.cpp	function 'strcmp' is called without explicitly comparing result	1	
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/vgui2/sbo_loadout_menu.cpp	function 'strcmp' is called without explicitly comparing result	1	strcmp result used as "differs": checked, conditions correct
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/vgui2/sbo_options_window.cpp	function 'strcmp' is called without explicitly comparing result	1	strcmp result used as "differs": checked, conditions correct
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/vgui2/sbo_spectator_info.cpp	function 'memcmp' is called without explicitly comparing result	1	
 clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/vgui2/sbo_text_scheme.cpp	function 'strcasecmp' is called without explicitly comparing result	1	
+clang-tidy	bugprone-suspicious-string-compare	src/cl_dll/vgui2/world_screen_corners.h	function 'strncmp' is called without explicitly comparing result	1	used as true = different, intended
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/client.cpp	function 'strcmp' is called without explicitly comparing result	2	strcmp used as "differs"; condition read and correct
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/client_info.cpp	function 'strcmp' is called without explicitly comparing result	1	strcmp used as "differs"; condition read and correct
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/env_dlight.cpp	function 'strcmp' is called without explicitly comparing result	1	strcmp used as "differs"; condition read and correct
@@ -191,6 +201,7 @@ clang-tidy	bugprone-suspicious-string-compare	src/dlls/movewith.cpp	function 'st
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/multiplay_gamerules.cpp	function 'strcasecmp' is called without explicitly comparing result	1	
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/objecthint.cpp	function 'strcasecmp' is called without explicitly comparing result	1	strcmp result used as "differs": checked, conditions correct
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/player.cpp	function 'strcmp' is called without explicitly comparing result	2	
+clang-tidy	bugprone-suspicious-string-compare	src/dlls/point_camera.cpp	function 'strcasecmp' is called without explicitly comparing result	3	stricmp used as "differs"; condition read and correct
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/sbo_test.cpp	function 'strcasecmp' is called without explicitly comparing result	1	strcmp used as "differs"; condition read and correct
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/sbo_test.cpp	function 'strncmp' is called without explicitly comparing result	9	strcmp result used as "differs": checked, conditions correct
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/sequence.cpp	function 'strcasecmp' is called without explicitly comparing result	1	
@@ -199,7 +210,7 @@ clang-tidy	bugprone-suspicious-string-compare	src/dlls/sound.cpp	function 'strnc
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/state_logic.cpp	function 'strcasecmp' is called without explicitly comparing result	1	strcmp used as "differs"; condition read and correct
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/trigger_entity_iterator.cpp	function 'strcmp' is called without explicitly comparing result	2	
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/trigger_sequence.cpp	function 'strcmp' is called without explicitly comparing result	3	
-clang-tidy	bugprone-suspicious-string-compare	src/dlls/vgui_screen.cpp	function 'strcasecmp' is called without explicitly comparing result	1	used as true = different, intended
+clang-tidy	bugprone-suspicious-string-compare	src/dlls/vgui_screen.cpp	function 'strcasecmp' is called without explicitly comparing result	2	used as true = different, intended
 clang-tidy	bugprone-too-small-loop-variable	src/dlls/util.cpp	loop variable has narrower type 'unsigned short' than iteration's upper bound 'int'	2	
 clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/StudioModelRenderer.cpp	undefined behavior, destination object type 'Vector[N]' is not TriviallyCopyable	2	
 clang-tidy	bugprone-undefined-memory-manipulation	src/cl_dll/StudioModelRenderer.cpp	undefined behavior, destination object type 'alight_t' (aka 'alight_s') is not TriviallyCopyable	1	
@@ -238,7 +249,7 @@ clang-tidy	bugprone-undefined-memory-manipulation	src/dlls/movewith.cpp	undefine
 clang-tidy	bugprone-undefined-memory-manipulation	src/dlls/movewith.cpp	undefined behavior, destination object type 'MoveWithNode' is not TriviallyCopyable	1	memset / memcpy of plain structs, no std:: members, quiet check
 clang-tidy	bugprone-undefined-memory-manipulation	src/dlls/movewith.cpp	undefined behavior, destination object type 'MoveWithRoot' is not TriviallyCopyable	2	memset / memcpy of plain structs, no std:: members, quiet check
 clang-tidy	bugprone-undefined-memory-manipulation	src/dlls/movewith.cpp	undefined behavior, destination object type 'MoveWithRoot[N]' is not TriviallyCopyable	1	memset / memcpy of plain structs, no std:: members, quiet check
-clang-tidy	bugprone-undefined-memory-manipulation	src/dlls/nodes.cpp	undefined behavior, destination object type 'CACHE_ENTRY[N]' is not TriviallyCopyable	1	
+clang-tidy	bugprone-undefined-memory-manipulation	src/dlls/nodes.cpp	undefined behavior, destination object type 'CACHE_ENTRY[N]' is not TriviallyCopyable	2	
 clang-tidy	bugprone-undefined-memory-manipulation	src/dlls/nodes.cpp	undefined behavior, destination object type 'CGraph' is not TriviallyCopyable	1	
 clang-tidy	bugprone-undefined-memory-manipulation	src/dlls/nodes.cpp	undefined behavior, destination object type 'CNode' is not TriviallyCopyable	1	
 clang-tidy	bugprone-undefined-memory-manipulation	src/dlls/point_worldtext.cpp	undefined behavior, destination object type 'worldtext_t[N]' is not TriviallyCopyable	1	
@@ -303,6 +314,7 @@ clang-tidy	cert-err34-c	src/dlls/bmodels.cpp	'atoi' used to convert a string to 
 clang-tidy	cert-err34-c	src/dlls/br.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	
 clang-tidy	cert-err34-c	src/dlls/buttons.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	8	atoi/atof on key values: SDK KeyValue idiom
 clang-tidy	cert-err34-c	src/dlls/buttons.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	9	atoi/atof on key values: SDK KeyValue idiom
+clang-tidy	cert-err34-c	src/dlls/chat_typing.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	0 for text that is no number: not typing
 clang-tidy	cert-err34-c	src/dlls/cheat_commands.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	2	atoi on key values / text (SDK KeyValue idiom), quiet check
 clang-tidy	cert-err34-c	src/dlls/cheat_commands.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	5	atoi on key values / text (SDK KeyValue idiom), quiet check
 clang-tidy	cert-err34-c	src/dlls/client.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	5	
@@ -399,8 +411,8 @@ clang-tidy	cert-err34-c	src/dlls/player_calc_ratio.cpp	'atoi' used to convert a 
 clang-tidy	cert-err34-c	src/dlls/point_worldtext.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	3	
 clang-tidy	cert-err34-c	src/dlls/point_worldtext.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	3	
 clang-tidy	cert-err34-c	src/dlls/point_worldtext.cpp	'sscanf' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	
-clang-tidy	cert-err34-c	src/dlls/sbo_test.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	16	atoi/atof on key values: SDK KeyValue idiom
-clang-tidy	cert-err34-c	src/dlls/sbo_test.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	21	atoi/atof on key values: SDK KeyValue idiom
+clang-tidy	cert-err34-c	src/dlls/sbo_test.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	17	atoi/atof on key values: SDK KeyValue idiom
+clang-tidy	cert-err34-c	src/dlls/sbo_test.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	23	atoi/atof on key values: SDK KeyValue idiom
 clang-tidy	cert-err34-c	src/dlls/sbo_test.cpp	'atol' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	3	
 clang-tidy	cert-err34-c	src/dlls/scientist.cpp	'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead	1	
 clang-tidy	cert-err34-c	src/dlls/scripted.cpp	'atof' used to convert a string to a floating-point value, but function will not report conversion errors; consider using 'strtod' instead	9	atoi/atof on key values: SDK KeyValue idiom
@@ -466,6 +478,7 @@ clang-tidy	clang-analyzer-core.NullDereference	src/dlls/vector.h	Array access (f
 clang-tidy	clang-analyzer-core.UndefinedBinaryOperatorResult	src/cl_dll/entity.cpp	The left operand of '>' is a garbage value due to array index out of bounds	1	
 clang-tidy	clang-analyzer-core.UndefinedBinaryOperatorResult	src/cl_dll/entity.cpp	The right operand of '*' is a garbage value	1	
 clang-tidy	clang-analyzer-core.UndefinedBinaryOperatorResult	src/cl_dll/hl/hl_weapons.cpp	The left operand of '*' is a garbage value	1	
+clang-tidy	clang-analyzer-core.UndefinedBinaryOperatorResult	src/cl_dll/static_props_moving.cpp	The right operand of '*' is a garbage value	1	a bone number comes from the model and is never -1, so vec is set for the first shade
 clang-tidy	clang-analyzer-core.UndefinedBinaryOperatorResult	src/cl_dll/updater/updater_json.cpp	The left operand of '>=' is a garbage value	1	infeasible path: Hex4 sets its result before returning true
 clang-tidy	clang-analyzer-core.UndefinedBinaryOperatorResult	src/dlls/vector.h	The left operand of '*' is a garbage value	2	func_tank TrackTarget: direction is set in the only branch that reaches Length()
 clang-tidy	clang-analyzer-core.UndefinedBinaryOperatorResult	src/dlls/vector.h	The left operand of '+' is a garbage value	1	
@@ -868,6 +881,7 @@ cppcheck	duplInheritedMember	src/dlls/plats.cpp	The class 'CGunTarget' defines m
 cppcheck	duplInheritedMember	src/dlls/plats.cpp	The class 'CTrainSetSpeed' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseEntity'.	1	each class's own m_SaveData save table (SDK pattern)
 cppcheck	duplInheritedMember	src/dlls/player.cpp	The class 'CRevertSaved' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseEntity'.	1	
 cppcheck	duplInheritedMember	src/dlls/player.h	The class 'CBasePlayer' defines member variable with name 'm_lastDamageAmount' also defined in its parent class 'CBaseMonster'.	1	
+cppcheck	duplInheritedMember	src/dlls/point_camera.cpp	The class 'CPointCamera' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseEntity'.	1	the save table of each class, the SDK's pattern
 cppcheck	duplInheritedMember	src/dlls/point_worldtext.cpp	The class 'CPointWorldText' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseEntity'.	1	
 cppcheck	duplInheritedMember	src/dlls/scientist.cpp	The class 'CScientist' defines member function with name 'TalkInit' also defined in its parent class 'CTalkMonster'.	1	
 cppcheck	duplInheritedMember	src/dlls/scientist.cpp	The class 'CScientist' defines member variable with name 'm_SaveData' also defined in its parent class 'CBaseAnimating'.	1	
@@ -1064,6 +1078,8 @@ cppcheck	memsetClassFloat	src/cl_dll/ammohistory.cpp	Using memset() on struct wh
 cppcheck	memsetClassFloat	src/cl_dll/ammohistory.h	Using memset() on struct which contains a floating point number.	1	
 cppcheck	memsetClassFloat	src/cl_dll/aurora/particlesys.cpp	Using memset() on class which contains a floating point number.	2	
 cppcheck	memsetClassFloat	src/cl_dll/aurora/particlesys.cpp	Using memset() on struct which contains a floating point number.	1	
+cppcheck	memsetClassFloat	src/cl_dll/camera_feed.cpp	Using memset() on class which contains a floating point number.	2	plain structs; zero bytes are 0.0
+cppcheck	memsetClassFloat	src/cl_dll/camera_feed.cpp	Using memset() on struct which contains a floating point number.	4	plain structs; zero bytes are 0.0
 cppcheck	memsetClassFloat	src/cl_dll/colorcorrection_core.cpp	Using memset() on struct which contains a floating point number.	1	memset to zero of plain structs with floats / Vector (SDK idiom)
 cppcheck	memsetClassFloat	src/cl_dll/death.cpp	Using memset() on struct which contains a floating point number.	2	
 cppcheck	memsetClassFloat	src/cl_dll/dlights.cpp	Using memset() on class which contains a floating point number.	1	memset to zero of plain structs with floats / Vector (SDK idiom)
@@ -1118,7 +1134,9 @@ cppcheck	memsetClassFloat	src/dlls/medikit.cpp	Using memset() on struct which co
 cppcheck	memsetClassFloat	src/dlls/minotaure.cpp	Using memset() on struct which contains a floating point number.	1	
 cppcheck	memsetClassFloat	src/dlls/movewith.cpp	Using memset() on class which contains a floating point number.	5	memset to zero of plain structs with floats / Vector (SDK idiom)
 cppcheck	memsetClassFloat	src/dlls/movewith.cpp	Using memset() on struct which contains a floating point number.	5	memset to zero of plain structs with floats / Vector (SDK idiom)
-cppcheck	memsetClassFloat	src/dlls/nodes.cpp	Using memset() on class which contains a floating point number.	1	
+cppcheck	memsetClassFloat	src/dlls/nodes.cpp	Using memset() on class which contains a floating point number.	2	
+cppcheck	memsetClassFloat	src/dlls/point_camera.cpp	Using memset() on class which contains a floating point number.	1	entity_state_t, a plain struct of the engine; zero bytes are 0.0
+cppcheck	memsetClassFloat	src/dlls/point_camera.cpp	Using memset() on struct which contains a floating point number.	1	entity_state_t, a plain struct of the engine; zero bytes are 0.0
 cppcheck	memsetClassFloat	src/dlls/point_worldtext.cpp	Using memset() on class which contains a floating point number.	1	
 cppcheck	memsetClassFloat	src/dlls/point_worldtext.cpp	Using memset() on struct which contains a floating point number.	1	
 cppcheck	memsetClassFloat	src/dlls/sbo_test.cpp	Using memset() on class which contains a floating point number.	6	zeroing plain structs (floats, Vector, EHANDLE) with memset: SDK idiom
@@ -1146,6 +1164,7 @@ cppcheck	normalCheckLevelMaxBranches	src/cl_dll/aurora/aurora_editor.cpp	Limitin
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/aurora/particlemgr.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/aurora/particlesys.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/break_gibs.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note: analysis depth limit, not a finding
+cppcheck	normalCheckLevelMaxBranches	src/cl_dll/camera_feed.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	a note about cppcheck's own limit
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/colorcorrection.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note (analysis depth limit), not a finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/colorcorrection_core.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note (analysis depth limit), not a finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/colorcorrection_gl.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note (analysis depth limit), not a finding
@@ -1198,8 +1217,10 @@ cppcheck	normalCheckLevelMaxBranches	src/cl_dll/static_props.cpp	Limiting analys
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/static_props_draw.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	note of the tool, no finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/static_props_light.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	note of the tool, no finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/static_props_light_file.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	note of the tool, no finding
+cppcheck	normalCheckLevelMaxBranches	src/cl_dll/static_props_moving.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	a note about cppcheck's own limit
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/static_props_studio.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	note of the tool, no finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/statusbar.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
+cppcheck	normalCheckLevelMaxBranches	src/cl_dll/studio_buffers.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	a note about cppcheck's own limit
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/studio_fullbright_gl.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/text_message.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/tri.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note: analysis depth limit, not a finding
@@ -1303,6 +1324,7 @@ cppcheck	normalCheckLevelMaxBranches	src/dlls/pathcorner.cpp	Limiting analysis o
 cppcheck	normalCheckLevelMaxBranches	src/dlls/plats.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/dlls/player.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/dlls/player_calc_ratio.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note: analysis depth limit, not a finding
+cppcheck	normalCheckLevelMaxBranches	src/dlls/point_camera.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	a note about cppcheck's own limit
 cppcheck	normalCheckLevelMaxBranches	src/dlls/rpg.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note: analysis depth limit, not a finding
 cppcheck	normalCheckLevelMaxBranches	src/dlls/sbo_test.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/dlls/schedule.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
@@ -1566,6 +1588,7 @@ cppcheck	uninitMemberVar	src/cl_dll/StudioModelRenderer.cpp	Member variable 'CSt
 cppcheck	uninitMemberVar	src/cl_dll/StudioModelRenderer.cpp	Member variable 'CStudioModelRenderer::m_fSoftwareXScale' is not initialized in the constructor.	1	
 cppcheck	uninitMemberVar	src/cl_dll/StudioModelRenderer.cpp	Member variable 'CStudioModelRenderer::m_fSoftwareYScale' is not initialized in the constructor.	1	
 cppcheck	uninitMemberVar	src/cl_dll/StudioModelRenderer.cpp	Member variable 'CStudioModelRenderer::m_flGaitMovement' is not initialized in the constructor.	1	
+cppcheck	uninitMemberVar	src/cl_dll/StudioModelRenderer.cpp	Member variable 'CStudioModelRenderer::m_iMirrorDrawn' is not initialized in the constructor.	1	read only while m_fMirrorPass is set; the loop that sets that sets it first
 cppcheck	uninitMemberVar	src/cl_dll/StudioModelRenderer.cpp	Member variable 'CStudioModelRenderer::m_iMirrorList' is not initialized in the constructor.	1	
 cppcheck	uninitMemberVar	src/cl_dll/StudioModelRenderer.cpp	Member variable 'CStudioModelRenderer::m_nBottomColor' is not initialized in the constructor.	1	
 cppcheck	uninitMemberVar	src/cl_dll/StudioModelRenderer.cpp	Member variable 'CStudioModelRenderer::m_nCachedBoneNames' is not initialized in the constructor.	1	
@@ -1620,6 +1643,7 @@ cppcheck	uninitMemberVar	src/cl_dll/hud.h	Member variable 'CHud::m_iKeyBits' is 
 cppcheck	uninitMemberVar	src/cl_dll/hud.h	Member variable 'CHud::m_iLogo' is not initialized in the constructor.	1	
 cppcheck	uninitMemberVar	src/cl_dll/hud.h	Member variable 'CHud::m_iRenderFOV' is not initialized in the constructor.	1	gHUD is a zero-initialized global
 cppcheck	uninitMemberVar	src/cl_dll/hud.h	Member variable 'CHud::m_iRes' is not initialized in the constructor.	1	
+cppcheck	uninitMemberVar	src/cl_dll/hud.h	Member variable 'CHud::m_iSpawns' is not initialized in the constructor.	1	gHUD is a global: all zero at the start
 cppcheck	uninitMemberVar	src/cl_dll/hud.h	Member variable 'CHud::m_iSpriteCountAllRes' is not initialized in the constructor.	1	
 cppcheck	uninitMemberVar	src/cl_dll/hud.h	Member variable 'CHud::m_iSpriteCountHud' is not initialized in the constructor.	1	gHUD is a zero-initialized global
 cppcheck	uninitMemberVar	src/cl_dll/hud.h	Member variable 'CHud::m_iSuppressedCaps' is not initialized in the constructor.	1	gHUD is a zero-initialized global

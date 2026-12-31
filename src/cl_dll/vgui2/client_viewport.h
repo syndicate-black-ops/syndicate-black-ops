@@ -86,6 +86,12 @@ public:
 	//! The same while a server menu window is up (sbo_server_menu.cpp): Esc goes to the window, not the game menu
 	void SetMenuEscapeGuard(bool state);
 	bool TakeMenuEscape();
+	/**
+	 * The same while a map's web page has the keyboard (sbo_html_panel.cpp): Esc takes it from the page. Guards for this
+	 * many seconds from now (0: no more), so a guard that nobody renews ends by itself.
+	 */
+	void GuardPageEscape(double seconds);
+	bool TakePageEscape();
 
 	//! Called once per client frame (HUD_Frame -> VGui2_Frame).
 	void Frame();
@@ -100,6 +106,8 @@ private:
 	bool m_bVideoEscapePressed = false;
 	bool m_bMenuEscapeGuard = false;
 	bool m_bMenuEscapePressed = false;
+	double m_flPageEscapeGuardEnd = 0.0;
+	bool m_bPageEscapePressed = false;
 	int m_iDelayedPreventEscapeFrame = 0;
 	int m_iFrameCount = 1;
 	CMenuCursorHelper *m_pMenuCursor = nullptr;

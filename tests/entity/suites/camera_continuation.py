@@ -8,7 +8,7 @@ SUITE = Suite('camera_continuation', 'trigger_camera Movement continuation: path
 S = SUITE
 DOC = 'LOGIC_ENTITIES.md'
 START, C2, C3 = (-150, -100, 100), (-150, 0, 100), (150, 0, 100)
-FRAME = 45      # the camera's way in one long frame of a loaded machine (200 units a second)
+FRAME = 51      # the camera's way in the longest frame (200 units a second; the engine caps a frame at 0.25 s)
 
 
 def path_camera(t, **kv):
@@ -89,7 +89,8 @@ def go_on(t):
     t.expect.not_used('pass_c1', after='again')
     t.expect.not_used('pass_c2', after='again')
     t.expect.used('pass_c3', count=1, after='again')
-    t.expect.distance('end', 'cam', 'end', 0, FRAME, flat=False)
+    # it stops up to two frames short: the first frame counts twice (Use and think), the last one before it is flown
+    t.expect.distance('end', 'cam', 'end', 0, 2 * FRAME, flat=False)
     t.expect.moved('end', 'third', 'cam', delta=(0, 0, 0), tol=1)
 
 

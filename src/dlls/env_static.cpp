@@ -44,6 +44,7 @@ extern int gmsgStaticProp;
 
 #define ENVSTATIC_QUEUE_DELAY		0.5f	// after the client's InitHUD, before its first props
 #define ENVSTATIC_SEND_INTERVAL		0.1f
+#define ENVSTATIC_HOST_INTERVAL		0.05f	// SBO 2.4: to the player who hosts the game, who has no network in between
 #define ENVSTATIC_QUEUE_BYTES		600		// props to one client per ENVSTATIC_SEND_INTERVAL (bytes)
 
 struct static_model_t
@@ -413,6 +414,26 @@ bool EnvStatic_ZoneSend( int e, const edict_t *ent, const edict_t *host )
 	return h < 1 || h > MAX_CLIENTS || EnvStatic_InViewZones( h, s_EntZones[ e ] );
 }
 
+// The same for a camera in the map (point_camera.cpp) that looks from this point; in no zone at all: true
+bool EnvStatic_ZoneSeenFrom( int e, const edict_t *ent, const Vector &vecView )
+{
+	if ( e <= 0 || e >= MAX_EDICTS || !s_bEntZones[ e ] || s_iEntZoneSerial[ e ] != ent->serialnumber )
+		return true;
+
+	static_zones_t in;
+	in.Clear();
+	bool any = false;
+	for ( int z = 0; z < s_iZones; z++ )
+	{
+		if ( EnvStatic_PointInZone( z, vecView ) )
+		{
+			in.Add( z );
+			any = true;
+		}
+	}
+	return !any || in.Meets( s_EntZones[ e ] );
+}
+
 // SBO 2.0 baked vertex light (scripts/bake_prop_lighting.py, cl_dll/static_props_light.cpp): the map's
 // maps/<map>.vlt is offered for download with the first prop, when the server has the file
 static void EnvStatic_OfferBakedLight( void )
@@ -780,6 +801,11 @@ static int EnvStatic_SendQueued( CBasePlayer *pPlayer, int &iCursor, int &iBudge
 
 	edict_t *pClient = pPlayer->edict();
 	static_sent_t *sent = &s_Sent[ h ];
+
+	// everybody else keeps the queue's interval: with a slow line, twice the props fill the reliable buffer of an engine
+	// (3990 bytes) and the player is dropped
+	if ( h == 1 && !IS_DEDICATED_SERVER() )
+		pPlayer->m_SendQueue[ SENDQUEUE_STATIC ].nextSend = gpGlobals->time + ENVSTATIC_HOST_INTERVAL;
 
 	if ( iCursor == -1 )
 	{

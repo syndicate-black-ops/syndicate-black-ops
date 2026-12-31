@@ -12,7 +12,8 @@ S = SUITE
 DOC = 'FEATUREFUL_OPTIONS.md#monster-ai-keys'
 CLASSES = ('monster_barney', 'monster_human_assassin', 'monster_imp', 'monster_scientist')
 WAKE = 6.0      # a named monster stands its first 5 s (SCHED_WAIT_TRIGGER) before it looks around
-MIDS = 75         # a snapshot every 0.2 s for 15 s: a roam a sound cuts short comes again at the next alert pick
+# 20 s: a Cop who looks into his own last shot plays an idle animation and waits 10 s first, up to 14.4 s in all
+MIDS = 100        # a snapshot every 0.2 s: a roam a sound cuts short comes again at the next alert pick
 MID_LABELS = ('after',) + tuple('mid%d' % k for k in range(MIDS))
 ROAMS = ('Free Roaming (alert)', 'InvestigateSound')
 

@@ -53,7 +53,7 @@ The worldspawn `wad` key is `halflife.wad;anzymut.wad;roux.wad;co_escape.wad;sbo
 
 ## Compiling
 
-Copy the two files above to their folders, then compile the map with ReSDHLT (https://github.com/metita/ReSDHLT) or SDHLT, as the docs page Compiling shows:
+Copy the two files above to their folders, then compile the map with [ReSDHLT](https://github.com/MisterCalvin/ReSDHLT/releases), [SDHLT](https://github.com/seedee/SDHLT/releases) or [VHLT](https://github.com/twhl-community/VHLT-V34). These are the commands for ReSDHLT and SDHLT. The VHLT tools are named `hlcsg`, `hlbsp`, `hlvis` and `hlrad`:
 
 ```
 sdHLCSG -chart co_example_movewith_full
@@ -61,6 +61,8 @@ sdHLBSP -chart co_example_movewith_full
 sdHLVIS -chart co_example_movewith_full
 sdHLRAD -bounce 2 -chart co_example_movewith_full
 ```
+
+See [Editor setup](https://sbo.sbotnas.io/mapping/getting-started/editor-setup) and [Compiling](https://sbo.sbotnas.io/mapping/getting-started/compiling) in the SBO docs for more info about setting up your editor.
 
 The city is large, so a full VIS takes more than half an hour.
 

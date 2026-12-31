@@ -1,0 +1,8 @@
+# func_plat with a negative "height": the box of its "start moving" trigger was upside down, which ends the game when the
+# map starts (Host_Error "SET_SIZE: backwards mins/maxs")
+map sp_fuzz
+connect 1
+spawn func_plat model *2 height -64
+spawn func_plat model *2 height -4
+activate
+frames 20

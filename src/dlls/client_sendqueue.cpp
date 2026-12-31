@@ -72,9 +72,8 @@ void SendQueue_Run( CBasePlayer *pPlayer )
 		}
 
 		int iBudget = s_Senders[id].bytes;
+		q->nextSend = gpGlobals->time + s_Senders[id].interval;	// before the call: a sender may set its own (env_static)
 		if ( s_Senders[id].pfn( pPlayer, q->cursor, iBudget ) )
 			q->sending = FALSE;
-		else
-			q->nextSend = gpGlobals->time + s_Senders[id].interval;
 	}
 }

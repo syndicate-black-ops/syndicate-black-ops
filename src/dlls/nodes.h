@@ -181,9 +181,12 @@ public:
 	int		FLoadGraph(char *szMapName);
 	int		FSaveGraph(char *szMapName);
 	int		FSetGraphPointers(void);
+	BOOL	FIndexesValid(void);
+	BOOL	FRoutesValid(void);
 	void	CheckNode(Vector vecOrigin, int iNode);
 
 	void    BuildRegionTables(void);
+	char	*WriteRepeatPhrase(char *p, int cRepeats, int iFrom, int iNext);
 	void    ComputeStaticRoutingTables(void);
 	void    TestRoutingTables(void);
 

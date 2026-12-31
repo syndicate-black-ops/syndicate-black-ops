@@ -73,6 +73,7 @@ public:
 	BOOL m_bHitboxSolid;	// SBO 2.0: collides with its hitboxes (SOLID_BBOX) while on, SOLID_NOT while off
 	int m_iMaterial;		// SBO 2.0: "material" (func_breakable's list): bullet impacts on the hitboxes
 	BOOL m_bMaterialSet;	// SBO 2.0: the map gave "material" (else Cinder Block)
+	float m_flStoppedFramerate;	// SBO 2.4.2: the framerate it had when it stopped at its sequence's end (Think)
 };
 
 TYPEDESCRIPTION CEnvModel::m_SaveData[] =
@@ -91,6 +92,7 @@ TYPEDESCRIPTION CEnvModel::m_SaveData[] =
 	DEFINE_FIELD( CEnvModel, m_iszZones, FIELD_STRING ),
 	DEFINE_FIELD( CEnvModel, m_bHitboxSolid, FIELD_BOOLEAN ),
 	DEFINE_FIELD( CEnvModel, m_iMaterial, FIELD_INTEGER ),
+	DEFINE_FIELD( CEnvModel, m_flStoppedFramerate, FIELD_FLOAT ),
 };
 
 IMPLEMENT_SAVERESTORE( CEnvModel, CBaseAnimating );
@@ -302,9 +304,46 @@ void CEnvModel::Think( void )
 
 	if ( !FBitSet( pev->spawnflags, SF_ENVMODEL_CLIENTSIDEANIM ) )
 	{
+		// SBO 2.4.2: once "Freeze when sequence ends" has ended, only the server's own clock (m_savedAnimTime) goes on.
+		// The clients play on from the last state they got (StudioEstimateFrame): with the end sent again at each think
+		// they went back to frame 255 of 256 and played the rest every time, and the model shook
+		const float flSentFrame = pev->frame, flSentTime = pev->animtime;
+		if ( !pev->framerate )
+			pev->framerate = m_flStoppedFramerate;
+		m_flStoppedFramerate = 0;
+		pev->animtime = fmaxf( flSentTime, m_savedAnimTime );	// its last think
+
+		const float flSpeed = m_flFrameRate * pev->framerate;
+		const float flLast = flSpeed > 0 ? 255 : flSpeed < 0 ? 0 : flSentFrame;
+		const float flToEnd = flSpeed ? ( flLast - flSentFrame ) / flSpeed : 0;
+		const float flEndTime = pev->animtime + flToEnd;
+
 		float flInterval = StudioFrameAdvance();
 		pev->nextthink = gpGlobals->time + 0.1;
 		DispatchAnimEvents( flInterval );
+		m_savedAnimTime = pev->animtime;
+
+		iTemp = ( pev->spawnflags & SF_ENVMODEL_OFF ) ? m_iAction_Off : m_iAction_On;
+		if ( iTemp != 2 && !m_fSequenceLoops )
+		{
+			const BOOL bClientsLoop = GetSequenceFlags() & STUDIO_LOOPING;	// made to loop: they never stop by themselves
+			if ( flEndTime <= gpGlobals->time )
+			{
+				pev->frame = flLast;
+				if ( flToEnd > 0 )
+					pev->animtime = flEndTime;
+				else if ( flSentTime )	// never 0: a model that moves is interpolated only with an animtime (AddToFullPack)
+					pev->animtime = flSentTime;
+				if ( !flSpeed || bClientsLoop )
+				{
+					m_flStoppedFramerate = pev->framerate;
+					pev->framerate = 0;
+				}
+			}
+			else if ( bClientsLoop )
+				pev->nextthink = fminf( pev->nextthink, flEndTime );
+		}
+		m_savedFrame = pev->frame;
 	}
 	else
 	{
@@ -401,6 +440,7 @@ void CEnvModel::SetSequence( void )
 	}
 
 	pev->frame = 0;
+	m_flStoppedFramerate = 0;
 	ResetSequenceInfo();
 
 	// SBO 2.0: a blank framerate is 1 in either state (the FGD's default; ResetSequenceInfo set 1). Featureful used

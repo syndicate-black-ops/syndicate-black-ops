@@ -114,6 +114,7 @@ public:
 	CListeEmetteur();
 	void Ajouter( CParticulesEmetteur *pEmetteur );
 	void Afficher( float flTime );
+	void DrawOnly( void );	// a camera's view (camera_feed.cpp): where they are, without a step
 	void Clear( void );
 	void ChangeState( int iId );
 	~CListeEmetteur();
@@ -128,6 +129,7 @@ public:
 	CListeFumee();
 	void Ajouter( CSmokeEmit *pEmit );
 	void Afficher( float flTime );
+	void DrawOnly( void );
 	void ChangeState( int iId );
 	void Clear( void );
 	~CListeFumee();

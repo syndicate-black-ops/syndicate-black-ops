@@ -643,7 +643,7 @@
 "origin" "-344 -360 232"
 "targetname" "info_sepia_room"
 "title" "Sepia room"
-"message" "The room is filled by a color_correction_volume (an AAATRIGGER brush): Saturation 0, Contrast 1.1, Brightness 0.03, Tint Color 255 200 130, Tint Amount 0.85, Fade Time 1.\n\nThe look fades in as your view enters the brush and fades out as it leaves."
+"message" "Everything in this room turns brown like an old photo. The look fades in as you walk in and fades out as you leave.\n\nThe room is filled with a color_correction_volume, a brush with the AAATRIGGER texture. A Saturation of 0 takes out all colors, and Tint Color and Tint Amount then put a warm brown over the picture."
 }
 {
 "classname" "color_correction_volume"
@@ -707,7 +707,7 @@
 "origin" "-328 -360 232"
 "targetname" "info_night_room"
 "title" "Night room"
-"message" "The room is filled by a color_correction_volume (an AAATRIGGER brush): Saturation 0.5, Contrast 1.1, Brightness -0.15, Gamma 0.85, Tint Color 110 150 255, Tint Amount 0.8, Fade Time 1.\n\nThe look fades in as your view enters the brush and fades out as it leaves."
+"message" "This room looks like night, even though its lights are as bright as the ones in the sepia room. The look fades in as you walk in and fades out as you leave.\n\nThe room is filled with a color_correction_volume, a brush with the AAATRIGGER texture. Saturation takes out half of the color, Brightness and Gamma make the picture darker, and Tint Color and Tint Amount put a blue tint over it."
 }
 {
 "classname" "color_correction_volume"

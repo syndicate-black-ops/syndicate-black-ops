@@ -29,6 +29,7 @@
 #include "util.h"
 #include "cbase.h"
 #include "player.h"
+#include "gamerules.h"
 #include "game.h"
 #include "entity_state.h"
 #include "pm_defs.h"
@@ -636,6 +637,11 @@ static void Semiclip_UpdateNearest( void )
 	s_bNearestDirty = false;
 }
 
+bool Semiclip_Fades( void )
+{
+	return Semiclip_Active() || s_iLingerPairs > 0;
+}
+
 // ReSemiclipHL main.cpp SV_CreatePacketEntities (the ReHLDS hook, which went through a client's finished packet;
 // AddToFullPack fills that packet entity by entity) with GetSemiclipViewPlayer, GetObservedAlivePlayer and
 // IsPairSemiclipVisuallyActive: host gets a player (and what is attached to one with MOVETYPE_FOLLOW) as SOLID_NOT
@@ -746,9 +752,17 @@ void Semiclip_AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, 
 	state->solid = SOLID_NOT;
 	state->rendermode = kRenderTransAlpha;
 
+	// Bounty Killer: a cloaked player keeps the lower amounts, they are an enemy there and must not get easier to see
+	const bool bCloakedEnemy = m_Mode == MODE_DM && Cloak_IsCloaked( CBaseEntity::Instance( pObjectEdict ) );
+
 	// mp_semiclip_effects 1: the nearer, the more transparent; renderamt goes to the clients in 8 bits
 	if ( Semiclip_Effects() )
-		state->renderamt = ( flDiff > SEMICLIP_MIN_AMOUNT ) ? ( ( flDiff < 255.0f ) ? (int)flDiff : 255 ) : (int)SEMICLIP_MIN_AMOUNT;
+	{
+		const float flMin = bCloakedEnemy ? SEMICLIP_CLOAK_MIN_AMOUNT : SEMICLIP_MIN_AMOUNT;
+		state->renderamt = ( flDiff > flMin ) ? ( ( flDiff < 255.0f ) ? (int)flDiff : 255 ) : (int)flMin;
+	}
 	else
-		state->renderamt = SEMICLIP_TRANSPARENCY;
+	{
+		state->renderamt = bCloakedEnemy ? SEMICLIP_CLOAK_TRANSPARENCY : SEMICLIP_TRANSPARENCY;
+	}
 }

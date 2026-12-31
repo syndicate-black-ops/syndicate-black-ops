@@ -92,6 +92,28 @@ bool SetCursorPicture(const unsigned char *rgba, int wide, int tall);
 //! floats each, v down from the picture's top row), blended, depth tested. Everything it changes is put back.
 void DrawCursor(const float *xyz, const float *uv, int count);
 
+//! The pictures of the camera feeds (camera_feed.h): each has a slot after the screens' own, FEED_SLOT + n, and is drawn
+//! by the functions above like a screen's texture.
+const int FEED_MAX = 8;
+const int FEED_SLOT = 16;      // == WORLDSCREEN_MAX (checked in worldscreen_gl.cpp)
+//! Binds a framebuffer of wide x tall pixels with depth, for the engine to draw a whole view into, and clears it. The
+//! view goes into a spare picture: until EndView the slot keeps its last one, so the view can show it. False: nothing
+//! changed, no FBO support; a framebuffer that the driver refuses is not asked for again in this GL context.
+bool BeginView(int slot, int wide, int tall);
+//! The engine's framebuffers, viewport and fog values as they were at BeginView; the slot has the new picture. fog: the
+//! next view has fog.
+void EndView(bool fog);
+//! The feeds' pictures and their depth are not needed any more.
+void FreeViews();
+bool InView();
+//! In the view: 1 / tan of half its field of view, across and up (the projection's scale)
+void GetViewScale(float &across, float &up);
+void GetViewport(int viewport[4]);
+//! In the view, before the engine draws the world: the fog that is on for it (the engine sets a view's fog after its world)
+void SetViewFog(const float *color, float density);
+//! The largest viewport the card has, across and up
+bool GetMaxViewport(int size[2]);
+
 //! worldscreen_debug: prints and clears pending GL errors (where = context string); returns the number of errors.
 int CheckErrors(const char *where);
 

@@ -65,11 +65,16 @@ public:
 	void EXPORT Sparkle(void);
 #endif
 
+	// The tracks it is linked to; NULL once one is removed (killtarget): the path ends there
+	CPathTrack	*NextTrack( void ) { return (CPathTrack *)(CBaseEntity *)m_hNext; }
+	CPathTrack	*PreviousTrack( void ) { return (CPathTrack *)(CBaseEntity *)m_hPrevious; }
+	CPathTrack	*AltTrack( void ) { return (CPathTrack *)(CBaseEntity *)m_hAltPath; }
+
 	float		m_length;
 	string_t	m_altName;
-	CPathTrack	*m_pnext;
-	CPathTrack	*m_pprevious;
-	CPathTrack	*m_paltpath;
+	EHANDLE		m_hNext;
+	EHANDLE		m_hPrevious;
+	EHANDLE		m_hAltPath;
 };
 
 
@@ -94,7 +99,9 @@ public:
 	BOOL		MoverCourse( Vector &vecVelocity, Vector &vecTurn, Vector &vecChange, Vector &vecAfter );
 	float		MoverLength( void ) { return m_length > 0 ? m_length : 100; }	// how far ahead on its track it points
 
-	void SetTrack( CPathTrack *track ) { m_ppath = track->Nearest(pev->origin); }
+	// The track it is on: NULL without one, or once it is removed (killtarget)
+	CPathTrack	*Path( void ) { return (CPathTrack *)(CBaseEntity *)m_hPath; }
+	void SetTrack( EHANDLE hTrack );
 	void SetControls( entvars_t *pevControls );
 	BOOL OnControls( entvars_t *pev );
 
@@ -114,7 +121,7 @@ public:
 
 	virtual void	OverrideReset( void );
 
-	CPathTrack	*m_ppath;
+	EHANDLE		m_hPath;
 	float		m_length;
 	float		m_height;
 	float		m_speed;
@@ -163,7 +170,9 @@ public:
 	void		TerrainFollowing( void );
 	void		CheckTurning( void );
 
-	void SetTrack( CPathTrack *track ) { m_ppath = track->Nearest(pev->origin); }
+	// The track it is on: NULL without one, or once it is removed (killtarget)
+	CPathTrack	*Path( void ) { return (CPathTrack *)(CBaseEntity *)m_hPath; }
+	void SetTrack( CPathTrack *track ) { m_hPath = track->Nearest(pev->origin); }
 	void SetControls( entvars_t *pevControls );
 	BOOL OnControls( entvars_t *pev );
 
@@ -186,7 +195,7 @@ public:
 
 	virtual void	OverrideReset( void );
 
-	CPathTrack	*m_ppath;
+	EHANDLE		m_hPath;
 	float		m_length;
 	float		m_width;
 	float		m_height;

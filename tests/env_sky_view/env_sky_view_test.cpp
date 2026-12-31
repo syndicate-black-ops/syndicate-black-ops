@@ -81,6 +81,7 @@ static void StaticProps_SkyPassDone( void ) {}
 void RenderFog( void ) {}
 void RenderSkyFog( void ) {}
 static void EntityGlow_SkipView( void ) {}
+static void CameraFeed_ShowEntities( void ) {}	// no camera screens (point_camera)
 void EnvSky_ShowPlayArea( void );	// view.h
 
 // env_particle in the sky room (aurora/particlemgr.cpp): what this view's call got

@@ -13,6 +13,8 @@
 #ifndef VGUI_SCREEN_H
 #define VGUI_SCREEN_H
 
+#include "point_camera.h"
+
 class CBasePlayer;
 
 // spawnflags
@@ -39,12 +41,14 @@ public:
 	void	KeyValue( KeyValueData *pkvd );
 	void	Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
 	void	UpdateOnRemove( void );
+	void	RuntimeKeyValueChanged( const char *keyName );
 
 	virtual int		Save( CSave &save );
 	virtual int		Restore( CRestore &restore );
 	static	TYPEDESCRIPTION m_SaveData[];
 
 	BOOL	IsActive( void ) { return m_bActive; }
+	int		CameraPlace( Vector &mins, Vector &maxs, Vector &front, float &dist );	// PointCamera_ScreenPlace
 
 	// The send queue's sender (SENDQUEUE_WORLDSCREEN): after a player's HUD was (re)initialised (entering the game,
 	// "fullupdate"), every screen's DEFINE and kept state, from iCursor on while they fit in iBudget
@@ -64,7 +68,7 @@ private:
 	BOOL	InReach( CBasePlayer *pPlayer );
 	void	ReadButtons( const byte *layout, int length );	// the names of the layout's controls with a "command"
 	int		FindButton( const char *name );			// its index, -1 if the layout has none
-	BOOL	SharesClicks( void ) { return m_iButtons > 0 && !IsMovie() && !( pev->spawnflags & SF_VGUI_SCREEN_INPUT_DISABLED ); }
+	BOOL	SharesClicks( void ) { return m_iButtons > 0 && !IsMovie() && !IsCamera() && !( pev->spawnflags & SF_VGUI_SCREEN_INPUT_DISABLED ); }
 	void	Keep( int op, string_t name, string_t value );	// the latest change, moved to the end of the list
 	void	RemoveKept( int i );
 	void	Restart( CBasePlayer *pPlayer );		// this screen again from its layout, for one player
@@ -89,6 +93,12 @@ private:
 	float		m_flMovieStart;		// gpGlobals->time it started (became active)
 	BOOL		IsMovie( void ) { return !FStringNull( m_iszMovie ); }
 	int			MovieVolume( void );
+	// Camera screen (point_camera.h): "camera" the name of the point_camera it shows, instead of a panel
+	string_t	m_iszCamera;
+	BOOL		m_bCamera;
+	BOOL		IsCamera( void ) { return m_bCamera; }
+	BOOL		IsFar( void );	// its place is sent as floats too
+	int			m_iCamera;			// its number (PointCamera_Find; not saved), 0: none
 	float		m_flWidth;			// "width", world units
 	float		m_flHeight;			// "height"
 	float		m_flInputDistance;	// "inputdistance"

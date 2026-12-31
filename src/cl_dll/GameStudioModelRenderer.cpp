@@ -33,6 +33,8 @@
 #include "static_props_draw.h"	// SBO 2.3: env_static drawn from buffers
 #include "colorcorrection.h"	// SBO 2.0: color_correction
 #include "pm_shared.h"	// SBO 2.1: OBS_IN_EYE (the cloaked view model)
+#include "mirror.h"
+#include "camera_feed.h"
 
 extern engine_studio_api_t IEngineStudio;
 
@@ -62,6 +64,46 @@ CGameStudioModelRenderer::CGameStudioModelRenderer( void )
 
 /*
 ====================
+FeedDraw
+
+A model in a camera's view (camera_feed.cpp), which comes before the player's in the frame: the entity and the player's
+legs stay as they were, so the player's view moves them on once, as without the camera. Only the model's attachments stay
+until the end of the view, for the sprites on them.
+====================
+*/
+struct FeedDraw
+{
+	FeedDraw( cl_entity_t *ent, int player ) : m_pEnt( ent ), m_Ent( *ent ), m_pInfo( NULL )
+	{
+		if ( player >= 1 && player <= gEngfuncs.GetMaxClients() )
+			m_pInfo = IEngineStudio.PlayerInfo( player - 1 );
+		if ( m_pInfo )
+			m_Info = *m_pInfo;
+	}
+	~FeedDraw()
+	{
+		if ( memcmp( m_Ent.attachment, m_pEnt->attachment, sizeof( m_Ent.attachment ) ) )
+		{
+			vec3_t attachment[4];
+			memcpy( attachment, m_pEnt->attachment, sizeof( attachment ) );
+			*m_pEnt = m_Ent;
+			CameraFeed_KeepAttachments( m_pEnt );
+			memcpy( m_pEnt->attachment, attachment, sizeof( attachment ) );
+		}
+		else
+			*m_pEnt = m_Ent;
+		if ( m_pInfo )
+			*m_pInfo = m_Info;
+	}
+
+	cl_entity_t		*m_pEnt;
+	cl_entity_t		m_Ent;
+	player_info_t	*m_pInfo;
+	player_info_t	m_Info;
+};
+
+/*
+====================
 R_StudioDrawPlayer
 
 ====================
@@ -74,6 +116,13 @@ int R_StudioDrawPlayer( int flags, entity_state_t *pplayer )
 	if ( gHUD.m_bSkyDrawPass )
 		return 0;
 
+	if ( CameraFeed_IsHidden( IEngineStudio.GetCurrentEntity() ) )
+		return 0;
+	if ( gHUD.m_bFeedDrawPass )
+	{
+		const FeedDraw feed( IEngineStudio.GetCurrentEntity(), pplayer->number );
+		return g_StudioRenderer.StudioDrawPlayer( flags, pplayer );
+	}
 	return g_StudioRenderer.StudioDrawPlayer( flags, pplayer );
 }
 
@@ -150,8 +199,22 @@ int R_StudioDrawModel( int flags )
 	if ( gHUD.m_bSkyDrawPass != ( EnvSky_IsSkyEntity( pEnt ) || StaticProps_IsSkyProp( pEnt ) ) )
 		return 0;
 	// SBO 2.3: and an env_static only in the view that shows it, not in both of a frame (a spectator's inset)
-	if ( StaticProps_IsHidden( pEnt ) )
+	if ( StaticProps_IsHidden( pEnt ) || CameraFeed_IsHidden( pEnt ) )
 		return 0;
+
+	if ( gHUD.m_bFeedDrawPass )
+	{
+		if ( pEnt == gEngfuncs.GetViewModel() || ServerMenuPreview_IsEntity( pEnt ) )
+			return 0;
+		// The player whose eyes the view is, and a corpse, are drawn as their player. The first one's legs move on here
+		// when no mirror shows him: nothing else draws him
+		const bool bBody = Mirror_PlayerCopyIndex( pEnt ) != 0;
+		int iPlayer = bBody && Mirror_PlayerCopyReflected() ? Mirror_PlayerCopyIndex( pEnt ) : 0;
+		if ( !bBody && pEnt->curstate.renderfx == kRenderFxDeadPlayer )
+			iPlayer = pEnt->curstate.renderamt;
+		const FeedDraw feed( pEnt, iPlayer );
+		return g_StudioRenderer.StudioDrawModel( flags );
+	}
 
 	// SBO 2.0: server menus' model preview (server_menu_preview.h): its entity, and no view model in front of it
 	if ( ServerMenuPreview_IsEntity( pEnt ) )

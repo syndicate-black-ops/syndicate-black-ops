@@ -32,6 +32,8 @@
 #include "env_sky_box.h"	// SBO 2.3 env_sky: EnvSkyBox_MaskSkyPassEnd
 #include "demo_api.h"	// SBO 2.3 env_sky: EnvSky_HasPass
 #include "static_props.h"	// SBO 2.3: env_static sky props (StaticProps_SkyPassDone)
+#include "studio_buffers.h"
+#include "camera_feed.h"
 #include "view.h"
 #include <string.h>
 #include "colorcorrection.h"	// SBO 2.0: color_correction
@@ -426,11 +428,21 @@ static bool s_bHadHealth = false;	// the local player had health since the map s
 
 static float s_vecWaitEyes[3];			// the eyes of the player who waits in the menus, and when they were drawn last
 static float s_flWaitEyesTime = -1;
+static float s_flWaitStart = -1;		// when they were drawn first
 
 void V_NewMap( void )
 {
 	s_bHadHealth = false;
-	s_flWaitEyesTime = -1;
+	s_flWaitEyesTime = s_flWaitStart = -1;
+}
+
+// SBO: also for a moment (longer than cl_smoothtime) after he became an observer: the view stands still that long
+// (V_KeepWaitingEyes), so he must not fly yet (input.cpp CL_WaitingPlayerMove)
+bool V_PlayerWaits( float &flSince )
+{
+	flSince = s_flWaitStart;
+	return s_flWaitEyesTime >= 0 && ( g_iUser1 || !s_bHadHealth )
+		&& fabs( gEngfuncs.GetClientTime() - s_flWaitEyesTime ) < 0.15;
 }
 
 static bool V_WaitsToPlay( struct ref_params_s *pparams )
@@ -604,6 +616,8 @@ void V_CalcNormalRefdef ( struct ref_params_s *pparams )
 
 		VectorAdd( pparams->simorg, pparams->viewheight, s_vecWaitEyes );	// V_KeepWaitingEyes
 		s_flWaitEyesTime = pparams->time;
+		if ( s_flWaitStart < 0 )
+			s_flWaitStart = pparams->time;
 	}
 
 	// transform the view offset by the model's matrix to get the offset from
@@ -2407,9 +2421,18 @@ void DLLEXPORT V_CalcRefdef( struct ref_params_s *pparams )
 	// SBO 2.0: color_correction: the view before this one, if it had no view model to grade it after
 	ColorCorr_Flush();
 
+	StudioBuffers_ViewStart();	// SBO 2.4: monsters and players from buffers
+
 	// SoHL env_sky: the sky room of this view is drawn, now the view itself (worked out in the call before)
 	if ( V_SkyViewDone( pparams ) )
 		return;
+
+	// a camera's view for a screen in the map comes before the frame's own ones
+	if ( !CameraFeed_ViewDone( pparams ) && !pparams->nextView && CameraFeed_ViewStart( pparams ) )
+	{
+		V_SkyViewStart( pparams );
+		return;
+	}
 
 	if ( pparams->health > 0 )
 		s_bHadHealth = true;	// V_WaitsToPlay
@@ -2464,7 +2487,10 @@ void DLLEXPORT V_CalcRefdef( struct ref_params_s *pparams )
 	// SBO 2.0: color_correction: the weights of the draws that follow come from this view's origin (not the sky room's)
 	ColorCorr_SetView( pparams->vieworg, gHUD.m_Spectator.m_bOverviewDrawPass, !bMainView );
 
-	StaticProps_SetView( pparams->vieworg, !bMainView );	// SBO 2.3: env_static
+	if ( bMainView )
+		CameraFeed_SetWindow( pparams );
+	CameraFeed_HideEntities( pparams );
+	StaticProps_SetView( pparams->vieworg, bMainView ? STATICPROPS_VIEW_MAIN : STATICPROPS_VIEW_SECOND );	// SBO 2.3: env_static
 
 	// SoHL env_sky: the sky room first, then this view
 	V_SkyViewStart( pparams );

@@ -732,6 +732,7 @@ private:
 	int							m_iConcussionEffect; 
 
 public:
+	int							m_iSpawns;	// SBO: ResetHUD messages so far (each spawn, and the connect)
 
 	HSPRITE						m_hsprCursor;
 	float m_flTime;	   // the current client time
@@ -865,6 +866,7 @@ public:
 	FogParameters m_SkyFog = {};	// SBO 2.1: the sky room's own fog (env_sky "rendercolor" / "density"; density 0: none; tri.cpp RenderSkyFog)
 	int		m_iSkyboxFog = 1;		// SBO 2.1: env_sky "fogskybox", how much of that fog covers the 2D skybox: 0 none, 1 partial, 2 full (env_sky_box.cpp)
 	bool	m_bSkyDrawPass = false;	// SBO 2.0: the engine is drawing the sky room (no client models or effects in it)
+	bool	m_bFeedDrawPass = false;	// the engine is drawing what a camera sees, for a screen in the map (camera_feed.cpp)
 	bool	m_bEnvSkyMap = false;	// SBO 2.1: the map has an env_sky (a SetSky came): its 2D skybox fills the env_sky faces while it is off (env_sky_box.cpp)
 
 	cvar_t	*cl_weather = nullptr;	// cs16-client: weather intensity 0-3 (environment.cpp)

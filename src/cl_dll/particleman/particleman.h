@@ -35,6 +35,10 @@ public:
 	virtual CBaseParticle* CreateParticle(Vector org, Vector normal, model_s* sprite, float size, float brightness, const char* classname) = 0;
 
 	virtual void SetRender(int iRender) = 0;
+
+	// SBO 2.4: a camera's view (camera_feed.cpp): the particles where they are. None moves, and what the player's view
+	// knows of them stays.
+	virtual void DrawView(Vector vOrigin, Vector vViewAngles) = 0;
 };
 
 extern IParticleMan* g_pParticleMan;

@@ -225,6 +225,7 @@ public:
 	// the emitter: position and turn this frame; false while it can't be placed (its target isn't in this frame)
 	bool GetEmitter( Vector &origin, Vector &angles );
 	bool EmitterInPVS( void );		// is that point in the PVS of the view being drawn?
+	bool IsInPVS( void ) const;		// placed, and the emitter or the particles are
 
 	// the entity's placement; with a followed target and Attachment point None, the script's "attachment"
 	void SetPlacement( const AuroraPlacement &placement )
@@ -262,6 +263,7 @@ public:
 	bool m_bInSkyPass;			// and in the sky room of the last sky pass
 	float m_flSkyTime;			// the client time it last ran in a sky pass
 	float m_flMapTime;			// the client time its emitter was last in the PVS of a view of the map
+	float m_flCameraTime;		// the client time it last ran in a camera's view (Aurora_DrawCameraView)
 
 private:
 	// the block of allocated particles

@@ -30,7 +30,7 @@ reason = "Requested 2026-11-08 (feat/round-hooks): the game fires game_mission_s
 [[decision]]
 id = "new-classes-stock-maps"
 status = "approved"
-reason = "Stock maps edited for 2.0 carry classes 1.38 does not have: env_rain / env_snow (bk_mongolito, br_mongolito, co_carnage, co_kill-the-doc), game_timer (co_siege, co_forgottenworld, fix/sky-timer-tutor 2598c76e). Stock maps may change (custom-maps rule); SBO-2.0-CHANGES 'Maps and assets'."
+reason = "Stock maps edited for 2.0 carry classes 1.38 does not have: env_rain / env_snow (bk_mongolito, br_mongolito, co_carnage, co_kill-the-doc), game_timer (co_siege, co_forgottenworld, fix/sky-timer-tutor 2598c76e), point_camera / vgui_screen (co_appart, co_impappart, co_escape, co_iss-555-cargo: live cameras on their monitors, 2.4.2). Stock maps may change (custom-maps rule); SBO-2.0-CHANGES 'Maps and assets'."
 
 [[decision]]
 id = "path-corner-yaw-speed"
@@ -256,6 +256,78 @@ reason = "co_dfs and co_rain_of_fire: multi_1's targets after the first 16 (m_1,
 id = "turret-death-trigger"
 status = "approved"
 reason = "monster_turret, monster_miniturret and monster_sentry fire their AI Trigger Condition Death (TriggerCondition / TriggerAltCondition 4) when their death ends (Half-Life Unified SDK, fix/hlu-batch-1); 1.38 never did (turrets die in TakeDamage, not Killed). No map sets Death or a TriggerTarget on a turret."
+
+[[difference]]
+suite = "replay"
+test = "co_appart"
+segment = "@start"
+line = "@@NOCLASS point_camera"
+legacy = 1
+develop = 0
+decision = "new-classes-stock-maps"
+
+[[difference]]
+suite = "replay"
+test = "co_appart"
+segment = "@start"
+line = "@@NOCLASS vgui_screen"
+legacy = 1
+develop = 0
+decision = "new-classes-stock-maps"
+
+[[difference]]
+suite = "replay"
+test = "co_impappart"
+segment = "@start"
+line = "@@NOCLASS point_camera"
+legacy = 1
+develop = 0
+decision = "new-classes-stock-maps"
+
+[[difference]]
+suite = "replay"
+test = "co_impappart"
+segment = "@start"
+line = "@@NOCLASS vgui_screen"
+legacy = 1
+develop = 0
+decision = "new-classes-stock-maps"
+
+[[difference]]
+suite = "replay"
+test = "co_escape"
+segment = "@start"
+line = "@@NOCLASS point_camera"
+legacy = 2
+develop = 0
+decision = "new-classes-stock-maps"
+
+[[difference]]
+suite = "replay"
+test = "co_escape"
+segment = "@start"
+line = "@@NOCLASS vgui_screen"
+legacy = 2
+develop = 0
+decision = "new-classes-stock-maps"
+
+[[difference]]
+suite = "replay"
+test = "co_iss-555-cargo"
+segment = "@start"
+line = "@@NOCLASS point_camera"
+legacy = 8
+develop = 0
+decision = "new-classes-stock-maps"
+
+[[difference]]
+suite = "replay"
+test = "co_iss-555-cargo"
+segment = "@start"
+line = "@@NOCLASS vgui_screen"
+legacy = 16
+develop = 0
+decision = "new-classes-stock-maps"
 
 [[difference]]
 suite = "cases"

@@ -614,6 +614,8 @@ public:
 	void CybereyeTint( void );	// player.cpp: sends the cybereye's stay-out tint
 	void ScreenFadeSent( float flTime, int flags );	// util.cpp UTIL_ScreenFadeWrite: the fade's duration + hold
 	float m_flCyberTintRestore;
+
+	int m_iPlayerNameTurn;		// the last PLAYER_NAME_RATE turn in which the name of the player in view was looked up (PreThink)
 #endif
 };
 

@@ -1276,7 +1276,7 @@ int CStudioModelRenderer::StudioDrawModel( int flags )
 		entity_state_t mirrorplayer;
 		int result;
 
-		if ( !( flags & STUDIO_RENDER ) )
+		if ( !gHUD.m_bFeedDrawPass && !Mirror_PlayerCopyReflected() )
 			return 0;
 
 		mirrorplayer = *(IEngineStudio.GetPlayerState( iMirrorPlayer - 1 ));
@@ -1295,8 +1295,9 @@ int CStudioModelRenderer::StudioDrawModel( int flags )
 			VectorCopy( predangles, mirrorplayer.angles );
 		}
 
-		m_fMirrorOnly = 1;
-		result = StudioDrawPlayer( STUDIO_RENDER, &mirrorplayer );
+		// without STUDIO_RENDER: only his bones, for something that follows him (below)
+		m_fMirrorOnly = !gHUD.m_bFeedDrawPass;	// a camera's picture (camera_feed.cpp) shows himself
+		result = StudioDrawPlayer( flags & STUDIO_RENDER, &mirrorplayer );
 		m_fMirrorOnly = 0;
 		return result;
 	}
@@ -1333,6 +1334,12 @@ int CStudioModelRenderer::StudioDrawModel( int flags )
 		return result;
 	}
 
+	// what follows that copy is shown where the copy is: in his reflections, and in a camera's picture as on any player
+	const bool bOnCopy = Mirror_FollowsPlayerCopy( m_pCurrentEntity );
+	const bool bMirrorOnly = bOnCopy && !gHUD.m_bFeedDrawPass;
+	if ( bMirrorOnly && !Mirror_PlayerCopyReflected() )
+		return 0;
+
 	m_pRenderModel = m_pCurrentEntity->model;
 	m_pStudioHeader = (studiohdr_t *)IEngineStudio.Mod_Extradata (m_pRenderModel);
 	IEngineStudio.StudioSetHeader( m_pStudioHeader );
@@ -1344,13 +1351,16 @@ int CStudioModelRenderer::StudioDrawModel( int flags )
 #endif
 
 	// SBO 2.0: env_mirror: the mirrors this model is seen in; a model out of view can still be seen in one
-	int nMirrors = ( flags & STUDIO_RENDER ) ? StudioFindMirrors( 0 ) : 0;
-	int fDrawModel = 1;
+	int nMirrors = ( flags & STUDIO_RENDER ) ? StudioFindMirrors( bOnCopy ) : 0;
+	int fDrawModel = !bMirrorOnly;
+
+	if ( bMirrorOnly && !nMirrors )
+		return 0;
 
 	if (flags & STUDIO_RENDER)
 	{
 		// see if the bounding box lets us trivially reject, also sets
-		if (!StudioCheckBBoxScaled ())	// SBO 2.0: model scale
+		if ( fDrawModel && !StudioCheckBBoxScaled () )	// SBO 2.0: model scale
 		{
 			if ( !nMirrors )
 				return 0;
@@ -1377,7 +1387,8 @@ int CStudioModelRenderer::StudioDrawModel( int flags )
 	if ( ( flags & STUDIO_EVENTS ) && fDrawModel )
 	{
 		StudioCalcAttachments( );
-		IEngineStudio.StudioClientEvents( );
+		if ( !gHUD.m_bFeedDrawPass )	// a camera's view (camera_feed.cpp): the player's view starts them
+			IEngineStudio.StudioClientEvents( );
 		// copy attachments into global entity array
 		if ( m_pCurrentEntity->index > 0 )
 		{
@@ -1692,7 +1703,7 @@ int CStudioModelRenderer::StudioDrawPlayer( int flags, entity_state_t *pplayer )
 	int nMirrors = ( flags & STUDIO_RENDER ) ? StudioFindMirrors( 1 ) : 0;
 	int fDrawModel = !m_fMirrorOnly;
 
-	if ( m_fMirrorOnly && !nMirrors )
+	if ( m_fMirrorOnly && !nMirrors && ( flags & STUDIO_RENDER ) )
 		return 0;
 
 	if (flags & STUDIO_RENDER)
@@ -1723,7 +1734,8 @@ int CStudioModelRenderer::StudioDrawPlayer( int flags, entity_state_t *pplayer )
 	if ( ( flags & STUDIO_EVENTS ) && fDrawModel )
 	{
 		StudioCalcAttachments( );
-		IEngineStudio.StudioClientEvents( );
+		if ( !gHUD.m_bFeedDrawPass )	// a camera's view (camera_feed.cpp): the player's view starts them
+			IEngineStudio.StudioClientEvents( );
 		// copy attachments into global entity array
 		if ( m_pCurrentEntity->index > 0 )
 		{
@@ -1909,6 +1921,7 @@ void CStudioModelRenderer::StudioDrawMirrorCopies( int nMirrors, alight_t *pligh
 	for ( i = 0; i < nMirrors; i++ )
 	{
 		const sbo_mirror_t *pMirror = Mirror_Get( m_iMirrorList[i] );
+		m_iMirrorDrawn = m_iMirrorList[i];
 
 		// keep what is behind the plane as seen from the view (StudioFindMirrors made sure the view is not on it)
 		if ( fClip )
@@ -2178,7 +2191,7 @@ void CStudioModelRenderer::StudioRenderModel( void )
 			gEngfuncs.pTriAPI->RenderMode( kRenderNormal );
 		}
 	}
-	else
+	else if ( !StudioDrawFromBuffers() )	// SBO 2.4
 	{
 		StudioRenderFullbright( );
 	}

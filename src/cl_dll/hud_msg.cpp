@@ -17,6 +17,7 @@
 //
 
 #include "hud.h"
+#include "static_props.h"
 #include "cl_util.h"
 #include "parsemsg.h"
 #include "r_efx.h"
@@ -42,6 +43,8 @@ extern BEAM *pBeam2;
 int CHud :: MsgFunc_ResetHUD(const char *pszName, int iSize, void *pbuf )
 {
 	ASSERT( iSize == 0 );
+
+	m_iSpawns++;
 
 	// clear all hud data
 	HUDLIST *pList = m_pHudList;
@@ -115,6 +118,7 @@ void CHud :: MsgFunc_InitHUD( const char *pszName, int iSize, void *pbuf )
 	memset( &m_SkyFog, 0, sizeof( m_SkyFog ) );
 	m_iSkyboxFog = 1;
 
+	StaticProps_Preload();
 	g_Environment.Initialize();
 
 	// SBO 2.0: this state is now the current map's (HUD_VidInit, cdll_int.cpp, starts it over on a new map)

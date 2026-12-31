@@ -25,12 +25,14 @@
 #include <vgui_controls/EditablePanel.h>
 #include <vgui_controls/TextEntry.h>
 
+#include "sbo_text_entry.h"
+
 class CSboGmSpawnMenu;
 
 // The search box: the window's keys go to the window
-class CSboGmTextEntry : public vgui2::TextEntry
+class CSboGmTextEntry : public CSboTextEntry
 {
-	DECLARE_CLASS_SIMPLE(CSboGmTextEntry, vgui2::TextEntry);
+	DECLARE_CLASS_SIMPLE(CSboGmTextEntry, CSboTextEntry);
 
 public:
 	CSboGmTextEntry(CSboGmSpawnMenu *pMenu, const char *pName);

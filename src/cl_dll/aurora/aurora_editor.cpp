@@ -18,6 +18,7 @@
 #include "particlemgr.h"
 #include "particlesys.h"
 #include "aurora_editor.h"
+#include "../camera_feed.h"
 
 extern vec3_t v_origin;							// view.cpp: the origin of the view being drawn
 void HUD_GetEffectAngles( float *angles );		// tri.cpp: its angles
@@ -84,9 +85,9 @@ void ResolvePlace( void )
 		// the screen point back into the world (XDM in_camera.cpp TraceClick): x -1 .. 1 across, y 1 .. -1 down
 		float screen[3] = { s_flScreenX * 2.0f - 1.0f, 1.0f - s_flScreenY * 2.0f, 0.0f };
 		float nearPt[3], farPt[3];
-		gEngfuncs.pTriAPI->ScreenToWorld( screen, nearPt );
+		View_ScreenToWorld( screen, nearPt );
 		screen[2] = 1.0f;
-		gEngfuncs.pTriAPI->ScreenToWorld( screen, farPt );
+		View_ScreenToWorld( screen, farPt );
 		Vector dir = Vector( farPt ) - Vector( nearPt );
 		if ( dir.Length() > 0.001f )
 			s_vecOrigin = TraceOut( view, dir.Normalize(), PLACE_MAX );

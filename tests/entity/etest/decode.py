@@ -204,8 +204,21 @@ def wscreen(r):
     # vgui_screen.cpp (game_shared/vgui_screen_shared.h): byte op; DEFINE: short entindex, coord origin[3], short
     # angles[3], coord width, coord height, short inputdistance, byte flags, string panel, [bound: short carrier,
     # short submodel], [movie: string moviefilename, long ms since it started, byte volume, short radius], long
-    # updatedist, byte clicks (the server shares the clicks on this screen); STATE: short entindex, byte flags
+    # updatedist, byte (1 the server shares the clicks on this screen, 2 a place that a coord can't hold: 3 floats
+    # follow), [a camera screen: byte camera number, 0 none]; STATE: short entindex, byte flags
     op = r.byte()
+    if op == 6:     # CAMERA: byte number, byte flags (1 on, 2 has a parent), coord origin[3], short angles[3], byte fov,
+        # [parent: short parent (index, attachment << 11), local origin (3 floats), local angles], byte framerate,
+        # [4 a place that a coord can't hold: 3 floats]
+        d = {'op': op, 'number': r.byte(), 'flags': r.byte(), 'origin': [r.short() / 8.0 for _ in range(3)],
+             'angles': [r.short() for _ in range(3)], 'fov': r.byte()}
+        if d['flags'] & 2:
+            d['parent'] = r.short() & 0x7ff
+            d['local_origin'] = [round(r.float(), 3) for _ in range(3)]
+            d['local_angles'] = [round((r.short() & 0xffff) * 360.0 / 65536.0, 2) for _ in range(3)]
+        d['framerate'] = r.byte()
+        d['exact'] = [round(r.float(), 3) for _ in range(3)] if d['flags'] & 4 else None
+        return d
     d = {'op': op, 'ent': r.short()}
     if op == 1:
         d['flags'] = r.byte()
@@ -229,6 +242,9 @@ def wscreen(r):
     if op == 5:     # RESET: byte number of the player's last click the server has dealt with
         d['number'] = r.byte()
         return d
+    if op == 7:     # SHOW: byte camera number (0: none)
+        d['camera'] = r.byte()
+        return d
     if op != 0:
         return d
     d['origin'] = [r.short() / 8.0 for _ in range(3)]
@@ -247,7 +263,11 @@ def wscreen(r):
         d['volume'] = r.byte()
         d['radius'] = r.short()
     d['updatedist'] = r.long()
-    d['clicks'] = r.byte()
+    more = r.byte()
+    d['clicks'] = more & 1
+    d['exact'] = [round(r.float(), 3) for _ in range(3)] if more & 2 else None
+    if r.left():
+        d['camera'] = r.byte()
     return d
 
 
@@ -640,6 +660,9 @@ DECODERS = {'Aurora': aurora, 'Mirror': mirror, 'EntGlow': ent_glow, 'Waypoint':
             'Inventory': lambda r: {'count': r.short(), 'item': r.string(), 'icon': r.string(), 'shared': r.byte() & 1},
             # coop.cpp HeavyLimit_Update: grenade launchers the other players hold, their limit, nuclear launchers, limit
             'HeavyLimit': lambda r: {'gl': r.byte(), 'gl_max': r.byte(), 'nuke': r.byte(), 'nuke_max': r.byte()},
+            'PlayerAfk': lambda r: {'client': r.byte(), 'on': r.byte()},   # player.cpp AfkSetMarked
+            # chat_typing.cpp: who is typing in the chat, bit n - 1 = player n
+            'Typing': lambda r: {'players': r.long() & 0xffffffff},
             'Capability': lambda r: {'bits': r.long()},
             # player.cpp UpdateClientData: the server's sv_cheats value (the client's in-game editors need 2)
             'Cheats': lambda r: {'value': r.byte()},
@@ -650,6 +673,8 @@ DECODERS = {'Aurora': aurora, 'Mirror': mirror, 'EntGlow': ent_glow, 'Waypoint':
             'SboModeInfo': lambda r: {'type': r.byte(), 'value1': r.short(), 'value2': r.short()},
             # weapons.cpp AddToPlayer: the weapon id picked up; player.cpp UpdateClientData: weapon ids 32..63 he holds
             'WeapPickup': lambda r: {'id': r.byte()},
+            # player.cpp GiveAmmo: the ammo's index, how many (a byte from a server before 2.4.2, as from a plugin)
+            'AmmoPickup': lambda r: {'ammo': r.byte(), 'amount': r.short() if r.left() > 1 else r.byte()},
             'WeaponsHigh': lambda r: {'bits': r.long() & 0xffffffff},
             'SetFOV': lambda r: {'fov': r.byte()},
             # SVC_WEAPONANIM (35, weapons.cpp SendWeaponAnim): the view model's sequence, its body

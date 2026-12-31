@@ -6,6 +6,9 @@ from etest import Suite
 
 SUITE = Suite('spectator_start_dm', 'Bounty Killer: info_intermission after the loadout', players=0,
               requires=('SpectatorStart_LoadoutAccepted',))
+# The suite's clock runs fast (timescale): the engine's once-a-second check of a player's command time (clockwindow, 0.5 s)
+# would now and then drop a test player's commands for a moment, and with them a single button press or a walk.
+SUITE.server_args = ('+clockwindow', '1000')
 S = SUITE
 S.map_prefix = 'dm_'
 DOC = 'SPECTATOR.md#spectator-start'
@@ -57,3 +60,40 @@ def spawns_at_once(t):
     t.expect.value('dead', '=player2', 'iuser2', 1)
     t.expect.distance('dead', '=player2', 'spot', *FAR)
     alive('again', 'player2')
+
+
+@S.test('a joining player without a loadout asks for free roam and flies from the point; the bounty round goes on without '
+        'them; the loadout spawns them at once', doc=DOC, covers=('info_intermission',))
+def noload_roams(t):
+    t.point('info_target', targetname='spot', at=(0, 0, 200))
+    p = t._abs((0, 0, 200))
+    t.console('test_create info_intermission %g %g %g targetname %s angles "20 90 0"'
+              % (p[0], p[1], p[2], t.name('pg')))
+    t.wait(0.3)
+    t.console('test_player add three fresh')
+    t.wait(0.5)
+
+    def where(label):
+        t.snap(label, '=player3', 'origin', 'iuser1', 'iuser2', 'deadflag', 'spawn_mode')
+        t.snap(label, 'spot', 'origin')
+
+    where('menus')
+    t.cmd('=player3', 'specmode', '3')
+    t.wait(0.3)
+    where('roam')
+    t.walk('=player3', 300, 0, 0.5)
+    t.wait(6.0)                         # a bounty round starts every 5 s when there is none
+    where('flown')
+    t.console('test_join player3')
+    t.wait(1.0)
+    where('plays')
+    t.expect.value('menus', '=player3', 'iuser1', 0)
+    t.expect.moved('menus', 'roam', '=player3', delta=(0, 0, EYE), tol=0.5)
+    for lab in ('roam', 'flown'):
+        t.expect.value(lab, '=player3', 'iuser1', 3)
+        t.expect.value(lab, '=player3', 'spawn_mode', 0)
+    t.expect.moved('roam', 'flown', '=player3', min_dist=40)
+    t.expect.distance('plays', '=player3', 'spot', *FAR)
+    t.expect.value('plays', '=player3', 'iuser1', 0)
+    t.expect.value('plays', '=player3', 'deadflag', 0)
+    t.expect.value('plays', '=player3', 'spawn_mode', 2)

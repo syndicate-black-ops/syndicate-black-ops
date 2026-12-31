@@ -221,6 +221,71 @@ private:
 	bool m_bErrorNew = false;
 };
 
+//! An OPEN that came while one of the game's own menus had the screen (MOTD, map briefing, map readme, loadout), or the
+//! open menu one of them took the screen from: it waits until that menu is closed. Only the latest one counts, as for
+//! the server, which has one open menu per player
+class WaitingOpen
+{
+public:
+	//! Tab() and Item() of a menu that was open before: the player's own
+	static constexpr int AS_LEFT = -1;
+	//! The longest wait (seconds) for a menu the server was asked for: it sends none to a spectator
+	static constexpr float NEXT_MENU_TIME = 2.0f;
+
+	void Set(int menu, int tab, int item)
+	{
+		if (menu != m_iMenu)
+			m_bWasOpen = false;
+		m_iMenu = menu;
+		m_iTab = tab;
+		m_iItem = item;
+	}
+	//! The open menu gives way to one of the game's own
+	void SetOpen(int menu)
+	{
+		Set(menu, AS_LEFT, AS_LEFT);
+		m_bWasOpen = true;
+	}
+	void Drop()
+	{
+		m_iMenu = -1;
+		m_bWasOpen = false;
+	}
+	//! A new map or connection
+	void Reset() { *this = WaitingOpen(); }
+	//! The server's CLOSE: a menu or CLOSE_ANY
+	void ServerClosed(int menu)
+	{
+		if (menu == CLOSE_ANY || menu == m_iMenu)
+			Drop();
+	}
+	//! The player left the MOTD or the map readme with its button: the server sends the next menu of the join
+	void NextMenuAsked(float now)
+	{
+		m_bNextMenu = true;
+		m_flNextMenuAsked = now;
+	}
+	//! The game's own menus have the screen: one is up (gameMenuUp) or the next one of the join is on its way
+	bool Blocked(bool gameMenuUp, float now)
+	{
+		if (gameMenuUp || now < m_flNextMenuAsked || now - m_flNextMenuAsked >= NEXT_MENU_TIME)
+			m_bNextMenu = false; // it came, or none comes
+		return gameMenuUp || m_bNextMenu;
+	}
+	//! The waiting menu, -1: none
+	int Menu() const { return m_iMenu; }
+	int Tab() const { return m_iTab; }
+	int Item() const { return m_iItem; }
+	//! It was open before: the window goes on with the search, the scroll position and the popup it had
+	bool WasOpen() const { return m_bWasOpen; }
+
+private:
+	int m_iMenu = -1, m_iTab = 0, m_iItem = 0;
+	bool m_bWasOpen = false;
+	bool m_bNextMenu = false;
+	float m_flNextMenuAsked = 0.0f;
+};
+
 //! A picture path the client loads: lower-case letters, digits, '_', '-', '/', under gfx/ or sprites/, one dot, ending
 //! in ".tga", no "..", no leading '/', no "//", at most LEN_PATH bytes
 bool ValidPicturePath(const std::string &path);

@@ -358,7 +358,7 @@ ParticleSystem::ParticleSystem( int iId, const char *szFilename, const char *szF
 	m_flStopTime = 0;
 	m_bVisible = false;
 	m_bSky = m_bInSkyPass = false;
-	m_flSkyTime = m_flMapTime = -1;
+	m_flSkyTime = m_flMapTime = m_flCameraTime = -1;
 
 	m_pAllParticles = NULL;
 	m_iAllocated = 0;
@@ -1015,6 +1015,26 @@ void ParticleSystem::CheckKillCondition( void )
 	}
 }
 
+// placed, and the emitter or the particles are in the PVS of the view being drawn
+bool ParticleSystem::IsInPVS( void ) const
+{
+	if ( !m_bHasEmitter )
+		return false;
+	if ( !gEngfuncs.pTriAPI->BoxInPVS )
+		return true;
+	Vector mins = m_vecEmitter - Vector( 16, 16, 16 );
+	Vector maxs = m_vecEmitter + Vector( 16, 16, 16 );
+	if ( m_bHasBounds && m_pActiveParticle )
+	{
+		for ( int i = 0; i < 3; i++ )
+		{
+			if ( m_vecMins[i] < mins[i] ) mins[i] = m_vecMins[i];
+			if ( m_vecMaxs[i] > maxs[i] ) maxs[i] = m_vecMaxs[i];
+		}
+	}
+	return gEngfuncs.pTriAPI->BoxInPVS( mins, maxs ) != 0;
+}
+
 bool ParticleSystem::UpdateSystem( float frametime, bool bShown )
 {
 	Vector vecOld = m_vecEmitter;
@@ -1027,21 +1047,7 @@ bool ParticleSystem::UpdateSystem( float frametime, bool bShown )
 		m_bOn = false;
 
 	// visible: placed (a followed target is in this frame) and the emitter or the particles are in the PVS
-	m_bVisible = m_bHasEmitter && bShown;
-	if ( m_bVisible && gEngfuncs.pTriAPI->BoxInPVS )
-	{
-		Vector mins = m_vecEmitter - Vector( 16, 16, 16 );
-		Vector maxs = m_vecEmitter + Vector( 16, 16, 16 );
-		if ( m_bHasBounds && m_pActiveParticle )
-		{
-			for ( int i = 0; i < 3; i++ )
-			{
-				if ( m_vecMins[i] < mins[i] ) mins[i] = m_vecMins[i];
-				if ( m_vecMaxs[i] > maxs[i] ) maxs[i] = m_vecMaxs[i];
-			}
-		}
-		m_bVisible = gEngfuncs.pTriAPI->BoxInPVS( mins, maxs ) != 0;
-	}
+	m_bVisible = bShown && IsInPVS();
 
 	// out of sight: the system stands still (Spirit did the same, but still drew it); a one-shot copy runs on, so
 	// that it ends

@@ -48,9 +48,17 @@ add_compile_definitions(NO_VCR)
 # Panel::Panel (AddToMap). MSVC never emits aligned moves there. Use copies of the two headers without ALIGN16,
 # first on the include path for every SDK and VGUI2 source (same layout everywhere; never crosses the engine).
 set(SBO_SDK_OVERRIDE_DIR "${CMAKE_BINARY_DIR}/sdk_overrides")
-foreach(_hdr MessageMap.h KeyBindingMap.h)
+foreach(_hdr MessageMap.h KeyBindingMap.h AnimationController.h)
   file(READ "${SBO_SOURCE_SDK_DIR}/public/vgui_controls/${_hdr}" _txt)
   string(REPLACE "ALIGN16 MessageFunc_t" "MessageFunc_t" _txt "${_txt}")
+  # RunEvent can leave a delayed command pending after the last interpolator finishes.
+  if(_hdr STREQUAL "AnimationController.h")
+    if(NOT _txt MATCHES "return m_ActiveAnimations.Count")
+      message(FATAL_ERROR "Review the SDK animation queue accessor")
+    endif()
+    string(REPLACE "return m_ActiveAnimations.Count(); }"
+      "return m_ActiveAnimations.Count(); }\n\tbool HasPostedMessages() const { return m_PostedMessages.Count() != 0; }" _txt "${_txt}")
+  endif()
   # written only when the text changes: a rewrite (new timestamp) at every configure rebuilt every VGUI2 source
   set(_old "")
   if(EXISTS "${SBO_SDK_OVERRIDE_DIR}/vgui_controls/${_hdr}")
@@ -62,6 +70,81 @@ foreach(_hdr MessageMap.h KeyBindingMap.h)
 endforeach()
 include_directories(BEFORE "${SBO_SDK_OVERRIDE_DIR}")
 add_subdirectory("${SBO_SOURCE_SDK_DIR}" "${CMAKE_BINARY_DIR}/hl1_source_sdk")
+
+# builds vgui_controls with _txt instead of the SDK's source of that name
+macro(sbo_replace_sdk_source _name)
+  set(_old "")
+  if(EXISTS "${SBO_SDK_OVERRIDE_DIR}/${_name}")
+    file(READ "${SBO_SDK_OVERRIDE_DIR}/${_name}" _old)
+  endif()
+  if(NOT _old STREQUAL _txt)
+    file(WRITE "${SBO_SDK_OVERRIDE_DIR}/${_name}" "${_txt}")
+  endif()
+  get_target_property(_sources vgui_controls SOURCES)
+  list(TRANSFORM _sources REPLACE "^${_name}$" "${SBO_SDK_OVERRIDE_DIR}/${_name}")
+  set_property(TARGET vgui_controls PROPERTY SOURCES ${_sources})
+endmacro()
+
+# TextImage draws "&&" as one "&", but GetTextSize counts neither and the check for "..." counts both, so a label with an
+# "&" in its text (sboui::LabelText) was cut off. A copy that counts them as it draws them replaces it.
+file(READ "${SBO_SOURCE_SDK_DIR}/vgui2/vgui_controls/TextImage.cpp" _txt)
+set(_from1 "		if ( ch == '&' )\n		{\n			continue;\n		}\n")
+set(_to1 "		if ( ch == '&' )\n		{\n			if ( text[i+1] != '&' )\n				continue;\n			i++;\n		}\n")
+set(_from2 "				for (const wchar_t *rwsz = wsz + 1; *rwsz != 0; rwsz++)\n				{\n")
+set(_to2 "${_from2}					if ( *rwsz == '&' )\n					{\n						if ( rwsz[1] != '&' )\n							continue;\n						rwsz++;\n					}\n")
+foreach(_i 1 2)
+  string(FIND "${_txt}" "${_from${_i}}" _pos)
+  if(_pos EQUAL -1)
+    message(FATAL_ERROR "hl1_source_sdk TextImage.cpp changed, check the \"&&\" fix (${_i}) in sbo_vgui2.cmake")
+  endif()
+  string(REPLACE "${_from${_i}}" "${_to${_i}}" _txt "${_txt}")
+endforeach()
+sbo_replace_sdk_source(TextImage.cpp)
+
+# RichText measures its text with ISurface::GetCharacterWidth, which is wrong for characters the font doesn't have, such
+# as emoji (sbo_char_width.h). A copy that measures them as they are drawn replaces it. The width of a tab stays.
+file(READ "${SBO_SOURCE_SDK_DIR}/vgui2/vgui_controls/RichText.cpp" _txt)
+string(REGEX MATCHALL "GetCharacterWidth" _all "${_txt}")
+list(LENGTH _all _count)
+if(NOT _count EQUAL 7)
+  message(FATAL_ERROR "hl1_source_sdk RichText.cpp changed (${_count} calls of GetCharacterWidth, not 7), check its fix in sbo_vgui2.cmake")
+endif()
+set(_include "#include \"vgui/ILocalize.h\"\n")
+string(REPLACE "${_include}" "${_include}#include \"${SBO_VGUI2_DIR}/sbo_char_width.h\"\n" _txt "${_txt}")
+foreach(_line
+    "		x += surface()->GetCharacterWidth(_font, ch)"
+    "		int wide = surface()->GetCharacterWidth(_font, ch)"
+    "		charWide += surface()->GetCharacterWidth(font, ch)"
+    "			selecCharWide += surface()->GetCharacterWidth(font, ch)"
+    "			textBeforeSelecCharWide += surface()->GetCharacterWidth(font, ch)"
+    "		flLineWidthSoFar += surface()->GetCharacterWidth(font, ch)")
+  string(FIND "${_txt}" "\n${_line};\n" _pos)
+  string(FIND "${_txt}" "\n${_line};\n" _last REVERSE)
+  if(_pos EQUAL -1 OR NOT _pos EQUAL _last)
+    message(FATAL_ERROR "hl1_source_sdk RichText.cpp changed, check its fix in sbo_vgui2.cmake, not found once:\n${_line}")
+  endif()
+  string(REPLACE "surface()->GetCharacterWidth(" "sbo::GetDrawnCharacterWidth(surface(), " _new "${_line}")
+  string(REPLACE "\n${_line};\n" "\n${_new};\n" _txt "${_txt}")
+endforeach()
+sbo_replace_sdk_source(RichText.cpp)
+
+# The private texture converter in Panel.cpp forces a file reload for each default
+# on every control. Guard only InitFromDefault, leaving SetData (overrides) alone.
+set(_panel_src "${SBO_SOURCE_SDK_DIR}/vgui2/vgui_controls/Panel.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_panel_src}")
+file(READ "${_panel_src}" _panel)
+string(REGEX REPLACE
+  "(char const \\*texturename = entry->defaultvalue\\(\\);[^}]*}[ \t\n]+)(DrawSetTextureFile\\( currentId, texturename, false, true \\);)"
+  "\\1if ( !WorldScreenCorners::Reuse( texturename, currentId ) )\n\t\t\t\t\\2"
+  _patched_panel "${_panel}")
+if(_patched_panel STREQUAL _panel)
+  message(FATAL_ERROR "SDK Panel.cpp changed. Review the world screen default texture override.")
+endif()
+set(_panel_out "${SBO_SDK_OVERRIDE_DIR}/Panel.cpp")
+file(CONFIGURE OUTPUT "${_panel_out}" CONTENT
+  "#include \"${SBO_VGUI2_DIR}/world_screen_corners.h\"\n${_patched_panel}" @ONLY)
+set_source_files_properties("${_panel_src}" TARGET_DIRECTORY vgui_controls PROPERTIES HEADER_FILE_ONLY TRUE)
+target_sources(vgui_controls PRIVATE "${_panel_out}")
 
 # clang-cl: RESTRICT mismatch in tier1/bitbuf (see sdk_clang_compat.h). /arch:SSE2 = MSVC's x86 default
 # (clang-cl's i686 default has no SSE; mathlib.h uses SSE intrinsics). The engine requires SSE2 CPUs anyway.
@@ -120,6 +203,7 @@ add_library(sbo_vgui2_sdk OBJECT
   ${SBO_VGUI2_DIR}/sbo_ui_style.cpp
   ${SBO_VGUI2_DIR}/sbo_map_picture.cpp
   ${SBO_VGUI2_DIR}/sbo_loading_screen.cpp
+  ${SBO_VGUI2_DIR}/static_prop_file.cpp
   ${SBO_VGUI2_DIR}/sbo_script_file.cpp
   ${SBO_VGUI2_DIR}/sbo_settings_window.cpp
   ${SBO_VGUI2_DIR}/sbo_options_window.cpp

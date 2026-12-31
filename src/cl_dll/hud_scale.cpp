@@ -36,6 +36,7 @@
 #include "r_studioint.h"
 #include "com_model.h"
 #include "pm_shared.h"
+#include "camera_feed.h"
 
 extern engine_studio_api_t IEngineStudio;
 
@@ -453,7 +454,7 @@ void CL_DrawCrosshair(int intermission)
 		for (int i = 0; i < 3; i++)
 			world[i] = s_vecViewOrg[i] + forward[i] * 64.0f;
 
-		if (!gEngfuncs.pTriAPI->WorldToScreen(world, screen))
+		if (!View_WorldToScreen(world, screen))
 		{
 			// screen is -1..1 with y up (hud_spectator.cpp's XPROJECT/YPROJECT)
 			cx = s_iViewport[0] + (1.0f + screen[0]) * s_iViewport[2] / 2.0f;

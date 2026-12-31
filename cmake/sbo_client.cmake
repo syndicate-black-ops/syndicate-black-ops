@@ -73,6 +73,7 @@ set(SBO_CLIENT_SOURCES
   ${SBO_SRC_DIR}/cl_dll/mirror_gl.cpp
   ${SBO_SRC_DIR}/cl_dll/overview_gl.cpp
   ${SBO_SRC_DIR}/cl_dll/overlay.cpp
+  ${SBO_SRC_DIR}/cl_dll/camera_feed.cpp
   ${SBO_SRC_DIR}/cl_dll/colorcorrection.cpp
   ${SBO_SRC_DIR}/cl_dll/colorcorrection_core.cpp
   ${SBO_SRC_DIR}/cl_dll/colorcorrection_gl.cpp
@@ -103,6 +104,8 @@ set(SBO_CLIENT_SOURCES
   ${SBO_SRC_DIR}/cl_dll/static_props_light.cpp
   ${SBO_SRC_DIR}/cl_dll/static_props_light_file.cpp
   ${SBO_SRC_DIR}/cl_dll/static_props_studio.cpp
+  ${SBO_SRC_DIR}/cl_dll/static_props_moving.cpp
+  ${SBO_SRC_DIR}/cl_dll/studio_buffers.cpp
   ${SBO_SRC_DIR}/cl_dll/server_menu_preview.cpp
   ${SBO_SRC_DIR}/cl_dll/server_menu_preview_gl.cpp
   ${SBO_SRC_DIR}/cl_dll/map_music.cpp
@@ -309,3 +312,14 @@ install(TARGETS client RUNTIME DESTINATION . LIBRARY DESTINATION .)
 if(WIN32)
   install(FILES $<TARGET_PDB_FILE:client> DESTINATION . OPTIONAL)
 endif()
+
+# The vertices and light of studio models (tests/static_props_moving) with SSE2, about a third faster; the engine needs
+# such a CPU anyway. All other files keep the compiler's default like hl.so: the player's movement has to come out the
+# same in both (docs/dev/LINUX_CLIENT.md).
+if(WIN32)
+  set(SBO_CLIENT_SSE2 /arch:SSE2)
+else()
+  set(SBO_CLIENT_SSE2 -msse2 -mfpmath=sse)
+endif()
+set_property(SOURCE ${SBO_SRC_DIR}/cl_dll/static_props_moving.cpp ${SBO_SRC_DIR}/cl_dll/static_props_studio.cpp
+  APPEND PROPERTY COMPILE_OPTIONS ${SBO_CLIENT_SSE2})

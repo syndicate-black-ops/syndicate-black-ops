@@ -524,5 +524,5 @@
 "origin" "-472 -424 264"
 "targetname" "info_worldtext"
 "title" "World text"
-"message" "Every text here is a point_worldtext with Orientation Stationary (0). A text is read looking the way the entity points, so its arrow in the editor points into the wall it is on, and it only has one side. Each text sits 1 unit in front of its wall.\n\nTexts that turn to face the player (Orientation 1 or 2) cut into walls and change as you move, so use stationary texts for signs and labels.\n\nThe button fires a trigger_changevalue that sets the message of the named text changing_text."
+"message" "All of the text in this room is made with point_worldtext. You read it in the direction the entity points, so in the editor its arrow points into the wall that the text is on. Text only has one side, so you can't see it from behind.\n\nPlace the entity 1 unit in front of the wall, because text exactly on the wall flickers.\n\nOrientation is set to Stationary here, which works best for signs and labels. Text that turns to face the player cuts into walls and moves as you walk around.\n\nThe button triggers a trigger_changevalue that gives changing_text, the text above the buttons, a new message."
 }

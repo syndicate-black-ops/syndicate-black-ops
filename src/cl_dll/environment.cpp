@@ -1193,6 +1193,50 @@ void CEnvironment::UpdateWind()
 	m_vecWind = vecNewWind * m_flDesiredWindSpeed;
 }
 
+// SBO 2.4: the weather falls around the player and in the volumes in his view. A camera's view adds it where only the camera
+// sees it, on half the distance around the camera. elapsed: seconds since the camera's last picture.
+static bool WeatherForView( WeatherData &data, const Vector &player, const Vector &eye, float elapsed )
+{
+	float part = data.updatePeriod > 0 ? (std::min)( elapsed / data.updatePeriod, 2.0f ) : 1.0f;
+	if ( data.NeedsPVSCheck() )
+	{
+		if ( gEngfuncs.GetClientTime() - data.spawnTime < data.updatePeriod + 0.2f )
+			return false;
+	}
+	else
+	{
+		if ( ( player - eye ).Length2D() < data.distance * 0.5f )
+			return false;
+		data.distance /= 2;
+		part *= 0.25f;
+	}
+	data.intensity = (short)ceil( data.intensity * part );
+	return data.intensity > 0;
+}
+
+void CEnvironment::UpdateView( const Vector& vecOrigin, float elapsed )
+{
+	if ( ( m_rains.empty() && m_snows.empty() ) || m_flWeatherValue <= 0.0f
+		|| CMiniMem::Instance()->GetTotalParticles() > CMiniMem::MaxParticles / 2 )
+		return;
+
+	const Vector vecPlayer = m_vecWeatherOrigin, vecPlayerVelocity = g_vPlayerVelocity;
+	m_vecWeatherOrigin = vecOrigin;
+	g_vPlayerVelocity = g_vecZero;
+	for ( RainData rain : m_rains )
+	{
+		if ( WeatherForView( rain, vecPlayer, vecOrigin, elapsed ) )
+			UpdateRain( rain );
+	}
+	for ( SnowData snow : m_snows )
+	{
+		if ( WeatherForView( snow, vecPlayer, vecOrigin, elapsed ) )
+			UpdateSnow( snow );
+	}
+	m_vecWeatherOrigin = vecPlayer;
+	g_vPlayerVelocity = vecPlayerVelocity;
+}
+
 void CEnvironment::UpdateRain(const RainData& rainData)
 {
 	const float rainIntensity = rainData.intensity * m_flWeatherValue;
@@ -1223,6 +1267,7 @@ void CEnvironment::UpdateRain(const RainData& rainData)
 		// Optimization: don't create localized rain particles when not in PVS
 		if (!inPvs)
 			return;
+		rainData.spawnTime = gEngfuncs.GetClientTime();
 
 		const int traceFlags = rainData.CanGoThroughBrushEntities() ? PM_WORLD_ONLY : (PM_STUDIO_BOX | PM_STUDIO_IGNORE);
 
@@ -1317,6 +1362,7 @@ void CEnvironment::UpdateSnow(const SnowData& snowData)
 		// Optimization: don't create localized snow particles when not in PVS
 		if (!inPvs)
 			return;
+		snowData.spawnTime = gEngfuncs.GetClientTime();
 
 		const int traceFlags = snowData.CanGoThroughBrushEntities() ? PM_WORLD_ONLY : (PM_STUDIO_BOX | PM_STUDIO_IGNORE);
 

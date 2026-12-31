@@ -690,6 +690,10 @@ void CAM_EndDistance(void)
 
 int DLLEXPORT CL_IsThirdPerson( void )
 {
+	// a camera's view (camera_feed.cpp): the engine asks this before it draws the view model
+	if ( gHUD.m_bFeedDrawPass )
+		return 1;
+
 	// SBO 2.0: while spectating, the spectator camera decides (third person is allowed in multiplayer now, and
 	// cam_thirdperson would hide the in-eye view model and draw the spectator's own player entity)
 	if ( g_iUser1 )

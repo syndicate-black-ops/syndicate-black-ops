@@ -156,6 +156,8 @@ private:
 public:
 	edict_t *Get( void );
 	edict_t *Set( edict_t *pent );
+	// SBO: it was given an entity, which may be removed by now (then Get and the operators say NULL)
+	BOOL	WasSet( void ) { return m_pent != NULL; }
 
 	operator int ();
 

@@ -128,7 +128,7 @@
 }
 {
 "classname" "func_rainvolume"
-"targetname" "rain"
+"targetname" "rain_volume"
 "intensity" "300"
 "wind_x" "100"
 "wind_y" "200"
@@ -145,8 +145,8 @@
 {
 "classname" "trigger_changevalue"
 "origin" "-872 -616 616"
-"targetname" "storm"
-"target" "rain"
+"targetname" "storm_amount"
+"target" "rain_volume"
 "m_iszValueName" "intensity"
 "m_iszNewValue" "900"
 "m_iszValueType" "0"
@@ -156,7 +156,7 @@
 "classname" "trigger_changevalue"
 "origin" "-856 -616 616"
 "targetname" "storm_wind"
-"target" "rain"
+"target" "rain_volume"
 "m_iszValueName" "wind_x"
 "m_iszNewValue" "400"
 "m_iszValueType" "0"
@@ -164,8 +164,8 @@
 {
 "classname" "trigger_changevalue"
 "origin" "-840 -616 616"
-"targetname" "calm"
-"target" "rain"
+"targetname" "calm_amount"
+"target" "rain_volume"
 "m_iszValueName" "intensity"
 "m_iszNewValue" "300"
 "m_iszValueType" "0"
@@ -175,7 +175,7 @@
 "classname" "trigger_changevalue"
 "origin" "-824 -616 616"
 "targetname" "calm_wind"
-"target" "rain"
+"target" "rain_volume"
 "m_iszValueName" "wind_x"
 "m_iszNewValue" "100"
 "m_iszValueType" "0"
@@ -240,7 +240,7 @@
 }
 {
 "classname" "func_button"
-"target" "storm"
+"target" "storm_amount"
 "angles" "0 270 0"
 "speed" "5"
 "lip" "1"
@@ -269,7 +269,7 @@
 }
 {
 "classname" "func_button"
-"target" "calm"
+"target" "calm_amount"
 "angles" "0 270 0"
 "speed" "5"
 "lip" "1"
@@ -319,7 +319,7 @@
 "origin" "-808 -616 616"
 "targetname" "info_weather"
 "title" "Weather"
-"message" "rain is a func_rainvolume (Start Active) over the west half: Raindrops per update 300, Wind X 100, Wind Y 200, so every drop slants the same way. Rain and snow only fall where the sky is above.\n\nSTORM fires two trigger_changevalues that set the rain's Raindrops per update to 900 and Wind X to 400; CALM sets them back to 300 and 100. Every player sees the change at once.\n\nThe east half is a func_snowvolume with Snowflakes per update 300.\n\nThe box at the north wall is an env_fogzone: Density 0.004, Fog color 150 150 160. From outside it looks like haze; inside, the fog thickens the deeper you go."
+"message" "It rains in the west half of the yard and snows in the east half, and there is fog at the north wall. Rain and snow only fall where there is sky above.\n\nThe rain is a func_rainvolume named rain_volume. It has a fixed wind in Wind X and Wind Y, so every drop slants the same way. STORM makes the rain heavier and slants it more, and CALM sets it back. Every player sees the change immediately.\n\nSTORM triggers storm_amount, a trigger_changevalue that raises Raindrops per update. It then triggers storm_wind, a second one that raises Wind X. CALM lowers both again with calm_amount and calm_wind.\n\nThe snow is a func_snowvolume, and the fog is an env_fogzone. The fog looks like haze from outside and gets thicker the deeper you walk into it."
 }
 {
 "classname" "point_worldtext"

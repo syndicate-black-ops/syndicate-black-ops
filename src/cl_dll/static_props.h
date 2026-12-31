@@ -7,11 +7,17 @@
 #define STATIC_PROPS_CLIENT_H
 
 void StaticProps_Init( void );			// hooks the message
+void StaticProps_Preload( void );		// InitHUD: loads the map's large models before its props arrive
 void StaticProps_Reset( void );			// VidInit: a new map or server has no props until the server sends them
 void StaticProps_CreateEntities( void );	// HUD_CreateEntities: the frame's props
 // SBO 2.3: a view is drawn from here now, its 3D sky first: the frame's main view, or the second one (a spectator's
 // inset, the Game Master's window)
-void StaticProps_SetView( const float *org, bool second );
+// or what a camera sees (camera_feed.cpp), before both
+#define STATICPROPS_VIEW_MAIN	0
+#define STATICPROPS_VIEW_SECOND	1
+#define STATICPROPS_VIEW_FEED	2
+void StaticProps_SetView( const float *org, int view );
+void StaticProps_FeedDone( void );	// a camera's view is drawn, and no other one yet
 // of the view being drawn (static_props_draw.cpp): is it in one of the prop's zones and near enough to it, and does its
 // PVS hold a leaf that this box reaches?
 bool StaticProps_InReach( int id );

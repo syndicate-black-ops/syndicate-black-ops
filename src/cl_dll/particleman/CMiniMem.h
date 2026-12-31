@@ -57,6 +57,7 @@ public:
 	void Deallocate(void* memory);
 
 	void ProcessAll(); //Processes all
+	void DrawView(const Vector& eye, const Vector& forward); // SBO 2.4: IParticleMan::DrawView
 
 	void Reset(); //clears memory, setting all particles to not used.
 

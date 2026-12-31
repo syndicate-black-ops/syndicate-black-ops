@@ -475,14 +475,18 @@ def check_test(test, run):
                                                                                        x['rate'])
             else:
                 r.notes.append('%s.%s at most %.1f units/s over %d snapshots' % (x['ent'], x['field'], worst, len(pts)))
-        elif k == 'same':
+        elif k in ('same', 'grew'):
             spec = ref(x['ent'])
             vals = []
             for lab in (x['label1'], x['label2']):
                 hit = [e for e in ev if e['ev'] == 'snap' and e['label'] == '%s:%s' % (test.id, lab) and e.get('ent')
                        and ent_matches(e['ent'], spec)]
                 vals.append(hit[0]['v'].get(x['field'], '<missing>') if hit else '<no snapshot %s>' % lab)
-            if vals[0] != vals[1]:
+            if k == 'grew':
+                if not all(isinstance(v, (int, float)) for v in vals) or abs(vals[1] - vals[0] - x['by']) > x['tol']:
+                    msg = '%s.%s: %s at %s, %s at %s, expected %g more' % (spec, x['field'], json.dumps(vals[0]), x['label1'],
+                                                                         json.dumps(vals[1]), x['label2'], x['by'])
+            elif vals[0] != vals[1]:
                 msg = '%s.%s changed: %s at %s, %s at %s' % (spec, x['field'], json.dumps(vals[0]), x['label1'],
                                                              json.dumps(vals[1]), x['label2'])
         elif k == 'aisound':

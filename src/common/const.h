@@ -721,6 +721,10 @@ enum
 // entity from the sky camera only (cl_dll/view.cpp EnvSky_AddEntity). Never set on an entity (pev->renderfx).
 #define kRenderFxSkyEntityBit		0x80
 
+// Set in the same way on an entity that a player gets only because a camera sees it whose screen he can see
+// (dlls/point_camera.cpp): the client draws it in that camera's picture only (cl_dll/camera_feed.cpp).
+#define kRenderFxCameraEntityBit	0x40
+
 
 typedef int	func_t;
 typedef int	string_t;

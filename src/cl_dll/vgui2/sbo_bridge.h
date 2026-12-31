@@ -202,6 +202,12 @@ void ReleaseMouseForCursor();
 //! GameUI closed (IClientVGUI::ActivateClientUI): mouse look back if the game window got the focus back while GameUI
 //! was open (inputw32.cpp IN_GameUIHidden)
 void GameUIHidden();
+//! The game's window has the system's keyboard focus (inputw32.cpp IN_WindowFocused)
+bool IsWindowFocused();
+//! The right mouse button is down, wherever the mouse is (inputw32.cpp IN_RightButtonDown)
+bool IsRightButtonDown();
+//! The local player's life: spawns = ResetHUD messages so far (one more with each spawn), dead (CL_IsDead)
+void GetPlayerLife(int &spawns, bool &dead);
 
 //-----------------------------------------------------------------------------
 // Kill feed (hud_deathnotice.cpp). Implemented in sbo_killfeed_bridge.cpp (SBO world).
@@ -224,6 +230,8 @@ CvarHandle FindCvar(const char *name);
 //-----------------------------------------------------------------------------
 //! The text menu would be drawn now: KillFeedShouldDraw() and the scoreboard isn't shown (CHudMenu::Draw's check).
 bool HudMenuShouldDraw();
+//! A text menu (ShowMenu) is up: the number keys choose from it (CHudAmmo::SlotInput).
+bool HudMenuWaitsForKey();
 //! HUD scaling (hud_scale) is on: the HUD is laid out in HUD units, GetHudScale() pixels each.
 bool IsHudScaled();
 float GetHudScale();

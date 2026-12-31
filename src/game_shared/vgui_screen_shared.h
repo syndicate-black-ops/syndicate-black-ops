@@ -16,8 +16,9 @@
 									// with WSCREEN_FLAG_MOVIE also: string moviefilename (a name in video/, VIDEO_MAX_PATH),
 									// long milliseconds since the movie started, byte volume (0..10), short radius;
 									// then long updatedist (0: the client's worldscreen_update_dist, > 0: units,
-									// -1: no limit), byte clicks (1: the server knows the layout's buttons and
-									// shares the clicks on them)
+									// -1: no limit), byte WSCREEN_DEFINE_*; with WSCREEN_DEFINE_FAR also: long x3
+									// origin (float bits); of a screen that shows a camera (the key "camera") also:
+									// byte camera number (0: none)
 #define WSCREEN_OP_STATE		1	// short entindex, byte flags
 #define WSCREEN_OP_PARENT		3	// SBO 2.1, after a DEFINE of a screen with a parent (movewith, not "surface"):
 									// short entindex, short parent (entity_state_t::iuser4 form: index, attachment
@@ -32,10 +33,37 @@
 #define WSCREEN_OP_RESET		5	// short entindex, byte click number (the last of this player's clicks the server has dealt
 									// with, 0: none): the panel as the layout has it, then the kept state follows. After a
 									// click the server refused, and when a round starts
+#define WSCREEN_OP_CAMERA		6	// a point_camera, and each change of it: byte number (1 .. WSCREEN_MAX_CAMERAS), byte
+									// WSCREEN_CAMERA_*, coord origin[3], short angles[3], byte field of view (degrees
+									// across a 4:3 picture); with a parent also: short parent, long x3 local origin,
+									// short x3 local angles (as WSCREEN_OP_PARENT); then byte pictures a second; with
+									// WSCREEN_CAMERA_FAR also: long x3 origin (float bits)
+#define WSCREEN_OP_SHOW			7	// a screen changes to another camera: short entindex, byte camera number (0: none)
 
 // "age": how long ago it was played, 1/10 s (0 .. 65535), so that it is as far as it is for the other players
 #define WSCREEN_AGE_PER_SECOND	10
 #define WSCREEN_MAX_AGE			65535
+
+#define WSCREEN_MAX_CAMERAS		8			// the cameras of a map that screens show
+#define WSCREEN_CAMERA_ON		(1 << 0)
+#define WSCREEN_CAMERA_PARENT	(1 << 1)
+#define WSCREEN_CAMERA_FAR		(1 << 2)	// WScreen_IsFar: the exact place follows
+
+// DEFINE, the byte after the update distance
+#define WSCREEN_DEFINE_CLICKS	(1 << 0)	// the server knows the layout's buttons and shares the clicks on them
+#define WSCREEN_DEFINE_FAR		(1 << 1)	// WScreen_IsFar: the exact place follows
+
+// A coord of a message goes from -4096 to 4095.875 and starts over beyond that
+static inline int WScreen_IsFar( const float *origin )
+{
+	int i;
+	for ( i = 0; i < 3; i++ )
+	{
+		if ( origin[i] < -4096.0f || origin[i] >= 4096.0f )
+			return 1;
+	}
+	return 0;
+}
 
 // flags
 #define WSCREEN_FLAG_ACTIVE		(1 << 0)	// drawn and usable
@@ -68,7 +96,7 @@
 // name: vgui_screen_click, WSCREEN_OP_CLICK) on every other player's. The others go to the server.
 #define WSCREEN_ANIM_PREFIX	"anim:"
 
-// limits (bytes with the terminator); a panel DEFINE is at most 1 + 2 + 6 + 6 + 4 + 2 + 1 + 32 + 4 + 4 + 1 = 63 bytes, a
+// limits (bytes with the terminator); a panel DEFINE is at most 1 + 2 + 6 + 6 + 4 + 2 + 1 + 32 + 4 + 4 + 1 + 12 = 75 bytes, a
 // CONTROL 1 + 2 + 1 + 32 + 128 + 2 = 166, a CLICK 1 + 2 + 1 + 1 + 32 + 2 = 39 (under the engine's 192)
 #define WSCREEN_MAX_PANELNAME	32
 #define WSCREEN_MAX_CONTROLNAME	32

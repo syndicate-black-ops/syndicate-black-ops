@@ -12,6 +12,7 @@
 #define SPGL_MAX_VERTICES	65535	// of one prop
 #define SPGL_VERTEX_FLOATS	5		// a vertex: x y z s t
 #define SPGL_COLOR_FLOATS	3		// a color of it: r g b, 0 - 1
+#define SPGL_POINT_FLOATS	3		// the place of an animated prop's vertex: x y z
 
 // where a prop's data is
 struct spgl_place_t
@@ -30,6 +31,8 @@ bool StaticPropsGL_Alloc( int vertices, int indices, spgl_place_t *out );
 void StaticPropsGL_SetGeometry( const spgl_place_t *place, const float *vertices, int numVertices,
 	const unsigned short *indices, int numIndices );
 void StaticPropsGL_SetColors( const spgl_place_t *place, const float *colors, int numVertices );
+// the same from a vertex of the prop on
+void StaticPropsGL_SetColorsAt( const spgl_place_t *place, int vertex, const float *colors, int numVertices );
 // a second color for each vertex, for the light pass; false without memory
 bool StaticPropsGL_SetLight( const spgl_place_t *place, const float *colors, int numVertices );
 // Every prop's room given back, the buffers deleted
@@ -43,6 +46,30 @@ void StaticPropsGL_Begin( void );
 void StaticPropsGL_SetState( const sps_group_t *group );
 // the triangles of a group
 void StaticPropsGL_Draw( const sps_group_t *group, const spgl_place_t *place );
+
+// Animated props (static_props_moving.h): their indices count the prop's own vertices, and every view that shows them
+// brings the vertices' places, for all of its animated props together. Room for them, false without memory:
+bool StaticPropsGL_StartPoints( int vertices );
+// three floats for each vertex, from number vertex of all of them on
+void StaticPropsGL_SetPoints( int vertex, const float *points, int vertices );
+// Ranges of indices of such a prop; points: the number of its first vertex there
+void StaticPropsGL_DrawMoving( const spgl_place_t *place, int points, const int *first, const int *count, int ranges );
+
+// The models of a view that are no props (studio_buffers.cpp) bring their vertices with their colors, x y z r g b each, all
+// of them together: Open gives memory for SPGL_STREAM_VERTICES of them (NULL: none), Close hands it to the card (false: it
+// was lost). Then, between StaticPropsGL_Begin and End: Stream says that StaticPropsGL_Draw takes the indices and texture
+// coordinates of a place for the vertices from number first on.
+#define SPGL_STREAM_FLOATS		6
+#define SPGL_STREAM_VERTICES	43690
+float *StaticPropsGL_StreamOpen( void );
+bool StaticPropsGL_StreamClose( void );
+void StaticPropsGL_Stream( const spgl_place_t *place, int first );
+// The next draws take their texture coordinates (s t) from the memory of Open too, the ones of vertex 0 at this byte; -1:
+// from the place again
+void StaticPropsGL_StreamCoords( const spgl_place_t *place, int offset );
+// Another number than before: every place was given back
+int StaticPropsGL_Made( void );
+
 // From on to off the draws add light to triangles that are drawn already: with the second colors, blended one plus one,
 // no depth writes, and black fog (the triangles have the fog's color)
 void StaticPropsGL_LightPass( bool on );

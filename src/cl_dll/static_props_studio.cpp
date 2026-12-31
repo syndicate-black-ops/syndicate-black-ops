@@ -153,7 +153,7 @@ bool SPS_NextMesh( const void *hdr, const void *texhdr, int body, int skin, bool
 }
 
 int SPS_BuildGroups( const void *hdr, const void *texhdr, int body, int skin, bool baked,
-	unsigned short *indices, int *numIndices, sps_group_t *groups, int max )
+	unsigned short *indices, int *numIndices, sps_group_t *groups, int max, bool chrome )
 {
 	int n = 0, count = 0;
 	bool pass1 = false;
@@ -186,7 +186,7 @@ int SPS_BuildGroups( const void *hdr, const void *texhdr, int body, int skin, bo
 			g.chrome = m.draw.chrome;
 			g.part = m.draw.chrome ? m.part : 0;
 			g.mesh = m.draw.chrome ? m.index : 0;
-			if ( !m.draw.chrome )
+			if ( !m.draw.chrome || chrome )
 			{
 				g.count = SPS_MeshIndices( m.tricmds, m.entry, indices + n );
 				n += g.count;
@@ -392,18 +392,34 @@ void SPS_ViewPlanes( const float *view, float planes[5][4] )
 	}
 }
 
+// how far the box reaches to the inner side of a plane; less than 0: it is outside
+static float BoxInside( const float *p, const sps_box_t *box )
+{
+	float d = p[0] * box->center[0] + p[1] * box->center[1] + p[2] * box->center[2] + p[3];
+	for ( int a = 0; a < 3; a++ )
+		d += fabsf( p[0] * box->axis[a][0] + p[1] * box->axis[a][1] + p[2] * box->axis[a][2] );
+	return d;
+}
+
 bool SPS_BoxOutside( const float planes[5][4], const sps_box_t *box )
 {
 	for ( int i = 0; i < 5; i++ )
 	{
-		const float *p = planes[i];
-		float d = p[0] * box->center[0] + p[1] * box->center[1] + p[2] * box->center[2] + p[3];
-		for ( int a = 0; a < 3; a++ )
-			d += fabsf( p[0] * box->axis[a][0] + p[1] * box->axis[a][1] + p[2] * box->axis[a][2] );
-		if ( d < 0 )
+		if ( BoxInside( planes[i], box ) < 0 )
 			return true;
 	}
 	return false;
+}
+
+unsigned char SPS_BoxOutsidePlanes( const float planes[5][4], const sps_box_t *box )
+{
+	unsigned char outside = 0;
+	for ( int i = 0; i < 5; i++ )
+	{
+		if ( BoxInside( planes[i], box ) < 0 )
+			outside |= 1 << i;
+	}
+	return outside;
 }
 
 //--------------------------------------------------------- the parts outside a box

@@ -8,6 +8,9 @@
 #ifndef MAP_COMPAT_H
 #define MAP_COMPAT_H
 
+// CRC-32 (zlib.crc32): with it an entry, and a .nod file (nodes.cpp), names its .bsp
+unsigned int MC_Crc32( const unsigned char *data, size_t len );
+
 // DispatchKeyValue, before anything else: TRUE when the map's compat entry drops this key (the caller returns,
 // fHandled is set). An entry that overrides the value points pkvd->szValue at its own text.
 BOOL MapCompat_KeyValue( edict_t *pentKeyvalue, KeyValueData *pkvd );

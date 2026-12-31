@@ -39,6 +39,7 @@
 #include <steam/isteamhttp.h>
 #include "sbo_a2s_rules.h"
 #include "sbo_map_picture.h"
+#include "sbo_text_entry.h"
 #include <vgui_controls/Button.h>
 #include <vgui_controls/Frame.h>
 #include <vgui_controls/TextEntry.h>
@@ -331,9 +332,9 @@ private:
 	double m_flSuppressClickUntil = 0.0;
 };
 
-class CSboBrowserEntry : public vgui2::TextEntry
+class CSboBrowserEntry : public CSboTextEntry
 {
-	DECLARE_CLASS_SIMPLE(CSboBrowserEntry, vgui2::TextEntry);
+	DECLARE_CLASS_SIMPLE(CSboBrowserEntry, CSboTextEntry);
 
 public:
 	CSboBrowserEntry(vgui2::Panel *pParent, const char *pName, const char *placeholder);

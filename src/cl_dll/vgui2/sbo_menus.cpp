@@ -239,6 +239,18 @@ void Localize(const char *token, wchar_t *out, int outSizeInBytes)
 	}
 	out[n] = 0;
 }
+
+std::wstring LabelText(const wchar_t *text)
+{
+	std::wstring out;
+	for (; *text; text++)
+	{
+		if (*text == L'&')
+			out += L'&';
+		out += *text;
+	}
+	return out;
+}
 } // namespace sboui
 
 //-----------------------------------------------------------------------------

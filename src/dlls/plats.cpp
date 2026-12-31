@@ -434,6 +434,11 @@ void CPlatTrigger :: SpawnInsideTrigger( CFuncPlat *pPlatform )
 	Vector vecTMin = pPlatform->pev->mins + Vector ( 25 , 25 , 0 );
 	Vector vecTMax = pPlatform->pev->maxs + Vector ( 25 , 25 , 8 );
 	vecTMin.z = vecTMax.z - ( pPlatform->m_vecPosition1.z - pPlatform->m_vecPosition2.z + 8 );
+	if ( vecTMin.z > vecTMax.z )
+	{// a negative "height", the platform goes up from its place: the engine ends the game on a box that is upside down
+		vecTMin.z = pPlatform->pev->maxs.z;
+		vecTMax.z += pPlatform->m_vecPosition2.z - pPlatform->m_vecPosition1.z;
+	}
 	if (pPlatform->pev->size.x <= 50)
 	{
 		vecTMin.x = (pPlatform->pev->mins.x + pPlatform->pev->maxs.x) / 2;
@@ -1471,7 +1476,7 @@ int CModelTrain::GetIdleSequence( void )
 
 TYPEDESCRIPTION	CFuncTrackTrain::m_SaveData[] = 
 {
-	DEFINE_FIELD( CFuncTrackTrain, m_ppath, FIELD_CLASSPTR ),
+	DEFINE_FIELD( CFuncTrackTrain, m_hPath, FIELD_EHANDLE ),
 	DEFINE_FIELD( CFuncTrackTrain, m_length, FIELD_FLOAT ),
 	DEFINE_FIELD( CFuncTrackTrain, m_height, FIELD_FLOAT ),
 	DEFINE_FIELD( CFuncTrackTrain, m_speed, FIELD_FLOAT ),
@@ -1727,12 +1732,18 @@ void CFuncTrackTrain :: Next( void )
 		return;
 	}
 
-//	if ( !m_ppath )
-//		m_ppath = CPathTrack::Instance(FIND_ENTITY_BY_TARGETNAME( NULL, STRING(pev->target) ));
-	if ( !m_ppath )
+	CPathTrack *ppath = Path();
+	if ( !ppath )
 	{	
 		ALERT( at_aiconsole, "TRAIN(%s): Lost path\n", STRING(pev->targetname) );
 		StopSound();
+		if ( m_hPath.WasSet() )
+		{
+			// SBO: its track was removed (killtarget; Half-Life read the freed memory): it stops, as at a dead end
+			m_oldSpeed = pev->speed;
+			pev->speed = 0;
+			DeadEnd();
+		}
 		return;
 	}
 
@@ -1741,7 +1752,7 @@ void CFuncTrackTrain :: Next( void )
 	Vector nextPos = pev->origin;
 
 	nextPos.z -= m_height;
-	CPathTrack *pnext = m_ppath->LookAhead( &nextPos, pev->speed * 0.1, 1 );
+	CPathTrack *pnext = ppath->LookAhead( &nextPos, pev->speed * 0.1, 1 );
 	nextPos.z += m_height;
 
 	pev->velocity = (nextPos - pev->origin) * 10;
@@ -1749,9 +1760,9 @@ void CFuncTrackTrain :: Next( void )
 
 	nextFront.z -= m_height;
 	if ( m_length > 0 )
-		m_ppath->LookAhead( &nextFront, m_length, 0 );
+		ppath->LookAhead( &nextFront, m_length, 0 );
 	else
-		m_ppath->LookAhead( &nextFront, 100, 0 );
+		ppath->LookAhead( &nextFront, 100, 0 );
 	nextFront.z += m_height;
 
 	Vector delta = nextFront - pev->origin;
@@ -1788,15 +1799,15 @@ void CFuncTrackTrain :: Next( void )
 		
 	if ( pnext )
 	{
-		if ( pnext != m_ppath )
+		if ( pnext != ppath )
 		{
 			CPathTrack *pFire;
 			if ( pev->speed >= 0 )
 				pFire = pnext;
 			else 
-				pFire = m_ppath;
+				pFire = ppath;
 
-			m_ppath = pnext;
+			m_hPath = pnext;
 			// Fire the pass target if there is one
 			if ( pFire->pev->message )
 			{
@@ -1878,10 +1889,11 @@ BOOL CFuncTrackTrain::MoverCourse( Vector &vecVelocity, Vector &vecTurn, Vector 
 		return TRUE;
 	}
 
-	if ( pev->speed <= 0 || !m_ppath || m_pfnThink != static_cast <void (CBaseEntity::*)(void)> ( &CFuncTrackTrain::Next ) )
+	CPathTrack *ppath = Path();
+	if ( pev->speed <= 0 || !ppath || m_pfnThink != static_cast <void (CBaseEntity::*)(void)> ( &CFuncTrackTrain::Next ) )
 		return FALSE;
 
-	CPathTrack *pTrack = m_ppath->ValidPath( m_ppath->GetNext(), TRUE );
+	CPathTrack *pTrack = ppath->ValidPath( ppath->GetNext(), TRUE );
 	if ( !pTrack )
 		return FALSE;
 
@@ -1897,7 +1909,7 @@ BOOL CFuncTrackTrain::MoverCourse( Vector &vecVelocity, Vector &vecTurn, Vector 
 
 	// the turn, as in Next
 	Vector vecFront = pev->origin - vecHeight;
-	m_ppath->LookAhead( &vecFront, MoverLength(), 0 );
+	ppath->LookAhead( &vecFront, MoverLength(), 0 );
 	Vector vecDelta = vecFront + vecHeight - pev->origin;
 	if ( vecDelta.x != 0 || vecDelta.y != 0 )
 	{
@@ -1930,7 +1942,7 @@ void CFuncTrackTrain::DeadEnd( void )
 	// Fire the dead-end target if there is one
 	CPathTrack *pTrack;
 
-	pTrack = m_ppath;
+	pTrack = Path();
 
 	ALERT( at_aiconsole, "TRAIN(%s): Dead end ", STRING(pev->targetname) );
 	// Find the dead end path node
@@ -1983,17 +1995,30 @@ BOOL CFuncTrackTrain :: OnControls( entvars_t *pevTest )
 }
 
 
+// A func_trackchange has carried it to this track. One that was removed meanwhile is kept as such, Next stops there
+void CFuncTrackTrain :: SetTrack( EHANDLE hTrack )
+{
+	CPathTrack *pTrack = (CPathTrack *)(CBaseEntity *)hTrack;
+
+	if ( pTrack )
+		m_hPath = pTrack->Nearest( pev->origin );
+	else
+		m_hPath = hTrack;
+}
+
+
 void CFuncTrackTrain :: Find( void )
 {
-	m_ppath = CPathTrack::Instance(FIND_ENTITY_BY_TARGETNAME( NULL, STRING(pev->target) ));
-	if ( !m_ppath )
+	m_hPath = CPathTrack::Instance(FIND_ENTITY_BY_TARGETNAME( NULL, STRING(pev->target) ));
+	CPathTrack *ppath = Path();
+	if ( !ppath )
 		return;
 
-	entvars_t *pevTarget = m_ppath->pev;
+	entvars_t *pevTarget = ppath->pev;
 	if ( !FClassnameIs( pevTarget, "path_track" ) )
 	{
 		ALERT( at_error, "func_track_train must be on a path of path_track\n" );
-		m_ppath = NULL;
+		m_hPath = NULL;
 		return;
 	}
 
@@ -2002,7 +2027,7 @@ void CFuncTrackTrain :: Find( void )
 
 	Vector look = nextPos;
 	look.z -= m_height;
-	m_ppath->LookAhead( &look, m_length, 0 );
+	ppath->LookAhead( &look, m_length, 0 );
 	look.z += m_height;
 
 	pev->angles = UTIL_VecToAngles( look - nextPos );
@@ -2058,7 +2083,7 @@ void CFuncTrackTrain :: NearestPath( void )
 			pNearest = pTrack;
 	}
 
-	m_ppath = (CPathTrack *)pNearest;
+	m_hPath = pNearest;
 
 	if ( pev->speed != 0 )
 	{
@@ -2267,8 +2292,11 @@ public:
 	virtual void	OverrideReset( void );
 
 
-	CPathTrack		*m_trackTop;
-	CPathTrack		*m_trackBottom;
+	EHANDLE			m_hTrackTop;
+	EHANDLE			m_hTrackBottom;
+	// NULL once the track is removed (killtarget): the platform goes on without it
+	CPathTrack		*TrackTop( void ) { return (CPathTrack *)(CBaseEntity *)m_hTrackTop; }
+	CPathTrack		*TrackBottom( void ) { return (CPathTrack *)(CBaseEntity *)m_hTrackBottom; }
 
 	EHANDLE			m_hTrain;
 	// NULL once the train is removed (killtarget): every use treats that as no train
@@ -2285,8 +2313,8 @@ LINK_ENTITY_TO_CLASS( func_trackchange, CFuncTrackChange );
 
 TYPEDESCRIPTION	CFuncTrackChange::m_SaveData[] = 
 {
-	DEFINE_GLOBAL_FIELD( CFuncTrackChange, m_trackTop, FIELD_CLASSPTR ),
-	DEFINE_GLOBAL_FIELD( CFuncTrackChange, m_trackBottom, FIELD_CLASSPTR ),
+	DEFINE_GLOBAL_FIELD( CFuncTrackChange, m_hTrackTop, FIELD_EHANDLE ),
+	DEFINE_GLOBAL_FIELD( CFuncTrackChange, m_hTrackBottom, FIELD_EHANDLE ),
 	DEFINE_GLOBAL_FIELD( CFuncTrackChange, m_hTrain, FIELD_EHANDLE ),
 	DEFINE_GLOBAL_FIELD( CFuncTrackChange, m_trackTopName, FIELD_STRING ),
 	DEFINE_GLOBAL_FIELD( CFuncTrackChange, m_trackBottomName, FIELD_STRING ),
@@ -2385,11 +2413,11 @@ void CFuncTrackChange :: Find( void )
 	target = FIND_ENTITY_BY_TARGETNAME( NULL, STRING(m_trackTopName) );
 	if ( !FNullEnt(target) )
 	{
-		m_trackTop = CPathTrack::Instance( target );
+		m_hTrackTop = CPathTrack::Instance( target );
 		target = FIND_ENTITY_BY_TARGETNAME( NULL, STRING(m_trackBottomName) );
 		if ( !FNullEnt(target) )
 		{
-			m_trackBottom = CPathTrack::Instance( target );
+			m_hTrackBottom = CPathTrack::Instance( target );
 			target = FIND_ENTITY_BY_TARGETNAME( NULL, STRING(m_trainName) );
 			if ( !FNullEnt(target) )
 			{
@@ -2400,8 +2428,8 @@ void CFuncTrackChange :: Find( void )
 					return;
 				}
 				Vector center = (pev->absmin + pev->absmax) * 0.5;
-				m_trackBottom = m_trackBottom->Nearest( center );
-				m_trackTop = m_trackTop->Nearest( center );
+				m_hTrackBottom = TrackBottom()->Nearest( center );
+				m_hTrackTop = TrackTop()->Nearest( center );
 				UpdateAutoTargets( m_toggle_state );
 				SetThink( NULL );
 				return;
@@ -2428,8 +2456,9 @@ TRAIN_CODE CFuncTrackChange :: EvaluateTrain( CPathTrack *pcurrent )
 	if ( !pcurrent || !pTrain )
 		return TRAIN_SAFE;
 
-	if ( pTrain->m_ppath == pcurrent || (pcurrent->m_pprevious && pTrain->m_ppath == pcurrent->m_pprevious) ||
-		 (pcurrent->m_pnext && pTrain->m_ppath == pcurrent->m_pnext) )
+	CPathTrack *ppath = pTrain->Path();
+	if ( ppath == pcurrent || (pcurrent->PreviousTrack() && ppath == pcurrent->PreviousTrack()) ||
+		 (pcurrent->NextTrack() && ppath == pcurrent->NextTrack()) )
 	{
 		if ( pTrain->pev->speed != 0 )
 			return TRAIN_BLOCKING;
@@ -2511,7 +2540,7 @@ void CFuncTrackChange :: GoDown( void )
 	{
 		UpdateTrain( m_start );
 		if ( Train() )
-			Train()->m_ppath = NULL;
+			Train()->m_hPath = NULL;
 	}
 }
 
@@ -2554,7 +2583,7 @@ void CFuncTrackChange :: GoUp( void )
 	{
 		UpdateTrain( m_end );
 		if ( Train() )
-			Train()->m_ppath = NULL;
+			Train()->m_hPath = NULL;
 	}
 }
 
@@ -2562,18 +2591,27 @@ void CFuncTrackChange :: GoUp( void )
 // Normal track change
 void CFuncTrackChange :: UpdateAutoTargets( int toggleState )
 {
-	if ( !m_trackTop || !m_trackBottom )
+	// One not found: Find failed. One removed since: the other one still opens and closes
+	if ( !m_hTrackTop.WasSet() || !m_hTrackBottom.WasSet() )
 		return;
 
-	if ( toggleState == TS_AT_TOP )
-		ClearBits( m_trackTop->pev->spawnflags, SF_PATH_DISABLED );
-	else
-		SetBits( m_trackTop->pev->spawnflags, SF_PATH_DISABLED );
+	CPathTrack *pTop = TrackTop();
+	if ( pTop )
+	{
+		if ( toggleState == TS_AT_TOP )
+			ClearBits( pTop->pev->spawnflags, SF_PATH_DISABLED );
+		else
+			SetBits( pTop->pev->spawnflags, SF_PATH_DISABLED );
+	}
 
-	if ( toggleState == TS_AT_BOTTOM )
-		ClearBits( m_trackBottom->pev->spawnflags, SF_PATH_DISABLED );
-	else
-		SetBits( m_trackBottom->pev->spawnflags, SF_PATH_DISABLED );
+	CPathTrack *pBottom = TrackBottom();
+	if ( pBottom )
+	{
+		if ( toggleState == TS_AT_BOTTOM )
+			ClearBits( pBottom->pev->spawnflags, SF_PATH_DISABLED );
+		else
+			SetBits( pBottom->pev->spawnflags, SF_PATH_DISABLED );
+	}
 }
 
 
@@ -2584,9 +2622,9 @@ void CFuncTrackChange :: Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE
 
 	// If train is in "safe" area, but not on the elevator, play alarm sound
 	if ( m_toggle_state == TS_AT_TOP )
-		m_code = EvaluateTrain( m_trackTop );
+		m_code = EvaluateTrain( TrackTop() );
 	else if ( m_toggle_state == TS_AT_BOTTOM )
-		m_code = EvaluateTrain( m_trackBottom );
+		m_code = EvaluateTrain( TrackBottom() );
 	else
 		m_code = TRAIN_BLOCKING;
 	if ( m_code == TRAIN_BLOCKING )
@@ -2617,7 +2655,7 @@ void CFuncTrackChange :: HitBottom( void )
 	if ( m_code == TRAIN_FOLLOWING && Train() )
 	{
 //		UpdateTrain();
-		Train()->SetTrack( m_trackBottom );
+		Train()->SetTrack( m_hTrackBottom );
 	}
 	SetThink( NULL );
 	pev->nextthink = -1;
@@ -2637,7 +2675,7 @@ void CFuncTrackChange :: HitTop( void )
 	if ( m_code == TRAIN_FOLLOWING && Train() )
 	{
 //		UpdateTrain();
-		Train()->SetTrack( m_trackTop );
+		Train()->SetTrack( m_hTrackTop );
 	}
 	
 	// Don't let the plat go back down
@@ -2663,18 +2701,22 @@ void CFuncTrackAuto :: UpdateAutoTargets( int toggleState )
 {
 	CPathTrack *pTarget, *pNextTarget;
 
-	if ( !m_trackTop || !m_trackBottom )
+	if ( !m_hTrackTop.WasSet() || !m_hTrackBottom.WasSet() )
 		return;
+
+	// NULL: no next track, or the platform's own one is removed
+	CPathTrack *pTopNext = TrackTop() ? TrackTop()->GetNext() : NULL;
+	CPathTrack *pBottomNext = TrackBottom() ? TrackBottom()->GetNext() : NULL;
 
 	if ( m_targetState == TS_AT_TOP )
 	{
-		pTarget = m_trackTop->GetNext();
-		pNextTarget = m_trackBottom->GetNext();
+		pTarget = pTopNext;
+		pNextTarget = pBottomNext;
 	}
 	else
 	{
-		pTarget = m_trackBottom->GetNext();
-		pNextTarget = m_trackTop->GetNext();
+		pTarget = pBottomNext;
+		pNextTarget = pTopNext;
 	}
 	if ( pTarget )
 	{
@@ -2698,9 +2740,9 @@ void CFuncTrackAuto :: Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_T
 		return;
 
 	if ( m_toggle_state == TS_AT_TOP )
-		pTarget = m_trackTop;
+		pTarget = TrackTop();
 	else if ( m_toggle_state == TS_AT_BOTTOM )
-		pTarget = m_trackBottom;
+		pTarget = TrackBottom();
 	else
 		pTarget = NULL;
 
@@ -2723,7 +2765,7 @@ void CFuncTrackAuto :: Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_T
 		if ( pTarget )
 			pTarget = pTarget->GetNext();
 		// No train (Find failed or the train was removed): not on that path
-		if ( pTarget && ( !Train() || Train()->m_ppath != pTarget ) && ShouldToggle( useType, m_targetState ) )
+		if ( pTarget && ( !Train() || Train()->Path() != pTarget ) && ShouldToggle( useType, m_targetState ) )
 		{
 			if ( m_targetState == TS_AT_TOP )
 				m_targetState = TS_AT_BOTTOM;

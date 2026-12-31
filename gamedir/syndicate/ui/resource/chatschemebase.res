@@ -39,6 +39,7 @@ Scheme
 		"ChatBgColor"		"0 0 0 64"
 		"ChatConsoleMsg"	"30 230 50 255"
 		"ChatLinkColor"		"80 170 255 255"	// chat hyperlinks
+		"ChatTypingColor"	"180 180 180 255"	// who is typing, under the input line
 	}
 
 	///////////////////// BASE SETTINGS ////////////////////////

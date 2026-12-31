@@ -700,7 +700,9 @@ void CGamePlayerZone::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TY
 	{
 		pPlayer = UTIL_PlayerByIndex( i );
 		// SBO 2.0: spectators (spectator mode, observer.cpp) are not in the game: neither in nor out of the zone
-		if ( pPlayer && !((CBasePlayer *)pPlayer)->m_bSpectating )
+		// nor is a player who flies around without a loadout (SpectatorStart_FreeRoam)
+		if ( pPlayer && !((CBasePlayer *)pPlayer)->m_bSpectating
+			&& !( SboScoreboard_Active() && ((CBasePlayer *)pPlayer)->IsObserver() && ((CBasePlayer *)pPlayer)->m_iSpawnMode == 0 ) )
 		{
 			TraceResult trace;
 			int			hullNumber;

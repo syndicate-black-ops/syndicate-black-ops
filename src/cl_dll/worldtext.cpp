@@ -32,6 +32,7 @@
 #include "worldtext.h"
 #include "worldtext_gl.h"
 #include "movewith_client.h"
+#include "camera_feed.h"
 
 extern engine_studio_api_t IEngineStudio;
 
@@ -428,7 +429,10 @@ void WorldText_DrawFrame( void )
 	IEngineStudio.GetViewInfo( view.origin, view.up, view.right, view.forward );
 
 	// the view's cone: HL25 widens a 4:3 field of view for wider screens (Hor+)
-	float fov = (float)gHUD.m_iRenderFOV;	// the FOV the frame is drawn with (CHud::Think)
+	int tall = ScreenHeight > 0 ? ScreenHeight : 480;
+	float fov = (float)gHUD.m_iRenderFOV;	// the player's (CHud::Think)
+	if ( gHUD.m_bFeedDrawPass )
+		fov = CameraFeed_ViewFOV( tall );	// a camera's picture
 	if ( !( fov >= 10.0f && fov <= 170.0f ) )
 		fov = 90.0f;
 	const float aspect = ( ScreenHeight > 0 ) ? (float)ScreenWidth / ScreenHeight : 4.0f / 3.0f;
@@ -436,7 +440,7 @@ void WorldText_DrawFrame( void )
 	const float th = t * ( aspect > 4.0f / 3.0f ? aspect * 0.75f : 1.0f );
 	const float tv = th / ( aspect > 0.1f ? aspect : 1.0f );
 	const float cone = atanf( sqrtf( th * th + tv * tv ) * 1.15f );
-	view.pixelsPerUnit = ( ScreenHeight > 0 ? ScreenHeight : 480 ) * 0.5f / ( tv > 0.01f ? tv : 0.01f );
+	view.pixelsPerUnit = tall * 0.5f / ( tv > 0.01f ? tv : 0.01f );
 
 	int mirrors[MIRROR_EFFECT_MAX];
 	const int nMirrors = Mirror_EffectMirrors( mirrors );

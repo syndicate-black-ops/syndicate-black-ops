@@ -199,9 +199,9 @@ void CSboBriefMenu::Open()
 	// the viewport's choices (CSyndBrief armed them in its constructor and keeps them armed by its handlers)
 	for (int c = 0; c < NUM_CATEGORIES; c++)
 	{
-		int choice = sbo::GetBriefChoice(s_Categories[c].choice);
+		m_iChoice[c] = sbo::GetBriefChoice(s_Categories[c].choice);
 		for (int i = 0; i < s_Categories[c].numItems; i++)
-			m_pItemButton[c][i]->SetChosen(choice == i + 1);
+			m_pItemButton[c][i]->SetChosen(m_iChoice[c] == i + 1);
 	}
 
 	m_pCancelButton->SetArmed(false);
@@ -288,7 +288,7 @@ void CSboBriefMenu::Choose(int iCategory, int iChoice)
 		return;
 
 	const BriefCategory &cat = s_Categories[iCategory];
-	sbo::SetBriefChoice(cat.choice, iChoice);
+	m_iChoice[iCategory] = iChoice;
 
 	// arm only the chosen button of the column
 	for (int i = 0; i < cat.numItems; i++)
@@ -300,6 +300,9 @@ void CSboBriefMenu::Choose(int iCategory, int iChoice)
 
 void CSboBriefMenu::Go()
 {
+	for (int c = 0; c < NUM_CATEGORIES; c++)
+		sbo::SetBriefChoice(s_Categories[c].choice, m_iChoice[c]);
+
 	for (const auto &cmd : s_GoCommands)
 	{
 		char sz[32];

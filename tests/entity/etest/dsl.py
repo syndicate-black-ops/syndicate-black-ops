@@ -139,6 +139,10 @@ class Expectations:
         """A field has the same value in two snapshots."""
         self._add('same', label1=label1, label2=label2, ent=ent, field=field)
 
+    def grew(self, label1, label2, ent, field, by, tol=0.01):
+        """A number in snapshot 2 minus the same number in snapshot 1 is `by`, within tol."""
+        self._add('grew', label1=label1, label2=label2, ent=ent, field=field, by=by, tol=tol)
+
     def aisound(self, label, ent, type, pos=None, tol=4.0, count=None, min=1):
         """Snapshot field 'aisounds' of `ent` at `label` (any entity: the list is global) has AI sounds of `type`
         (bits, CSoundEnt), at `pos` (room-relative) within tol when given."""
@@ -450,6 +454,10 @@ class Test:
 
     def kv(self, ent, key, value):
         self._step('test_kv', self.ref(ent), key, value)
+
+    def attach(self, ent, player):
+        """`ent` follows the player (MOVETYPE_FOLLOW), as a plugin attaches a weapon or a hat to him (test_follow)."""
+        self._step('test_follow', self.ref(ent), self.ref(player))
 
     def damage(self, ent, amount, dmgtype=0, attacker=None, hitgroup=None):
         """TakeDamage on `ent`; with `hitgroup` (HITGROUP_*: 1 head, 2 chest, 3 stomach, 4/5 arms, 6/7 legs) a hit on

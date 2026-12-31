@@ -282,9 +282,18 @@ def glauncher_reload_one_left(t):
     t.wait(1.0)
     t.mark('reload')
     t.move('player1', 0, 0, 3, '+reload')
-    t.wait(5.0)                     # reload time 4 s
-    t.expect.msg('CurWeapon', to='player1', fields={'state': 1, 'id': WEAPON_GLAUNCHER, 'clip': 1}, after='fired')
-    t.expect.msg('CurWeapon', to='player1', fields={'state': 1, 'id': WEAPON_GLAUNCHER, 'clip': 2}, after='reload')
+    # reload time 4 s, on the weapon's clock (the player's commands, see the PM66 below): not full before, full after it
+    t.wait_for_cmdtime('player1', 3900, 12)
+    t.mark('early')
+    t.wait_for_cmdtime('player1', 300, 5)
+    t.mark('late')
+    t.wait(0.2)
+    t.expect.msg('CurWeapon', to='player1', fields={'state': 1, 'id': WEAPON_GLAUNCHER, 'clip': 1}, after='fired',
+                 until='reload')
+    t.expect.msg('CurWeapon', to='player1', fields={'state': 1, 'id': WEAPON_GLAUNCHER, 'clip': 2}, min=0, max=0,
+                 after='reload', until='early')
+    t.expect.msg('CurWeapon', to='player1', fields={'state': 1, 'id': WEAPON_GLAUNCHER, 'clip': 2}, after='early',
+                 until='late')
 
 
 CHAN_WEAPON = 1
@@ -418,8 +427,8 @@ def pm66_burst_rate_500(t):
 
 # Held fire runs at the gun's set rate at any frame rate (halflife #3252, GetNextAttackDelay): the next shot counts
 # from the time the last one was due, not from the frame it fired in. The PM66 fires every 0.04 s (50 rounds).
-# A weapon's clock is its player's user commands: each carries the msec of its frame (test players: the frame's
-# game time in whole milliseconds). The rate is counted on that clock: the fire button is held for 1.2 s of commands
+# A weapon's clock is its player's user commands: each carries the msec of its frame, whole milliseconds (test players:
+# the rest goes into the next one). The rate is counted on that clock: the fire button is held for 1.2 s of commands
 # (wait_for_cmdtime), however many frames and how much game time that takes.
 WEAPON_PM66 = 18
 

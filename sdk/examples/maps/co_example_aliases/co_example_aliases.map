@@ -174,7 +174,7 @@
 {
 "classname" "info_alias"
 "origin" "-488 -296 232"
-"targetname" "which"
+"targetname" "lamp_alias"
 "target" "lamp_red"
 "netname" "lamp_blue"
 "mode" "0"
@@ -193,7 +193,7 @@
 {
 "classname" "point_worldtext"
 "origin" "-128 -319 176"
-"message" "FIRE *which"
+"message" "FIRE *lamp_alias"
 "textsize" "8"
 "color" "255 210 90 255"
 "font" "0"
@@ -214,7 +214,7 @@
 }
 {
 "classname" "func_button"
-"target" "*which"
+"target" "*lamp_alias"
 "angles" "0 270 0"
 "speed" "5"
 "lip" "1"
@@ -244,7 +244,7 @@
 {
 "classname" "point_worldtext"
 "origin" "128 -319 156"
-"message" "Points which at the other lamp."
+"message" "Points lamp_alias at the other lamp."
 "textsize" "5"
 "color" "210 210 210 255"
 "font" "0"
@@ -273,7 +273,7 @@
 {
 "classname" "point_worldtext"
 "origin" "0 -319 220"
-"message" "which points to: lamp_red"
+"message" "lamp_alias points to: lamp_red"
 "textsize" "7"
 "color" "255 120 100 255"
 "font" "0"
@@ -285,7 +285,7 @@
 {
 "classname" "point_worldtext"
 "origin" "0 -319 220"
-"message" "which points to: lamp_blue"
+"message" "lamp_alias points to: lamp_blue"
 "textsize" "7"
 "color" "120 160 255 255"
 "font" "0"
@@ -298,7 +298,7 @@
 "classname" "multi_manager"
 "origin" "-472 -296 232"
 "targetname" "switch_alias"
-"which" "0"
+"lamp_alias" "0"
 "says_red" "0"
 "says_blue" "0"
 }
@@ -336,5 +336,5 @@
 "origin" "-456 -296 232"
 "targetname" "info_alias"
 "title" "Aliases"
-"message" "which is an info_alias: Reference while On lamp_red, Reference while Off lamp_blue, Use Mode On/Off.\n\nThe left button has Target *which. The * makes the game use the entity the alias points to at that moment, so it toggles the red lamp, or the blue lamp once the alias is switched.\n\nThe right button triggers which by its plain name, without the *, and that switches the alias between its two references. A trigger_changealias can point an alias at any other name.\n\nEach lamp is a light (Initially Dark) and an env_sprite with the same name."
+"message" "There are two lamps, lamp_red and lamp_blue, and an info_alias named lamp_alias that points to one of them. While the alias is on it points to the red lamp, and while it is off it points to the blue lamp.\n\nThe right button has *lamp_alias as its Target, and the * tells the game to use whatever the alias points to. The button toggles the red lamp, or the blue lamp once you switch the alias.\n\nThe left button triggers lamp_alias without the *, which switches the alias to the other lamp. It does this through a multi_manager named switch_alias, which also changes the text on the wall that shows where the alias points."
 }

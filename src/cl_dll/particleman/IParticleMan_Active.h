@@ -32,4 +32,5 @@ public:
 	CBaseParticle* CreateParticle(Vector org, Vector normal, model_s* sprite, float size, float brightness, const char* classname) override;
 
 	void SetRender(int iRender) override;
+	void DrawView(Vector vOrigin, Vector vViewAngles) override;
 };

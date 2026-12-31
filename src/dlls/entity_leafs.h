@@ -20,6 +20,10 @@ void EntityLeafs_MapLoaded( const byte *data, int length );
 // is in
 int EntityLeafs_CheckVisibility( int e, const edict_t *ent, byte *pSet );
 
+// the size of a PVS set in bytes, and the leaves this box touches as such a set; 0, false: the map's file can't be read
+int EntityLeafs_SetBytes( void );
+bool EntityLeafs_Box( const Vector &mins, const Vector &maxs, byte *pSet );
+
 #ifdef SBO_TEST_COMMANDS
 // test_leafs (sbo_test.cpp): 1 as the engine, 0 not: the leaves found for the entity against the engine's own list of
 // them; for one in more leaves than that holds, the answer for its node against the engine's, leaf by leaf (on a big

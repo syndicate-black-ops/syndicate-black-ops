@@ -118,6 +118,18 @@ void IParticleMan_Active::SetVariables(float flGravity, Vector vViewAngles)
 	}
 }
 
+void IParticleMan_Active::DrawView(Vector vOrigin, Vector vViewAngles)
+{
+	const Vector angles = g_vViewAngles;
+	g_vViewAngles = vViewAngles;
+
+	Vector forward, right, up;
+	AngleVectors(vViewAngles, forward, right, up);
+	CMiniMem::Instance()->DrawView(vOrigin, forward);
+
+	g_vViewAngles = angles;
+}
+
 void IParticleMan_Active::Update()
 {
 	g_pParticleMan = this;

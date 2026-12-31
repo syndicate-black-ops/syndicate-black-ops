@@ -6,6 +6,8 @@
 //            * IsHtml: the MOTD is HTML (it starts with "<!DOCTYPE html" or "<html", as an HTML MOTD written for
 //                      Counter-Strike 1.6 does)
 //          Anything else is plain text, shown as before.
+//            * AsksForKeyboard: a map's page has the line that asks for the keyboard
+//            * MayOpen: where a page may go on to
 //=================================================================//
 
 #ifndef SBO_VGUI2_SBO_HTML_H
@@ -16,16 +18,67 @@
 
 namespace sbohtml
 {
-//! True if url is a local file (file:///...) whose name is path's ("maps/<map>.htm": the part after the last '/').
-//! The browser may write other characters than letters, digits, '_', '-' and '.' of a name as %XX: then false.
+//! The next character of a URL ("%20": the one it stands for); url goes on past it
+inline char NextURLChar(const char *&url)
+{
+	const auto digit = [](char c) {
+		return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+	};
+	if (url[0] == '%' && digit(url[1]) >= 0 && digit(url[2]) >= 0)
+	{
+		url += 3;
+		return (char)(digit(url[-2]) * 16 + digit(url[-1]));
+	}
+	return *url++;
+}
+
+//! a-z for A-Z
+inline char LowerCase(char c)
+{
+	return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
+}
+
+//! True if url is a file ("file:///...", or "file://<computer>/..." for a game folder on a network path) whose name is
+//! path's ("maps/<map>.htm": the part after the last '/'), in small or capital letters: Windows makes no difference.
 inline bool IsFileURLOf(const char *url, const char *path)
 {
-	if (!url || !path || strncmp(url, "file:///", 8) != 0)
+	if (!url || !path || strncmp(url, "file://", 7) != 0)
 		return false;
-	const char *urlName = strrchr(url, '/') + 1;
+	const size_t length = strcspn(url, "?#"); // the page with a parameter, or at an anchor, is the same page
+	const char *urlName = url + length;
+	while (urlName[-1] != '/')
+		urlName--;
 	const char *slash = strrchr(path, '/');
 	const char *name = slash ? slash + 1 : path;
-	return name[0] && !strcmp(urlName, name);
+	if (!*name || urlName < url + 8) // "file://name": the name of a computer
+		return false;
+	while (urlName < url + length && *name && LowerCase(NextURLChar(urlName)) == LowerCase(*name))
+		name++;
+	return urlName == url + length && !*name;
+}
+
+//! True if url is a file in folder ("file:///.../maps/", as the browser writes it) or in a folder under it
+inline bool IsInFolder(const char *url, const char *folder)
+{
+	const size_t length = strlen(folder);
+	if (!length || strncmp(url, folder, length) != 0)
+		return false;
+	// and does not leave it again: "..", also written with %2E, %2F or %5C
+	int dots = 0; // of a name that has only dots so far, else -1
+	for (const char *p = url + length;;)
+	{
+		const char c = *p && *p != '?' && *p != '#' ? NextURLChar(p) : 0;
+		if (!c || c == '/' || c == '\\')
+		{
+			if (dots == 2)
+				return false;
+			if (!c)
+				return true;
+			dots = 0;
+		}
+		else
+			dots = c == '.' && dots >= 0 ? dots + 1 : -1;
+	}
 }
 
 //! Skips an UTF-8 byte order mark and white space (space, tab, CR, LF, FF, VT).
@@ -43,12 +96,7 @@ inline bool StartsWithNoCase(const char *text, const char *prefix)
 {
 	for (; *prefix; text++, prefix++)
 	{
-		char a = *text, b = *prefix;
-		if (a >= 'A' && a <= 'Z')
-			a = (char)(a - 'A' + 'a');
-		if (b >= 'A' && b <= 'Z')
-			b = (char)(b - 'A' + 'a');
-		if (a != b) // also the end of text (a == 0, b != 0)
+		if (LowerCase(*text) != LowerCase(*prefix)) // also the end of text
 			return false;
 	}
 	return true;
@@ -84,6 +132,111 @@ inline bool IsHtml(const char *text)
 		return false;
 	char c = text[5];
 	return c == '>' || c == '/' || c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f';
+}
+
+//! True if a page may go to url, in itself or in a frame: the web, the files of its own folder (IsInFolder; "": none) and
+//! what it makes itself. Not steam://, mailto: and the other programs' links, not the other files of the computer.
+inline bool MayOpen(const char *url, const char *folder)
+{
+	if (!url)
+		return false;
+	if (StartsWithNoCase(url, "http://") || StartsWithNoCase(url, "https://") || StartsWithNoCase(url, "data:")
+	    || StartsWithNoCase(url, "blob:"))
+		return true;
+	const size_t length = strcspn(url, "?#");
+	if ((length == 11 && StartsWithNoCase(url, "about:blank")) || (length == 12 && StartsWithNoCase(url, "about:srcdoc")))
+		return true;
+	return IsInFolder(url, folder);
+}
+
+//! HTML white space
+inline bool IsSpace(char c)
+{
+	return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f';
+}
+
+//! Reads the next attribute of a tag (text: after the tag's name or the last attribute) into name and value ("" without
+//! one; cut to their size). Returns the text after it, nullptr at the end of the tag or the text.
+inline const char *NextAttribute(const char *text, char *name, size_t nameSize, char *value, size_t valueSize)
+{
+	size_t n = 0, v = 0;
+	name[0] = value[0] = 0;
+	while (IsSpace(*text) || *text == '/')
+		text++;
+	if (!*text || *text == '>')
+		return nullptr;
+	for (; *text && *text != '>' && *text != '=' && *text != '/' && !IsSpace(*text); text++)
+	{
+		if (n + 1 < nameSize)
+			name[n++] = *text;
+	}
+	name[n] = 0;
+	while (IsSpace(*text))
+		text++;
+	if (*text != '=')
+		return text;
+	text++;
+	while (IsSpace(*text))
+		text++;
+	const char quote = (*text == '"' || *text == '\'') ? *text++ : 0;
+	for (; *text && (quote ? *text != quote : (*text != '>' && !IsSpace(*text))); text++)
+	{
+		if (v + 1 < valueSize)
+			value[v++] = *text;
+	}
+	value[v] = 0;
+	if (quote && *text)
+		text++;
+	return text;
+}
+
+//! True if the page (its HTML) asks for the keyboard: <meta name="sbo-keyboard" content="yes"> before its <body>, any
+//! case, not in a comment, a script or a style sheet.
+inline bool AsksForKeyboard(const char *html)
+{
+	if (!html)
+		return false;
+	for (const char *p = strchr(html, '<'); p; p = strchr(p, '<'))
+	{
+		// what is skipped as a whole: up to its end, no end: nothing after it counts
+		static const char *const skipped[][2] = {{"<!--", "-->"}, {"<script", "</script"}, {"<style", "</style"}, {"<title", "</title"}};
+		const char *end = nullptr;
+		for (const auto &s : skipped)
+		{
+			if (StartsWithNoCase(p, s[0]))
+				end = s[1];
+		}
+		if (end)
+		{
+			while (*p && !StartsWithNoCase(p, end))
+				p++;
+			if (!*p)
+				return false;
+			p++;
+			continue;
+		}
+		if (StartsWithNoCase(p, "<body"))
+			return false;
+		if (!StartsWithNoCase(p, "<meta") || !(IsSpace(p[5]) || p[5] == '/'))
+		{
+			p++;
+			continue;
+		}
+		bool keyboard = false, yes = false;
+		char name[16], value[16]; // longer than any of the words looked for
+		for (const char *a = p + 5; (a = NextAttribute(a, name, sizeof(name), value, sizeof(value))) != nullptr; p = a)
+		{
+			if (StartsWithNoCase(name, "name") && !name[4])
+				keyboard = StartsWithNoCase(value, "sbo-keyboard") && !value[12];
+			else if (StartsWithNoCase(name, "content") && !name[7])
+				yes = StartsWithNoCase(value, "yes") && !value[3];
+		}
+		if (keyboard)
+			return yes;
+		if (*p)
+			p++;
+	}
+	return false;
 }
 
 //! The URL to give the browser: text without its leading BOM / white space and without trailing white space,

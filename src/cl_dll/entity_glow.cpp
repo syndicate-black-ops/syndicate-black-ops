@@ -41,6 +41,7 @@
 #include "entity_glow.h"
 #include "entity_glow_gl.h"
 #include "entity_glow_bsp.h"
+#include "camera_feed.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -551,7 +552,7 @@ void EntityGlow_Draw( void )
 
 			if ( bUpdated && ent->model->name[0] == '*' )
 			{
-				if ( EntityGlow_Hidden( ent ) )
+				if ( EntityGlow_Hidden( ent ) || CameraFeed_IsHidden( ent ) )
 					continue;
 				const entglow_brush_t *faces = EntityGlow_Brush( atoi( ent->model->name + 1 ) );
 				if ( faces && !faces->counts.empty() )

@@ -17,6 +17,7 @@ public:
 	bool Load( const unsigned char *data, int length );
 	void Clear();
 	bool Loaded() const { return !m_nodes.empty(); }
+	int SetBytes() const { return ( m_visleafs + 7 ) >> 3; }	// of a PVS set
 
 	// The leaves the box touches, as the engine finds them when it links an entity (SV_FindTouchedLeafs): a row of
 	// bits like the engine's PVS sets, one bit for each leaf. false: the tree is damaged

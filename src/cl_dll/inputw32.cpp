@@ -50,6 +50,7 @@ extern "C"
 extern cl_enginefunc_t gEngfuncs;
 
 extern int iMouseInUse;
+extern bool g_bKeyEventSeen;	// input.cpp HUD_Key_Event
 
 extern kbutton_t	in_strafe;
 extern kbutton_t	in_mlook;
@@ -106,7 +107,7 @@ static pfnSDL_GetRelativeMouseState_t	pfnSDL_GetRelativeMouseState = NULL;
 static pfnSDL_PumpEvents_t				pfnSDL_PumpEvents = NULL;
 // SBO: optional (NULL: the cached state is trusted, as before); used to notice relative mode turned off behind our back
 static pfnSDL_GetRelativeMouseMode_t	pfnSDL_GetRelativeMouseMode = NULL;
-// SBO: optional; the game window has the keyboard focus (IN_GameUIHidden)
+// SBO: optional; the game window has the keyboard focus (IN_WindowFocused)
 static pfnSDL_GetKeyboardFocus_t		pfnSDL_GetKeyboardFocus = NULL;
 
 static void IN_LoadSDL2( void )
@@ -330,6 +331,42 @@ void DLLEXPORT IN_DeactivateMouse (void)
 
 /*
 ===========
+IN_WindowFocused
+
+SBO: the game's window has the system's keyboard focus. The engine's window is SDL's (HL25); without SDL2 (old engines):
+this thread's active window is the foreground window (the active window alone stays set while another program is in front)
+===========
+*/
+bool IN_WindowFocused( void )
+{
+#ifdef _WIN32
+	return pfnSDL_GetKeyboardFocus ? pfnSDL_GetKeyboardFocus() != NULL
+		: GetActiveWindow() != NULL && GetActiveWindow() == GetForegroundWindow();
+#else
+	return pfnSDL_GetKeyboardFocus && pfnSDL_GetKeyboardFocus() != NULL;
+#endif
+}
+
+/*
+===========
+IN_RightButtonDown
+
+SBO: the right mouse button is down now, asked from the system: VGUI2 only knows it from messages, and they stop when the
+game's window loses the focus
+===========
+*/
+bool IN_RightButtonDown( void )
+{
+#ifdef _WIN32
+	// the physical button: the left one for a player who has swapped them
+	return ( GetAsyncKeyState( GetSystemMetrics( SM_SWAPBUTTON ) ? VK_LBUTTON : VK_RBUTTON ) & 0x8000 ) != 0;
+#else
+	return ( SDL_GetMouseState( NULL, NULL ) & SDL_BUTTON( SDL_BUTTON_RIGHT ) ) != 0;
+#endif
+}
+
+/*
+===========
 IN_GameUIHidden
 
 SBO: GameUI closed (IClientVGUI::ActivateClientUI: the loading screen after a map change or a connect, the menu, the
@@ -346,15 +383,7 @@ void IN_GameUIHidden( void )
 	if ( !mouseinitialized || mouseactive )
 		return;
 
-	// the engine's window is SDL's (HL25); without SDL2 (old engines): this thread's active window is the foreground
-	// window (the active window alone stays set while another program is in front)
-#ifdef _WIN32
-	const bool focused = pfnSDL_GetKeyboardFocus ? pfnSDL_GetKeyboardFocus() != NULL
-		: GetActiveWindow() != NULL && GetActiveWindow() == GetForegroundWindow();
-#else
-	const bool focused = pfnSDL_GetKeyboardFocus && pfnSDL_GetKeyboardFocus() != NULL;
-#endif
-	if ( focused )
+	if ( IN_WindowFocused() )
 		IN_ActivateMouse();
 }
 
@@ -512,6 +541,26 @@ float IN_GetMouseSensitivity( void )
 
 /*
 ===========
+IN_MouseButtonDown
+
+HL25 drops one press of the left button after the game menu was closed with that button down (CBaseUI::HideGameUI,
+Key_Event), and keeps that in mind until it gets the next press. The menu's own entries close it that way (Create
+server, Resume, ...), and IN_MouseEvent keeps the clicks in menus from the engine: the press it dropped was the first
+shot in the game. A press that never came to HUD_Key_Event is given to the engine again. When the engine had another
+reason (a text field has the keyboard), it drops the second one as well.
+===========
+*/
+static void IN_MouseButtonDown( int key )
+{
+	g_bKeyEventSeen = false;
+	gEngfuncs.Key_Event( key, 1 );
+
+	if ( key == K_MOUSE1 && !g_bKeyEventSeen )
+		gEngfuncs.Key_Event( key, 1 );
+}
+
+/*
+===========
 IN_MouseEvent
 ===========
 */
@@ -539,7 +588,7 @@ void DLLEXPORT IN_MouseEvent (int mstate)
 		if ( (mstate & (1<<i)) &&
 			!(mouse_oldbuttonstate & (1<<i)) )
 		{
-			gEngfuncs.Key_Event (K_MOUSE1 + i, 1);
+			IN_MouseButtonDown( K_MOUSE1 + i );
 		}
 
 		if ( !(mstate & (1<<i)) &&

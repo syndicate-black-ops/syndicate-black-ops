@@ -32,6 +32,9 @@ extern float *GetTeamColor(int teamNumber);    // death.cpp
 extern int g_iVisibleMouse; // inputw32.cpp: SBO's viewport wants the cursor
 void IN_ReleaseRelativeMouse( void ); // inputw32.cpp
 void IN_GameUIHidden( void ); // inputw32.cpp
+bool IN_WindowFocused( void ); // inputw32.cpp
+bool IN_RightButtonDown( void ); // inputw32.cpp
+int CL_IsDead( void ); // input.cpp
 
 //-----------------------------------------------------------------------------
 // Engine function table: engine/cdll_int.h's cl_enginefunc_t has the full
@@ -892,6 +895,22 @@ void ReleaseMouseForCursor()
 void GameUIHidden()
 {
 	IN_GameUIHidden();
+}
+
+bool IsWindowFocused()
+{
+	return IN_WindowFocused();
+}
+
+bool IsRightButtonDown()
+{
+	return IN_RightButtonDown();
+}
+
+void GetPlayerLife(int &spawns, bool &dead)
+{
+	spawns = gHUD.m_iSpawns;
+	dead = CL_IsDead() != 0;
 }
 
 //-----------------------------------------------------------------------------

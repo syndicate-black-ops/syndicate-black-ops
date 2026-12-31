@@ -473,6 +473,57 @@ void Aurora_DrawSkyFrame( const float *eye, bool bEyeInRoom )
 	g_ParticleSystems.DrawSystems( vecView, forward, right, up );
 }
 
+// A camera's view comes before the player's, which moves the systems: they are drawn where they are. One that he did not
+// see at the last frame stood still there and moves on here.
+void Aurora_DrawCameraView( void )
+{
+	if ( !g_ParticleSystems.m_pFirstSystem || !HUD_IsHardware() )
+		return;
+
+	Vector vecAngles, forward, right, up;
+	HUD_GetEffectAngles( vecAngles );
+	AngleVectors( vecAngles, forward, right, up );
+	const Vector vecView = v_origin;
+	const float flNow = gEngfuncs.GetClientTime();
+
+	static std::vector<ParticleSystem *> s_List;	// the systems' own order is that of the player's view
+	s_List.clear();
+	for ( ParticleSystem *pSys = g_ParticleSystems.m_pFirstSystem; pSys; pSys = pSys->m_pNextSystem )
+	{
+		if ( pSys->m_bSky )
+			continue;	// in a sky room
+		const bool bVisible = pSys->m_bVisible;
+		if ( bVisible || pSys->m_bOneShot )
+		{
+			pSys->m_bVisible = pSys->IsInPVS();
+		}
+		else
+		{
+			const float flStep = flNow - pSys->m_flCameraTime;
+			pSys->UpdateSystem( flStep < 0 || flStep > 0.1f ? 0.1f : flStep, true );
+			pSys->m_flCameraTime = flNow;
+		}
+		if ( pSys->m_bVisible )
+		{
+			pSys->CalculateDistance( vecView );
+			s_List.push_back( pSys );
+		}
+		pSys->m_bVisible = bVisible;
+	}
+	std::stable_sort( s_List.begin(), s_List.end(), Aurora_FartherFirst );
+
+	gEngfuncs.pTriAPI->CullFace( TRI_NONE );
+	for ( ParticleSystem *pSys : s_List )
+	{
+		const bool bVisible = pSys->m_bVisible;
+		pSys->m_bVisible = true;
+		pSys->DrawSystem( vecView, forward, right, up );
+		pSys->m_bVisible = bVisible;
+	}
+	gEngfuncs.pTriAPI->RenderMode( kRenderNormal );
+	gEngfuncs.pTriAPI->CullFace( TRI_FRONT );
+}
+
 void Aurora_DrawFrame( void )
 {
 	static float s_flLastTime = 0;

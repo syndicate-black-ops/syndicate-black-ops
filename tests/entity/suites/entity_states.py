@@ -654,7 +654,7 @@ def flag_notify_case(flag, name, expect_on, expect_off):
         t.wait(1.0)
         t.mark('on')
         t.fire('es', use='on')
-        t.wait(0.5)
+        t.wait(1.0)     # the check below allows a frame more than 0.45 s, and a frame is 0.25 s at most
         t.mark('off')
         t.fire('es', use='off')
         t.wait(0.5)

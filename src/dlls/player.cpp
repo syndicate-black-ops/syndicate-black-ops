@@ -257,6 +257,7 @@ int gmsgSboModeInfo = 0;	// SBO 2.0: scoreboard round / frag limit line (SboMode
 int gmsgRoundTime = 0;	// SBO 2.0: spectator timer (RoundTime_*, multiplay_gamerules.cpp)
 int gmsgSpecHealth2 = 0;	// SBO 2.0: spectator target info (Observer_SendTargetInfo, observer.cpp)
 int gmsgPlayerAfk = 0;	// SBO 2.0: AFK sign above a player (CBasePlayer::AfkSetMarked)
+int gmsgTyping = 0;	// SBO 2.4.2: who is typing in the chat (chat_typing.cpp)
 int gmsgSboDeathMsg = 0;	// chat-vgui2: kill feed entries with NPC names (SboKillfeed_*, multiplay_gamerules.cpp)
 int gmsgTutorText = 0;	// CS:CZ tutor window, env_tutor (tutor.cpp)
 int gmsgTutorPart = 0;
@@ -329,7 +330,7 @@ void LinkUserMessages( void )
 	gmsgGameMode = REG_USER_MSG( "GameMode", 1 );
 	gmsgMOTD = REG_USER_MSG( "MOTD", -1 );
 	gmsgServerName = REG_USER_MSG( "ServerName", -1 );
-	gmsgAmmoPickup = REG_USER_MSG( "AmmoPickup", 2 );
+	gmsgAmmoPickup = REG_USER_MSG( "AmmoPickup", -1 );	// SBO: 3 bytes (the amount a short); a plugin may still send 2
 	gmsgWeapPickup = REG_USER_MSG( "WeapPickup", 1 );
 	gmsgWeaponsHigh = REG_USER_MSG( "WeaponsHigh", 4 );	// SBO 2.1 (Half-Life Unified SDK "Weapons"): long m_iWeaponBitsHigh, weapon ids 32..63
 	gmsgItemPickup = REG_USER_MSG( "ItemPickup", -1 );
@@ -361,6 +362,7 @@ void LinkUserMessages( void )
 	gmsgServerMenu = REG_USER_MSG( SERVERMENU_MSG_NAME, -1 );
 	gmsgSboModeInfo = REG_USER_MSG( "SboModeInfo", 5 );	// SBO 2.0: byte type, short value1, short value2 (scoreboard)
 	gmsgPlayerAfk = REG_USER_MSG( "PlayerAfk", 2 );	// SBO 2.0: byte client, byte 1 = AFK sign on / 0 = off
+	gmsgTyping = REG_USER_MSG( "Typing", 4 );	// SBO 2.4.2: long, bit n - 1 = player n is typing in the chat
 	gmsgRoundTime = REG_USER_MSG( "RoundTime", 5 );	// SBO 2.0: long seconds, byte mode (spectator timer; CS's name)
 	gmsgSpecHealth2 = REG_USER_MSG( "SpecHealth2", 10 );	// SBO 2.0: byte player, short health, short armor, byte weapon, byte flags, byte BR wins, short view model (CS's name)
 	gmsgSboDeathMsg = REG_USER_MSG( "SboDeathMsg", -1 );	// chat-vgui2: NPC kill feed entries (SboKillfeed_*)
@@ -2430,6 +2432,8 @@ void CBasePlayer::UpdateStatusBar()
 #define	CLIMB_PUNCH_X			-7  // how far to 'punch' client X axis when climbing
 #define CLIMB_PUNCH_Z			7	// how far to 'punch' client Z axis when climbing
 
+#define PLAYER_NAME_RATE	10	// how often a second a player's view is checked for another player's name (PreThink)
+
 void CBasePlayer::PreThink(void)
 {
 	// SBO 2.0 (Featureful player_capabilities): "Attack" off, the attack buttons do nothing this frame (the client's
@@ -2457,19 +2461,27 @@ void CBasePlayer::PreThink(void)
 	// SBO: name of the player in front of us
 	if ( m_Mode == 3 && m_bOutOfPlay == 0 )
 	{
-		TraceResult tr;
-
 		Vector anglesAim = pev->v_angle + pev->punchangle;
 		UTIL_MakeVectors( anglesAim );
-		Vector vecSrc = GetGunPosition( ) - gpGlobals->v_up * 2;
-		Vector vecAiming = gpGlobals->v_forward;
-		// SBO: no named vecEnd (hl.dll's frame is 0x74 and shares the end point's slot with temporaries)
-		UTIL_TraceLine( vecSrc, vecSrc + vecAiming * 8192, dont_ignore_monsters, ENT(pev), &tr );
 
-		CBaseEntity *pEntity = CBaseEntity::Instance( tr.pHit );
+		// SBO 1.38 traced this line, and sent the name again, at every movement command: with 31 players a third of the
+		// server's time. PLAYER_NAME_RATE times a second is enough: the client keeps the text for 2 seconds after each
+		// message (scr_centertime), so it stands without a blink. The player's index shifts his turn (0.618: neighbors
+		// lie far apart as well), so that the players' lines are spread over the frames; a command's time can step back a
+		// little, which is no new turn. The view vectors are set at every command, as before.
+		int iTurn = (int)( gpGlobals->time * PLAYER_NAME_RATE + entindex() * 0.618f );
 
-		if ( FClassnameIs( tr.pHit, "player" ) )
-			ClientPrint( pev, HUD_PRINTCENTER, UTIL_VarArgs( "Player: %s\n", STRING( tr.pHit->v.netname ) ) );
+		if ( iTurn > m_iPlayerNameTurn || iTurn < m_iPlayerNameTurn - 1 )
+		{
+			m_iPlayerNameTurn = iTurn;
+
+			TraceResult tr;
+			Vector vecSrc = GetGunPosition( ) - gpGlobals->v_up * 2;
+			UTIL_TraceLine( vecSrc, vecSrc + gpGlobals->v_forward * 8192, dont_ignore_monsters, ENT(pev), &tr );
+
+			if ( FClassnameIs( tr.pHit, "player" ) )
+				ClientPrint( pev, HUD_PRINTCENTER, UTIL_VarArgs( "Player: %s\n", STRING( tr.pHit->v.netname ) ) );
+		}
 	}
 
 	int buttonsChanged = (m_afButtonLast ^ pev->button);	// These buttons have changed this frame
@@ -5054,6 +5066,10 @@ static void FillClips( CBasePlayer *pPlayer )
 //=========================================================
 void CBasePlayer::CheatImpulseCommands( int iImpulse )
 {
+	// most commands of a player carry no impulse: no need to ask for the cvar
+	if ( !iImpulse )
+		return;
+
 	// sv_cheats is read on demand (HL25, halflife-updated).
 	if ( CVAR_GET_FLOAT( "sv_cheats" ) == 0 )
 		return;
@@ -5291,7 +5307,7 @@ int CBasePlayer :: GiveAmmo( int iCount, char *szName, int iMax )
 		// Send the message that ammo has been picked up
 		MESSAGE_BEGIN( MSG_ONE, gmsgAmmoPickup, NULL, pev );
 			WRITE_BYTE( GetAmmoIndex(szName) );		// ammo ID
-			WRITE_BYTE( iAdd );		// amount
+			WRITE_SHORT( min( iAdd, 32767 ) );		// amount. SBO: was a byte, 600 showed as 88
 		MESSAGE_END();
 	}
 

@@ -13,7 +13,7 @@
 //   the slot's FBO (wsgl::BeginRender), lets VGUI2 paint them there (BaseClass::PaintTraverse; first the host's
 //   opaque black background, which clears the texture), and puts the engine's framebuffer and viewport back
 //   (wsgl::EndRender). Only when a 3D view of this frame saw the screen (worldscreen::ConsumeSeen), at
-//   worldscreen_rate Hz or at once after a change (hover, click, control message), and within the frame's repaint
+//   worldscreen_rate Hz for dynamic controls or on change for labels and buttons, within the frame's repaint
 //   budget (worldscreen::ClaimRepaint: the screens that waited longest first).
 // CWorldScreenCursor: the cursor at the center of the view while the player aims at a screen (SBO Source's
 //   VguiScreenCursor HUD element; not drawn into the texture). Image: ui/gfx/vgui/worldscreen_cursor.tga (SBO's own
@@ -36,7 +36,7 @@
 // A sequence that was started some time ago (a player who joins later) is played up to where it is now.
 // A script's FireCommand may start sequences ("anim:..."); other commands from a script are not sent to the server
 // (every client runs the script: the server would get them once per player). While a screen animates it is
-// repainted every frame (within the frame's repaint budget), then at worldscreen_rate again.
+// repainted every frame (within the frame's repaint budget), including its final state.
 //
 // The render target's texture name is allocated by the engine's VGUI2 surface (CreateNewTextureID +
 // DrawSetTextureRGBA, then read back from GL_TEXTURE_BINDING_2D), so it can't collide with the engine's own texture
@@ -60,6 +60,7 @@
 #include <vgui_controls/AnalogBar.h>
 #include <vgui_controls/AnimationController.h>
 #include <vgui_controls/Button.h>
+#include <typeinfo>
 #include <vgui_controls/Controls.h>
 #include <vgui_controls/EditablePanel.h>
 #include <vgui_controls/Label.h>
@@ -70,6 +71,7 @@
 #include "client_vgui.h"
 #include "client_viewport.h"
 #include "../../game_shared/vgui_screen_shared.h"
+#include "world_screen_corners.h"
 #include "worldscreen.h"
 #include "worldscreen_gl.h"
 
@@ -90,6 +92,20 @@ void DisableMouseInput(vgui2::VPANEL panel)
 	vgui2::ipanel()->SetMouseInputEnabled(panel, false);
 	for (int i = 0; i < vgui2::ipanel()->GetChildCount(panel); i++)
 		DisableMouseInput(vgui2::ipanel()->GetChild(panel, i));
+}
+
+// Only exact built-in controls whose visual changes are driven by this host.
+// Derived controls can change their appearance independently in OnThink.
+bool CanReuseTexture(vgui2::Panel *parent)
+{
+	for (int i = 0; i < parent->GetChildCount(); ++i)
+	{
+		vgui2::Panel *child = parent->GetChild(i);
+		if (!child || (typeid(*child) != typeid(vgui2::Label) && typeid(*child) != typeid(vgui2::Button)) ||
+		    !CanReuseTexture(child))
+			return false;
+	}
+	return true;
 }
 
 // The topmost visible, enabled Button under (x, y) (local to parent), searched last child first; NULL if none.
@@ -248,7 +264,7 @@ public:
 		if (!m_pAnim)
 			return false;
 		AdvanceTo(now);
-		return m_pAnim->GetNumActiveAnimations() > 0 || now < m_flAnimatingUntil;
+		return m_pAnim->GetNumActiveAnimations() > 0 || m_pAnim->HasPostedMessages() || now < m_flAnimatingUntil;
 	}
 
 	// Something changed outside a repaint (a local animation started): true once.
@@ -320,7 +336,10 @@ public:
 
 		Unload();
 		m_pContent = new CWorldScreenContent(this, m_iSlot);
-		m_pContent->LoadControlSettings(path, nullptr, layout);
+		{
+			WorldScreenCorners corners;
+			m_pContent->LoadControlSettings(path, nullptr, layout);
+		}
 		if (layout)
 			layout->deleteThis();
 		m_pContent->GetSize(wide, tall);
@@ -347,6 +366,8 @@ public:
 		// the scheme's colors now, not at the first paint: the kept changes may come in the same frame, and a color an
 		// animation has set must not be set back
 		m_pContent->MakeReadyForUse();
+		m_bReuseTexture = CanReuseTexture(m_pContent);
+		m_bWasAnimating = false;
 		m_pContent->LoadAnimations(panelName);
 		m_bForceRender = true;
 		m_flLastRender = -1.0;
@@ -370,6 +391,12 @@ public:
 		return m_iRenderCount;
 	}
 
+	void ApplySchemeSettings(vgui2::IScheme *scheme) override
+	{
+		BaseClass::ApplySchemeSettings(scheme);
+		m_bForceRender = true;
+	}
+
 	void OnThink() override
 	{
 		BaseClass::OnThink();
@@ -380,10 +407,16 @@ public:
 			int x, y, w, t;
 			GetBounds(x, y, w, t);
 			if (x != 0 || y != 0 || w != m_iWide || t != m_iTall)
+			{
 				SetBounds(0, 0, m_iWide, m_iTall);
+				m_bForceRender = true;
+			}
 			m_pContent->GetBounds(x, y, w, t);
 			if (x != 0 || y != 0 || w != m_iWide || t != m_iTall)
+			{
 				m_pContent->SetBounds(0, 0, m_iWide, m_iTall);
+				m_bForceRender = true;
+			}
 		}
 	}
 
@@ -400,18 +433,22 @@ public:
 		const double now = vgui2::system()->GetCurrentTime();
 		// animations run whether the screen is seen or not (they are timed); while one runs, every frame is due
 		const bool animating = m_pContent && m_pContent->UpdateAnimations(now);
+		// Latch the last animation frame even when unseen or over the repaint budget.
+		if (animating || m_bWasAnimating)
+			m_bForceRender = true;
+		m_bWasAnimating = animating;
 		if (m_hRemotePressed.Get() && (now >= m_flRemotePressEnd || now < m_flRemotePressEnd - REMOTE_PRESS_TIME))
 			EndRemotePress();
 		if (m_pContent && m_pContent->ConsumeChanged())
 			m_bForceRender = true;
 		// another button may be under a cursor that didn't move: the page changed
-		if (m_pContent && m_bCursor && (animating || m_bForceRender))
+		if (m_pContent && m_bCursor && m_bForceRender)
 			SetHover(FindButtonAt(m_pContent, m_iCursorX, m_iCursorY));
 		if (!m_pContent || !IsVisible() || !seen || !wsgl::Init())
 			return;
 
-		const bool due = m_bForceRender || animating || !wsgl::HasContent(m_iSlot) || m_flLastRender < 0 || now < m_flLastRender ||
-		    now - m_flLastRender >= 1.0 / worldscreen::UpdateRate();
+		const bool due = m_bForceRender || !wsgl::HasContent(m_iSlot) || m_flLastRender < 0 || now < m_flLastRender ||
+		    (!m_bReuseTexture && now - m_flLastRender >= 1.0 / worldscreen::UpdateRate());
 		if (!due)
 			return;
 
@@ -630,6 +667,8 @@ private:
 	int m_iTall = WORLDSCREEN_DEFAULT_TALL;
 	int m_iTexId = -1;
 	int m_iRenderCount = 0;
+	bool m_bReuseTexture = false;
+	bool m_bWasAnimating = false;
 	bool m_bForceRender = false;
 	double m_flLastRender = -1.0;
 	double m_flLastCreateTry = -1.0;

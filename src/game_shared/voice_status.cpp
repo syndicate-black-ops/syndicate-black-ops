@@ -37,6 +37,7 @@
 #include "r_efx.h"
 #include "entity_types.h"
 #include "../cl_dll/vgui2/vgui2_api.h"	// VGui2_GetPlayerSteamID64
+#include "../cl_dll/camera_feed.h"
 
 
 extern int cam_thirdperson;
@@ -263,7 +264,8 @@ void CVoiceStatus::CreateEntities()
 		VectorAdd(pEnt->origin, pClient->origin, pEnt->origin);
 
 		// Tell the engine.
-		gEngfuncs.CL_CreateVisibleEntity(ET_NORMAL, pEnt);
+		if(CameraFeed_AddChild(pClient, pEnt))	// one that only a camera in the map sees
+			gEngfuncs.CL_CreateVisibleEntity(ET_NORMAL, pEnt);
 	}
 }
 

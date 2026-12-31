@@ -23,6 +23,7 @@ extern void ClientPutInServer( edict_t *pEntity );
 extern void ClientCommand( edict_t *pEntity );
 extern void ClientUserInfoChanged( edict_t *pEntity, char *infobuffer );
 extern void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax );
+extern void EntityList_Set( edict_t *pEdictList );	// the entity list of the running map, or NULL (h_export.cpp)
 extern void ServerDeactivate( void );
 extern void StartFrame( void );
 extern void PlayerPostThink( edict_t *pEntity );

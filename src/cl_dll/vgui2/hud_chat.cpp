@@ -60,6 +60,7 @@
 #include "client_steam_context.h"
 #include "hud_chat.h"
 #include "hud_chat_color_picker.h"
+#include "chat_typing_text.h"
 #include "sbo_widgets.h"
 #include "score_panel.h"
 #include "sbo_bridge.h"
@@ -95,6 +96,9 @@ constexpr const char CHAT_FONT_FACE[] = "Tahoma"; // chatschemebase.res ChatFont
 #else
 constexpr const char CHAT_FONT_FACE[] = "Liberation Sans"; // [!$WINDOWS]
 #endif
+
+// SBO: "typing 1" again on a key press this long after the last one (seconds): the server ends it after 8
+constexpr float CHAT_TYPING_REPEAT_TIME = 4.0f;
 
 // SBO: misc/talk.wav (SBO's legacy chat sound; valve/sound/misc/talk.wav).
 // BHL falls back to its own misc/talk_bhl_fallback.wav when the file is missing.
@@ -902,6 +906,77 @@ void CHudChatHistory::OnKeyCodeTyped(vgui2::KeyCode code)
 	}
 }
 
+//-----------------------------------------------------------------------------
+// SBO: the line under the input line that says who is typing: the chat's font, gray, no mouse. It draws its text as the
+// history does and not as a label: a label takes "&" in a name for a shortcut key. The dots at its end come one by one
+//-----------------------------------------------------------------------------
+class CHudChatTypingLine : public vgui2::Panel
+{
+	typedef vgui2::Panel BaseClass;
+
+public:
+	static constexpr int MAX_TEXT = 256;
+
+	CHudChatTypingLine(vgui2::Panel *parent, const char *panelName)
+	    : BaseClass(parent, panelName)
+	{
+		SetMouseInputEnabled(false);
+		SetKeyBoardInputEnabled(false);
+	}
+
+	virtual void ApplySchemeSettings(vgui2::IScheme *pScheme)
+	{
+		BaseClass::ApplySchemeSettings(pScheme);
+
+		SetFont(CHudChat::GetChatFont(pScheme));
+		SetFgColor(pScheme->GetColor("ChatTypingColor", Color(180, 180, 180, 255)));
+		SetPaintBackgroundEnabled(false);
+	}
+
+	void SetFont(vgui2::HFont font) { m_hFont = font; }
+	int GetFontTall() { return m_hFont ? vgui2::surface()->GetFontTall(m_hFont) : 0; }
+
+	void SetText(const wchar_t *text)
+	{
+		wcsncpy(m_szText, text, MAX_TEXT - 1);
+		m_szText[MAX_TEXT - 1] = 0;
+	}
+
+	bool Fits(const wchar_t *text)
+	{
+		int wide = 0;
+		for (const wchar_t *c = text; *c; c++)
+			wide += vgui2::surface()->GetCharacterWidth(m_hFont, *c);
+		return wide <= GetWide();
+	}
+
+	virtual void Paint()
+	{
+		vgui2::surface()->DrawSetTextFont(m_hFont);
+		vgui2::surface()->DrawSetTextColor(GetFgColor());
+		vgui2::surface()->DrawSetTextPos(0, (GetTall() - GetFontTall()) / 2);
+		vgui2::surface()->DrawPrintText(m_szText, sbo::GetTypingTextLength(m_szText, vgui2::system()->GetCurrentTime()));
+	}
+
+private:
+	vgui2::HFont m_hFont = 0;
+	wchar_t m_szText[MAX_TEXT] = {};
+};
+
+// SBO: shortens a text by one character at its end, "..." after it (room for it behind the text). False: nothing left
+static bool ShortenText(wchar_t *text, int &length)
+{
+	do
+		length--;
+	while (length > 0 && text[length] >= 0xDC00 && text[length] <= 0xDFFF); // the second half of a character (Windows)
+
+	if (length <= 0)
+		return false;
+
+	wcscpy(text + length, L"...");
+	return true;
+}
+
 int CHudChat::m_nLineCounter = 1;
 CHudChat *CHudChat::m_sInstance = nullptr;
 
@@ -941,6 +1016,8 @@ CHudChat::CHudChat()
 
 	CreateChatLines();
 	CreateChatInputLine();
+	m_pTypingLine = new CHudChatTypingLine(this, "ChatTypingLine");
+	m_pTypingLine->SetVisible(false);
 
 	// SBO: color picker popup and its tooltip: above the history and the input line
 	m_pColorPicker = new CHudChatColorPicker(this, "ChatColorPicker");
@@ -970,6 +1047,7 @@ void CHudChat::CreateChatLines(void)
 void CHudChat::ApplySchemeSettings(vgui2::IScheme *pScheme)
 {
 	LoadControlSettings(VGUI2_ROOT_DIR "resource/chat.res");
+	m_iResTall = GetTall();
 
 	BaseClass::ApplySchemeSettings(pScheme);
 
@@ -1053,6 +1131,11 @@ static int MsgFunc_SayTextThunk(const char *pszName, int iSize, void *pbuf)
 	return CHudChat::Get()->MsgFunc_SayText(pszName, iSize, pbuf);
 }
 
+static int MsgFunc_TypingThunk(const char *pszName, int iSize, void *pbuf)
+{
+	return CHudChat::Get()->MsgFunc_Typing(pszName, iSize, pbuf);
+}
+
 void CHudChat::Init(void)
 {
 	hud_saytext.Register();
@@ -1064,6 +1147,7 @@ void CHudChat::Init(void)
 	hud_chat_fontsize.Register();
 
 	sbo::HookUserMsg("SayText", &MsgFunc_SayTextThunk);
+	sbo::HookUserMsg("Typing", &MsgFunc_TypingThunk);
 
 	// Hook messagemode and messagemode2 (once: a second hook would save our own
 	// function as the engine's)
@@ -1164,6 +1248,7 @@ void CHudChat::OnTick(void)
 		{
 			GetChatHistory()->SetChatFonts(pScheme);
 			m_pChatInput->SetChatFont(GetChatFont(pScheme));
+			m_pTypingLine->SetFont(GetChatFont(pScheme));
 		}
 	}
 
@@ -1186,6 +1271,11 @@ void CHudChat::OnTick(void)
 		m_pChatInput->GetBounds(iInputX, iInputY, iInputW, iInputH);
 		GetBounds(iChatX, iChatY, iChatW, iChatH);
 
+		// SBO: the input line and the history are placed by the height of chat.res: the window is taller, for the
+		// line that says who is typing (below)
+		if (m_iResTall > 0)
+			iChatH = m_iResTall;
+
 		m_pChatInput->SetBounds(iInputX, iChatH - (m_iFontHeight * 1.75), iInputW, m_iFontHeight);
 
 		//Resize the History Panel so it fits more lines depending on the screen resolution.
@@ -1196,7 +1286,25 @@ void CHudChat::OnTick(void)
 		iChatHistoryH = (iChatH - (m_iFontHeight * 2.25)) - iChatHistoryY;
 
 		GetChatHistory()->SetBounds(iChatHistoryX, iChatHistoryY, iChatHistoryW, iChatHistoryH);
+
+		// SBO: who is typing: half a line under the input line, from where the history's text starts (RichText's
+		// DRAW_OFFSET_X, scaled by the screen's width) to its right edge. The window ends half a line under it
+		int iScreenW, iScreenH;
+		vgui2::surface()->GetScreenSize(iScreenW, iScreenH);
+		const int iTypingX = iChatHistoryX + 3 * iScreenW / 640;
+		m_pChatInput->GetBounds(iInputX, iInputY, iInputW, iInputH);
+		const int iTypingGap = (chatFontTall + 1) / 2;
+		const int iTypingY = iInputY + iInputH + iTypingGap;
+		// the input line can be lower than the chat font: the letters keep their full height, centered on the same line
+		const int iFontH = m_pTypingLine->GetFontTall();
+		const int iTypingH = iFontH > iInputH ? iFontH : iInputH;
+		m_pTypingLine->SetBounds(iTypingX, iTypingY + (iInputH - iTypingH) / 2, iChatHistoryX + iChatHistoryW - iTypingX, iTypingH);
+		if (m_iResTall > 0 && GetTall() != iTypingY + iInputH + iTypingGap)
+			SetSize(iChatW, iTypingY + iInputH + iTypingGap);
 	}
+
+	SendTyping();
+	UpdateTypingLine();
 
 	FadeChatHistory();
 
@@ -2488,6 +2596,122 @@ int CHudChat::MsgFunc_SayText(const char *pszName, int iSize, void *pbuf)
 }
 
 //-----------------------------------------------------------------------------
+// SBO: who is typing (dlls/chat_typing.cpp has the rules)
+//-----------------------------------------------------------------------------
+int CHudChat::MsgFunc_Typing(const char *pszName, int iSize, void *pbuf)
+{
+	const unsigned char *data = static_cast<const unsigned char *>(pbuf);
+	if (iSize < 4)
+		return 1;
+
+	m_iTypingPlayers = data[0] | (data[1] << 8) | (data[2] << 16) | ((unsigned int)data[3] << 24);
+	m_bServerHasTyping = true;
+	return 1;
+}
+
+void CHudChat::SendTyping()
+{
+	const bool bKey = m_bTypingKey;
+	m_bTypingKey = false;
+
+	// an older server would answer "Unknown command: typing"
+	if (!m_bServerHasTyping)
+		return;
+
+	bool bTyping = false;
+	if (m_nMessageMode != MM_NONE)
+	{
+		wchar_t szText[MAX_CHAT_INPUT_STRING_LEN + 1] = L"";
+		m_pChatInput->GetMessageText(szText, sizeof(szText));
+		bTyping = szText[0] && szText[0] != L'/'; // not commands
+	}
+
+	const float flNow = GetCurTime();
+	if (bTyping == m_bTypingSent && !(bTyping && bKey && flNow - m_flTypingSentTime > CHAT_TYPING_REPEAT_TIME))
+		return;
+
+	m_bTypingSent = bTyping;
+	m_flTypingSentTime = flNow;
+	sbo::ExecClientCmd(bTyping ? "cmd typing 1" : "cmd typing 0");
+}
+
+// text from a chat_<language>.txt format with up to three parts; the format in English if the file doesn't have it
+static void ConstructTypingText(wchar_t (&text)[CHudChatTypingLine::MAX_TEXT + 3], const char *token, const wchar_t *english, int numParts,
+    const wchar_t *part1, const wchar_t *part2 = L"", const wchar_t *part3 = L"")
+{
+	const wchar_t *format = g_pVGuiLocalize->Find(token);
+	g_pVGuiLocalize->ConstructString(text, CHudChatTypingLine::MAX_TEXT * sizeof(wchar_t), const_cast<wchar_t *>(format ? format : english),
+	    numParts, part1, part2, part3);
+	sbo::ExpandTypingDots(text); // so that Fits counts all three
+}
+
+void CHudChat::UpdateTypingLine()
+{
+	wchar_t text[CHudChatTypingLine::MAX_TEXT + 3] = L""; // + 3: "..."
+	wchar_t names[2][MAX_CHAT_PLAYER_NAME + 3] = {};
+	int count = 0;
+
+	if (m_nMessageMode != MM_NONE && m_iTypingPlayers)
+	{
+		const int iLocalPlayer = sbo::GetLocalPlayerIndex();
+		for (int i = 1; i <= sbo::SCORE_MAX_PLAYERS; i++)
+		{
+			if (!(m_iTypingPlayers & (1u << (i - 1))) || i == iLocalPlayer)
+				continue;
+
+			// muted: as his chat (PrintChatLine)
+			if (cl_mute_all_comms.GetBool() && sbo::IsPlayerBlocked(i))
+				continue;
+
+			const char *name = sbo::GetPlayerName(i);
+			if (!name)
+				continue;
+
+			if (count < 2)
+				g_pVGuiLocalize->ConvertANSIToUnicode(RemoveColorCodes(name), names[count], MAX_CHAT_PLAYER_NAME * sizeof(wchar_t));
+			count++;
+		}
+	}
+
+	wchar_t number[16];
+	if (count == 1)
+	{
+		ConstructTypingText(text, "#chat_typing_one", L"%s1 is typing...", 1, names[0]);
+
+		// a name wider than the window is shortened
+		int length = wcslen(names[0]);
+		while (!m_pTypingLine->Fits(text) && ShortenText(names[0], length))
+			ConstructTypingText(text, "#chat_typing_one", L"%s1 is typing...", 1, names[0]);
+	}
+	else if (count > 1)
+	{
+		if (count == 2)
+		{
+			ConstructTypingText(text, "#chat_typing_two", L"%s1 and %s2 are typing...", 2, names[0], names[1]);
+		}
+		else
+		{
+			V_snwprintf(number, ARRAYSIZE(number), L"%d", count - 2);
+			ConstructTypingText(text, "#chat_typing_more", L"%s1, %s2 and %s3 more are typing...", 3, names[0], names[1], number);
+		}
+
+		if (!m_pTypingLine->Fits(text))
+		{
+			V_snwprintf(number, ARRAYSIZE(number), L"%d", count);
+			ConstructTypingText(text, "#chat_typing_count", L"%s1 players are typing...", 1, number);
+		}
+	}
+
+	// a narrow window and a large font: too long without any name
+	int length = wcslen(text);
+	while (!m_pTypingLine->Fits(text) && ShortenText(text, length))
+		;
+
+	m_pTypingLine->SetText(text);
+	m_pTypingLine->SetVisible(count > 0);
+}
+
+//-----------------------------------------------------------------------------
 // Purpose:
 //-----------------------------------------------------------------------------
 void CHudChat::Clear(void)
@@ -2504,6 +2728,11 @@ void CHudChat::InitHUDData()
 {
 	Clear();
 	m_flHistoryFadeTime = 0;
+
+	// SBO: a new server or map: nobody types until its Typing message
+	m_iTypingPlayers = 0;
+	m_bServerHasTyping = false;
+	m_bTypingSent = false;
 }
 
 void CHudChat::LevelShutdown(void)
@@ -2774,8 +3003,20 @@ void CHudChatEntry::OnThink()
 		SetFgColor(color);
 }
 
+// SBO: characters that an input method composes come without a key code of their own
+void CHudChatEntry::OnKeyTyped(wchar_t unichar)
+{
+	if (CHudChat::Get())
+		CHudChat::Get()->OnTypingKey();
+
+	BaseClass::OnKeyTyped(unichar);
+}
+
 void CHudChatEntry::OnKeyCodeTyped(vgui2::KeyCode code)
 {
+	if (CHudChat::Get())
+		CHudChat::Get()->OnTypingKey();
+
 	if (code == vgui2::KEY_ESCAPE)
 	{
 		// SBO: Escape with the color picker open closes only the picker

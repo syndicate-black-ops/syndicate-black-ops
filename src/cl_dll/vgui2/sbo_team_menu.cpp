@@ -12,6 +12,7 @@
 #include "sbo_bridge.h"
 #include "sbo_html_panel.h"
 #include "sbo_menus.h"
+#include "sbo_server_menu.h"
 #include "sbo_team_menu.h"
 #include "vgui2_api.h"
 
@@ -322,6 +323,7 @@ void CSboTeamMenu::OnCommand(const char *command)
 	{
 		// CMenuHandler_SendServeur( "ShowVGUI 10", true ): the briefing, and close this menu
 		sbo::ExecClientCmd("ShowVGUI 10");
+		ServerMenu_NextMenuAsked();
 		sbo::HideTopMenu();
 		return;
 	}

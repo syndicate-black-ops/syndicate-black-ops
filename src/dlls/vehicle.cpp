@@ -103,7 +103,7 @@ void CFuncVehicleProxy::ProxyThink( void )
 
 TYPEDESCRIPTION CFuncVehicle::m_SaveData[] =
 {
-	DEFINE_FIELD( CFuncVehicle, m_ppath, FIELD_CLASSPTR ),
+	DEFINE_FIELD( CFuncVehicle, m_hPath, FIELD_EHANDLE ),
 	DEFINE_FIELD( CFuncVehicle, m_length, FIELD_FLOAT ),
 	DEFINE_FIELD( CFuncVehicle, m_width, FIELD_FLOAT ),			// SBO: not saved by HL25
 	DEFINE_FIELD( CFuncVehicle, m_height, FIELD_FLOAT ),
@@ -812,7 +812,7 @@ void CFuncVehicle::DeadEnd( void )
 	// Fire the dead-end target if there is one
 	CPathTrack *pTrack;
 
-	pTrack = m_ppath;
+	pTrack = Path();
 
 	ALERT( at_aiconsole, "VEHICLE(%s): Dead end ", STRING( pev->targetname ) );
 	// Find the dead end path node
@@ -864,15 +864,16 @@ BOOL CFuncVehicle::OnControls( entvars_t *pevTest )
 
 void CFuncVehicle::Find( void )
 {
-	m_ppath = CPathTrack::Instance( FIND_ENTITY_BY_TARGETNAME( NULL, STRING( pev->target ) ) );
-	if ( !m_ppath )
+	m_hPath = CPathTrack::Instance( FIND_ENTITY_BY_TARGETNAME( NULL, STRING( pev->target ) ) );
+	CPathTrack *ppath = Path();
+	if ( !ppath )
 		return;
 
-	entvars_t *pevTarget = m_ppath->pev;
+	entvars_t *pevTarget = ppath->pev;
 	if ( !FClassnameIs( pevTarget, "path_track" ) )
 	{
 		ALERT( at_console, "func_vehicle must be on a path of path_track\n" );
-		m_ppath = NULL;
+		m_hPath = NULL;
 		return;
 	}
 
@@ -881,7 +882,7 @@ void CFuncVehicle::Find( void )
 
 	Vector look = nextPos;
 	look.z -= m_height;
-	m_ppath->LookAhead( &look, m_length, 0 );
+	ppath->LookAhead( &look, m_length, 0 );
 	look.z += m_height;
 
 	pev->angles = UTIL_VecToAngles( look - nextPos );
@@ -936,7 +937,7 @@ void CFuncVehicle::NearestPath( void )
 			pNearest = pTrack;
 	}
 
-	m_ppath = (CPathTrack *)pNearest;
+	m_hPath = pNearest;
 
 	if ( pev->speed != 0 )
 	{

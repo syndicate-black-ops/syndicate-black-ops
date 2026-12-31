@@ -21,10 +21,12 @@
 
 #include "entity_glow_gl.h"
 #include "fogzone_gl.h"
+#include "camera_feed.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <utility>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -183,6 +185,14 @@ enum { TEX_OUTLINE, TEX_HALO, TEX_Q0, TEX_Q1, NUM_TEX };
 EGLuint_t s_Tex[NUM_TEX];
 EGLuint_t s_Fbo[NUM_TEX];
 int s_iW = 0, s_iH = 0, s_iQW = 0, s_iQH = 0;	// the size the textures were made in
+// the same of a camera's view (camera_feed.cpp), which has another size and comes in one frame with the player's; while
+// one is drawn, the player's
+struct
+{
+	EGLuint_t tex[NUM_TEX], fbo[NUM_TEX];
+	int w, h, qw, qh;
+} s_Other;
+bool s_bFeedTextures = false;	// the ones above are the camera's
 
 // Halo: the blur's step in quarter-size texels per tap and how much the blurred mask is brightened (Source's
 // glow_outline_width 6 multiplies its blur; its kernel is narrower). Outline: Source's 2 pixels at 1080 lines and
@@ -199,6 +209,7 @@ struct
 	EGLboolean_t depthTest, blend, alphaTest, cull, stencil, scissor;
 	EGLfloat_t clearColor[4];
 } s_Saved;
+EGLint_t s_View[4] = {};	// the part of the view that is on the screen
 
 // The vertex array state the targets' draws change (set on the first draw of a pass, put back by Restore)
 const EGLenum_t EGL_VERTEX_ARRAY = 0x8074;
@@ -610,6 +621,7 @@ bool Available()
 	memset(s_Tex, 0, sizeof(s_Tex));
 	memset(s_Fbo, 0, sizeof(s_Fbo));
 	s_iW = s_iH = s_iQW = s_iQH = 0;
+	memset(&s_Other, 0, sizeof(s_Other));
 	s_iChecks = 0;
 	s_pszMissing = NULL;
 	s_bAvailable =
@@ -692,6 +704,19 @@ bool Available()
 // The masks in the view's size (bound on the active unit while made). False: a framebuffer is incomplete here.
 bool PrepareTextures(int w, int h)
 {
+	if (s_bFeedTextures != CameraFeed_InView())
+	{
+		s_bFeedTextures = !s_bFeedTextures;
+		for (int i = 0; i < NUM_TEX; i++)
+		{
+			std::swap(s_Tex[i], s_Other.tex[i]);
+			std::swap(s_Fbo[i], s_Other.fbo[i]);
+		}
+		std::swap(s_iW, s_Other.w);
+		std::swap(s_iH, s_Other.h);
+		std::swap(s_iQW, s_Other.qw);
+		std::swap(s_iQH, s_Other.qh);
+	}
 	const int qw = (w + 3) / 4, qh = (h + 3) / 4;
 	if (s_Tex[0] && s_iW == w && s_iH == h)
 		return true;
@@ -830,6 +855,9 @@ bool EntityGlowGL_Begin(void)
 	qgl.ActiveTexture(EGL_TEXTURE0);
 	for (int i = 0; i < 4; i++)
 		s_Saved.viewport[i] = viewport[i];
+	CameraFeed_WindowPart(viewport);	// the part of the view that is on the screen
+	for (int i = 0; i < 4; i++)
+		s_View[i] = viewport[i];
 	qgl.GetIntegerv(EGL_DRAW_FRAMEBUFFER_BINDING, &s_Saved.drawFbo);
 	qgl.GetIntegerv(EGL_READ_FRAMEBUFFER_BINDING, &s_Saved.readFbo);
 	qgl.GetIntegerv(EGL_POLYGON_MODE, s_Saved.polygonMode);
@@ -882,7 +910,8 @@ bool EntityGlowGL_Begin(void)
 	qgl.PolygonMode(EGL_FRONT, EGL_FILL);
 	qgl.PolygonMode(EGL_BACK, EGL_FILL);
 	qgl.ClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-	qgl.Viewport(0, 0, viewport[2], viewport[3]);
+	qgl.Viewport(s_Saved.viewport[0] - viewport[0], s_Saved.viewport[1] - viewport[1], s_Saved.viewport[2],
+		s_Saved.viewport[3]);
 
 	const Program &p = s_Prog[PROG_MASK];
 	qgl.UseProgram(p.id);
@@ -987,7 +1016,7 @@ void EntityGlowGL_End(void)
 		// onto the view, outside the targets
 		qgl.BindFramebuffer(EGL_DRAW_FRAMEBUFFER, (EGLuint_t)s_Saved.drawFbo);
 		qgl.BindFramebuffer(EGL_READ_FRAMEBUFFER, (EGLuint_t)s_Saved.readFbo);
-		qgl.Viewport(s_Saved.viewport[0], s_Saved.viewport[1], s_Saved.viewport[2], s_Saved.viewport[3]);
+		qgl.Viewport(s_View[0], s_View[1], s_View[2], s_View[3]);
 		qgl.Enable(EGL_BLEND);
 		qgl.BlendFunc(EGL_ONE, EGL_ONE_MINUS_SRC_ALPHA);
 
@@ -1002,8 +1031,7 @@ void EntityGlowGL_End(void)
 		qgl.Uniform1i(c.u[CU_OUTLINE], 0);
 		qgl.Uniform1i(c.u[CU_HALOMASK], 1);
 		qgl.Uniform1i(c.u[CU_HALO], 2);
-		qgl.Uniform4f(c.u[CU_VIEWPORT], (float)s_Saved.viewport[0], (float)s_Saved.viewport[1],
-			(float)s_Saved.viewport[2], (float)s_Saved.viewport[3]);
+		qgl.Uniform4f(c.u[CU_VIEWPORT], (float)s_View[0], (float)s_View[1], (float)s_View[2], (float)s_View[3]);
 		float px = floorf(s_iH / 540.0f + 0.5f);
 		if (px < OUTLINE_PIXELS)
 			px = OUTLINE_PIXELS;

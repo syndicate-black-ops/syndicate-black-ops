@@ -125,22 +125,23 @@ def targets_grunt_in_view(t):
     remove(t, 'minos', 'grunt')
 
 
-@S.test('under fire: hit every 0.1 s (one hit per think), Minos still fires at the player within 8 s', players=1,
+@S.test('under fire: hit every 0.25 s, Minos flinches once (3 s), then fires at the player and keeps firing', players=1,
         size=ROOM, covers=('monster_cyberminotor',))
 def fires_under_fire(t):
     tough(t)
-    # yaw 90 toward the player: the 1.38 gun offset is right at this heading. A regression guard, not a test of the
-    # 1.38 bug: ChangeSchedule clears all conditions, so the damage bits rarely outlive a schedule change, and the
-    # line-removed build fired here too in most runs (once none in 8 s; 28 shots from 5.5 s against 51 from 3.2 s
-    # with the line). damage_conditions_cleared tests the bits themselves
+    # yaw 90 toward the player: the 1.38 gun offset is right at this heading
     t.teleport('player1', (0, 150, 0), yaw=270)
     maker(t, 'minos', 'monster_cyberminotor', (0, -150, 0), 90)
     wake(t, 'minos')
     t.mark('fire')
-    for _ in range(80):
+    # He thinks every 0.1 s, and a hit since his last think starts his attack anew before its first shot. A hit in every
+    # second or third think leaves him one to start it. Hit every 0.1 s, he fired when the two clocks had drifted apart,
+    # which took 3 to over 8 s, by the length of the server's frames
+    for _ in range(28):
         t.damage('minos', 5, DMG_BULLET, 'player1')
-        t.wait(0.1)
-    t.expect.sound('gat_fire1.wav', ent='minos', min=1, after='fire')
+        t.wait(0.25)
+    t.expect.sound('gat_fire1.wav', ent='minos', min=1, after='fire', within=(0, 4.0))      # the flinch ends at 3.1 s
+    t.expect.sound('gat_fire1.wav', ent='minos', min=20, after='fire', within=(4.0, 7.0))   # a shot every 0.1 s
     t.expect.damaged('player1', attacker='minos', after='fire')
     remove(t, 'minos')
 

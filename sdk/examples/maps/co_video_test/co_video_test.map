@@ -357,7 +357,7 @@
 "origin" "184 24 200"
 "targetname" "info"
 "title" "Video test"
-"message" "First copy sdk/examples/video/sbo_sample.ogv into syndicate/video/\nButtons 1-4: a video fills your screen, you stand still, Esc ends it\n1 only you see it, 2 everybody, 3 a missing file shows nothing, 4 you die and it stops\nTurn around: the big screen plays the sample, its sound fades out 1250 units away\n6 starts it over, 7 turns it on and off, 8 four more silent screens\ngame_playvideo and vgui_screen; console lines start with Video:"
+"message" "Copy sdk/examples/video/sbo_sample.ogv into syndicate/video before you play this map, because the game ships without videos.\n\nButtons 1 to 4 play a video over your whole screen with a game_playvideo. You can't move while it plays, and Esc stops it. Button 1 plays it only for you, and button 2 plays it for every player. Button 3 names a video that doesn't exist, so nothing shows and you can keep moving. Button 4 kills you after 2 seconds, which stops the video.\n\nThe screens behind you are vgui_screens that show a video. The big one plays the sample in a loop, and its sound gets quieter as you walk away until it is silent at 1250 units. Button 6 starts it over, button 7 turns it on and off, and button 8 does the same with four more screens that have no sound.\n\nWith developer 1 set in the console, the console shows a line that starts with Video: for each video that starts, stops or is missing."
 }
 {
 "classname" "vgui_screen"

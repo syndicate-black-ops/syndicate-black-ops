@@ -316,7 +316,7 @@ public:
 	//! A docked window is up: its left edge (the HUD strip stays left of it), else -1
 	int DockedLeft() { return IsVisible() && Side() ? m_rWin.x : -1; }
 
-	void Show(int menu, int tab, int item);
+	void Show(int menu, int tab, int item, bool wasOpen);
 	void Hide();
 	void Changed(int menu);
 
@@ -545,6 +545,7 @@ private:
 	int m_iPopWrapW = -1;
 	int m_iPopScroll = 0;          //!< the first line shown
 	int m_iPopShown = 0;           //!< lines the area shows
+	int m_iLeftPopup = -1, m_iLeftPopScroll = 0; //!< the popup open when the window was hidden (Show with wasOpen)
 	bool m_bPopBarDrag = false;
 	int m_iPopBarDragY = 0, m_iPopBarDragScroll = 0;
 	std::string m_BriefingMap;     //!< PopupText's cache: the map read last and its text
@@ -791,12 +792,18 @@ vgui2::HFont CSboServerMenu::Font(float px, int weight) const
 	return MakeFontFace(SboUiFontFace(), std::max(6, (int)lroundf(em * 1.2f)), weight);
 }
 
-void CSboServerMenu::Show(int menu, int tab, int item)
+void CSboServerMenu::Show(int menu, int tab, int item, bool wasOpen)
 {
 	const Menu *m = ServerMenu_Store().Get(menu);
 	if (!m)
 		return;
-	const bool fresh = !IsVisible() || menu != m_iMenu;
+	const bool fresh = menu != m_iMenu || !(IsVisible() || wasOpen);
+	const bool asLeft = !fresh && tab < 0; // back after one of the game's own menus: where the player was
+	if (asLeft)
+	{
+		tab = m_iTab;
+		item = m_iHighlight;
+	}
 	m_iMenu = menu;
 	m_iSerial = m->serial;
 	m_iTab = m->tabs.empty() ? 0 : std::max(0, std::min(tab, (int)m->tabs.size() - 1));
@@ -829,8 +836,16 @@ void CSboServerMenu::Show(int menu, int tab, int item)
 	LayoutMenu();
 	// the server's highlighted item if it is on this tab, else the first one there
 	m_iHighlight = -1;
-	Highlight(item >= 0 && item < (int)m->items.size() && std::find(m_Visible.begin(), m_Visible.end(), item) !=
-	          m_Visible.end() ? item : (m_Visible.empty() ? -1 : m_Visible[0]), true);
+	const bool found = item >= 0 && item < (int)m->items.size() &&
+	                   std::find(m_Visible.begin(), m_Visible.end(), item) != m_Visible.end();
+	Highlight(found ? item : (m_Visible.empty() ? -1 : m_Visible[0]), !(asLeft && found));
+	if (asLeft && m_iLeftPopup >= 0 && m_iLeftPopup < (int)m->items.size() &&
+	    !(m->items[m_iLeftPopup].flags & ITEM_HIDDEN))
+	{
+		OpenPopup(m_iLeftPopup);
+		if (m_iPopup >= 0)
+			m_iPopScroll = std::max(0, std::min(m_iLeftPopScroll, (int)m_PopLines.size() - m_iPopShown));
+	}
 	UpdatePreview();
 }
 
@@ -848,6 +863,8 @@ void CSboServerMenu::Hide()
 	m_iSliderDrag = -1;
 	m_iMouseX = m_iMouseY = -1; // no hover (highlight, hover text) left for the next opening
 	m_iAreaMouseX = m_iAreaMouseY = -1;
+	m_iLeftPopup = m_iPopup; // for a Show with wasOpen
+	m_iLeftPopScroll = m_iPopScroll;
 	CloseOverlay();
 	ClosePopup();
 	if (m_bEscGuard && g_pGameUIViewport)
@@ -4455,10 +4472,10 @@ void CSboHudBar::Paint()
 //-----------------------------------------------------------------------------
 // sbo_server_menu.h
 //-----------------------------------------------------------------------------
-void VGui2_ServerMenu_Show(int menu, int tab, int item)
+void VGui2_ServerMenu_Show(int menu, int tab, int item, bool wasOpen)
 {
 	if (CSboServerMenu *p = CSboServerMenu::Get())
-		p->Show(menu, tab, item);
+		p->Show(menu, tab, item, wasOpen);
 }
 
 void VGui2_ServerMenu_Hide()
@@ -4485,6 +4502,7 @@ void VGui2_ServerMenu_Frame()
 	if (s_iLast >= 0 && on != s_iLast)
 		ServerMenu_EnabledChanged();
 	s_iLast = on;
+	ServerMenu_Frame();
 }
 
 void VGui2_HudBar_Changed()

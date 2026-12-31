@@ -343,7 +343,7 @@
 {
 "classname" "point_worldtext"
 "origin" "-639 0 176"
-"message" "Press the button, turn, and look anywhere:\nwhere you look, 200 units ahead, it goes off."
+"message" "Look to the side and press the button:\nthe explosion goes off 200 units ahead."
 "textsize" "5"
 "color" "210 210 210 255"
 "font" "0"
@@ -403,12 +403,12 @@
 "origin" "-616 -360 232"
 "targetname" "info_setup1"
 "title" "Setup 1: an explosion in front of you"
-"message" "The button targets boom, an env_explosion with Position spot (No Damage and Repeatable on).\n\nspot is a calc_position: Entity to use *locus, Position to calculate Eyes, Add offset ahead.\n\nahead is a calc_subvelocity: Entity to use *locus, Value to calculate from View angles, Scale factor 200. It gives the direction you look in, made 200 units long, so spot is 200 units in front of your eyes."
+"message" "When you press the button, an explosion goes off 200 units in front of your eyes, in the direction you look. Look to the side while you press it, or the explosion goes off inside the wall.\n\nThe button triggers boom, an env_explosion with boom_position as its Position. boom_position is a calc_position that starts at your eyes and adds look_offset to them. look_offset is a calc_subvelocity that takes the direction you look in and makes it 200 units long with Scale factor.\n\nBoth have *locus in Entity to use, which is the player who pressed the button."
 }
 {
 "classname" "calc_subvelocity"
 "origin" "-600 -64 200"
-"targetname" "ahead"
+"targetname" "look_offset"
 "netname" "*locus"
 "impulse" "2"
 "noise" "200"
@@ -416,16 +416,16 @@
 {
 "classname" "calc_position"
 "origin" "-600 -32 200"
-"targetname" "spot"
+"targetname" "boom_position"
 "netname" "*locus"
 "impulse" "1"
-"message" "ahead"
+"message" "look_offset"
 }
 {
 "classname" "env_explosion"
 "origin" "-600 0 200"
 "targetname" "boom"
-"target" "spot"
+"target" "boom_position"
 "iMagnitude" "60"
 "spawnflags" "3"
 }
@@ -485,12 +485,12 @@
 "origin" "-600 -360 232"
 "targetname" "info_setup2"
 "title" "Setup 2: a field that pushes you away"
-"message" "An info_target named center stands in the middle of the room (the yellow cross).\n\naway is a calc_velocity_path: Start position center, Destination *locus, Destination is Position, Length calculation Normalize. It gives the direction from center to whoever touches the field, 1 unit long.\n\nThe trigger_push fills the room: Push direction away, Speed of push 400. A trigger_push works out its locus keys for each entity that touches it, so *locus is the player being pushed."
+"message" "Walk through the doorway, and the room pushes you away from the yellow cross in its center.\n\nA trigger_push fills the room, with push_direction as its Push direction. push_direction is a calc_velocity_path that gives the direction from room_center, an info_target on the yellow cross, to you. Length calculation is set to Normalize, so the push is just as strong everywhere in the room, and Speed of push sets how strong it is.\n\nThe trigger_push works out the direction for each player who touches it, so everyone in the room gets their own push."
 }
 {
 "classname" "info_target"
 "origin" "0 736 40"
-"targetname" "center"
+"targetname" "room_center"
 }
 {
 "classname" "point_worldtext"
@@ -506,15 +506,15 @@
 {
 "classname" "calc_velocity_path"
 "origin" "64 736 200"
-"targetname" "away"
-"target" "center"
+"targetname" "push_direction"
+"target" "room_center"
 "netname" "*locus"
 "armorvalue" "0"
 "health" "1"
 }
 {
 "classname" "trigger_push"
-"m_iszPushVel" "away"
+"m_iszPushVel" "push_direction"
 "speed" "400"
 {
 ( -384 416 256 ) ( -384 416 0 ) ( -384 1120 256 ) AAATRIGGER [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
@@ -596,7 +596,7 @@
 "origin" "-584 -360 232"
 "targetname" "info_setup3"
 "title" "Setup 3: a speed trap"
-"message" "The trigger_multiple across the corridor (the yellow line) has Target check3 and Delay before reset 1.\n\nspeed is a calc_numfromvec: Vector to use *locus, Vector value is Velocity, Number to get Length.\n\ncheck3 is a trigger_compare: Base value speed, Compare value 350, Comparison to pass Greater, Fire on comparison pass warn, a game_text with the text Slow down!"
+"message" "Run down the corridor and over the yellow line. If you are faster than 350 units per second, a warning shows on your screen.\n\nThe yellow line is a trigger_multiple that triggers speed_check, a trigger_compare. It compares player_speed with 350, and if player_speed is greater, it triggers speed_warning, a game_text with the warning.\n\nplayer_speed is a calc_numfromvec that reads your velocity. With Number to get set to Length, it gives your speed."
 }
 {
 "classname" "point_worldtext"
@@ -611,7 +611,7 @@
 }
 {
 "classname" "trigger_multiple"
-"target" "check3"
+"target" "speed_check"
 "wait" "1"
 {
 ( 1232 -320 128 ) ( 1232 -320 0 ) ( 1232 -192 128 ) AAATRIGGER [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
@@ -625,7 +625,7 @@
 {
 "classname" "calc_numfromvec"
 "origin" "1150 -256 130"
-"targetname" "speed"
+"targetname" "player_speed"
 "target" "*locus"
 "vector_type" "0"
 "impulse" "3"
@@ -633,16 +633,16 @@
 {
 "classname" "trigger_compare"
 "origin" "1118 -256 130"
-"targetname" "check3"
-"initial_value" "speed"
+"targetname" "speed_check"
+"initial_value" "player_speed"
 "compare_value" "350"
 "testtype" "2"
-"pass_target" "warn"
+"pass_target" "speed_warning"
 }
 {
 "classname" "game_text"
 "origin" "1086 -256 130"
-"targetname" "warn"
+"targetname" "speed_warning"
 "message" "Slow down!"
 "x" "-1"
 "y" "0.35"
@@ -677,7 +677,7 @@
 }
 {
 "classname" "func_wall"
-"targetname" "glass"
+"targetname" "window_glass"
 "rendermode" "2"
 "renderamt" "40"
 {
@@ -691,7 +691,7 @@
 }
 {
 "classname" "func_button"
-"target" "hurt4"
+"target" "hurt_player"
 "angles" "0 270 0"
 "speed" "5"
 "lip" "1"
@@ -709,7 +709,7 @@
 }
 {
 "classname" "func_button"
-"target" "shade"
+"target" "glass_render"
 "angles" "0 270 0"
 "speed" "5"
 "lip" "1"
@@ -728,24 +728,24 @@
 {
 "classname" "game_player_hurt"
 "origin" "48 -336 224"
-"targetname" "hurt4"
+"targetname" "hurt_player"
 "dmg" "30"
 }
 {
 "classname" "calc_ratio"
 "origin" "80 -336 224"
-"targetname" "hurt"
+"targetname" "health_lost"
 "target" "*locus"
 "impulse" "1"
 }
 {
 "classname" "env_render"
 "origin" "112 -336 224"
-"targetname" "shade"
-"target" "glass"
+"targetname" "glass_render"
+"target" "window_glass"
 "rendermode" "2"
 "renderamt" "255"
-"message" "hurt"
+"message" "health_lost"
 }
 {
 "classname" "func_button"
@@ -781,7 +781,7 @@
 "origin" "-568 -360 232"
 "targetname" "info_setup4"
 "title" "Setup 4: a window that gets more solid as you get hurt"
-"message" "glass is a func_wall with Render Mode Texture and FX Amount 40. The green button targets shade, an env_render: Target glass, Render Mode Texture, FX Amount 255, FX Amount factor hurt.\n\nhurt is a calc_ratio: Based on number *locus (your health divided by 100), Transformation Reversed (1-X). At full health the factor is 0, so the glass turns clear; at 25 health it is 0.75 of 255.\n\nThe red button is a game_player_hurt with Damage To Apply 30."
+"message" "The red button takes 30 of your health, and the green button makes the window show how hurt you are. The glass is clear at full health, and the less health you have, the more solid it gets.\n\nThe green button triggers glass_render, an env_render that changes the FX Amount of window_glass, which is a func_wall. It has health_lost in FX Amount factor, so it multiplies its own FX Amount of 255 by that number.\n\nhealth_lost is a calc_ratio that reads your health as a number from 0 to 1, so 25 of 100 health is 0.25. With Transformation set to Reversed, it gives how much is missing instead, which is 0.75."
 }
 {
 "classname" "point_worldtext"
@@ -821,14 +821,14 @@
 {
 "classname" "calc_position"
 "origin" "464 144 128"
-"targetname" "eyes"
+"targetname" "eye_position"
 "netname" "*locus"
 "impulse" "1"
 }
 {
 "classname" "calc_subvelocity"
 "origin" "496 144 128"
-"targetname" "aim"
+"targetname" "look_direction"
 "netname" "*locus"
 "impulse" "2"
 "noise" "4000"
@@ -836,25 +836,25 @@
 {
 "classname" "calc_velocity_path"
 "origin" "528 144 128"
-"targetname" "ray"
-"target" "eyes"
-"netname" "aim"
+"targetname" "path_to_wall"
+"target" "eye_position"
+"netname" "look_direction"
 "armorvalue" "1"
 "frags" "1"
 }
 {
 "classname" "calc_position"
 "origin" "560 144 128"
-"targetname" "hit"
-"netname" "eyes"
+"targetname" "wall_position"
+"netname" "eye_position"
 "impulse" "10"
-"message" "ray"
+"message" "path_to_wall"
 }
 {
 "classname" "env_explosion"
 "origin" "592 144 128"
 "targetname" "boom5"
-"target" "hit"
+"target" "wall_position"
 "iMagnitude" "100"
 "spawnflags" "2"
 }
@@ -892,5 +892,5 @@
 "origin" "-552 -360 232"
 "targetname" "info_setup5"
 "title" "Setup 5: an explosion where you look"
-"message" "The platform is a trigger_multiple with Target boom5 and Delay before reset 2.\n\neyes: calc_position, Entity to use *locus, Position to calculate Eyes. aim: calc_subvelocity, Value to calculate from View angles, Scale factor 4000. ray: calc_velocity_path, Start position eyes, Destination aim, Destination is Offset, Line is blocked by Walls. hit: calc_position, Entity to use eyes, Position to calculate Calc Position of the entity, Add offset ray.\n\nboom5 is an env_explosion with Position hit and Repeatable: it goes off where your view meets a wall."
+"message" "Step onto the platform and look at a wall, and an explosion goes off where you look, every 2 seconds while you stand there.\n\nThe platform is a trigger_multiple that triggers boom5, an env_explosion with wall_position as its Position.\n\nThat position comes from path_to_wall, a calc_velocity_path that goes from your eyes in the direction you look. It starts at eye_position, a calc_position, and follows look_direction, a calc_subvelocity that is 4000 units long. Its Line is blocked by key is set to Walls, so it ends at the first wall it hits.\n\nwall_position is a calc_position that starts at eye_position and adds path_to_wall, which gives the point on the wall."
 }

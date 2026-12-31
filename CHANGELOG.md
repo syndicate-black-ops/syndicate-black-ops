@@ -4,6 +4,47 @@ All notable changes to Syndicate Black Ops for players, mappers and server opera
 newest release is first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.4.2]
+
+### New
+
+- The chat window now shows which players are typing a message
+- Added `point_camera` to monitors in `co_appart`, `co_impappart`, `co_escape` and `co_iss-555-cargo` showing live camera views of the map
+
+### Changed
+
+- Improved frame rate when many monsters, players or animated models are in view
+
+### Fixed
+
+- Node graphs (`maps/graphs/<map>.nod`) now store the map's checksum, so players no longer have to generate one when running a downloaded map on their own server
+- Fixed monsters having no node graph when its file was damaged or incomplete. The game now builds it again. This was a bug in SBO 1.38
+- Fixed node graphs storing wrong routes on maps with many nodes, such as `co_light_up_the_night`. Monsters could walk the wrong way, in circles, or not at all. This was a bug in SBO 1.38
+- Fixed text being invisible while typing in chat and other text boxes after selecting and erasing a long line
+- Fixed the loadout menu showing items as "Equipped" after picking them and clicking Cancel. This was a bug in SBO 1.38
+- Fixed "&" missing from names on the scoreboard and while spectating
+- Fixed some hats and other costume pieces disappearing on players close to you during semiclip
+- Fixed the first mouse click in-game being ignored after starting a map or resuming from the main menu
+- Fixed a crash when typing `showbriefing` in the console after leaving a map before its briefing was shown
+- Fixed the map vote not showing up if the map briefing or MOTD was open when it started
+- Fixed the mouse cursor flickering over links on web pages and over text boxes in menus
+- Fixed chat text overlapping emojis in names and messages, or leaving a large gap after them on Linux
+- Fixed env_model shaking after its animation has finished
+- Fixed maps not starting when a `func_plat` or `func_platrot` has a negative height. This was a bug in SBO 1.38
+- Fixed a crash when `Flamme_particules` or `Fumee_particules` has its height missing or set to 0. This was a bug in SBO 1.38
+- Fixed `ambient_music` playing during the loading screen of the next map, and in the main menu after disconnecting
+- Fixed ammo pickup display showing the wrong amount when picking up more than 255. This was a bug in SBO 1.38
+- Fixed map vote not coming back after opening the map briefing during a vote
+- Fixed a crash when a `path_track` is removed while a train is still using it. This was a bug in SBO 1.38
+- Fixed players being stuck in place before selecting a loadout. They can now move around freely like a spectator
+- Fixed `vgui_screen` showing in the wrong place when it is more than 4096 units from the map's center
+
+### For mappers
+
+- New entity `point_camera`: shows a live view of your map on a `vgui_screen`
+- Improved `env_static` performance for animated models
+- Improved `vgui_screen` performance while nothing on the screen changes
+
 ## [2.4.1]
 
 ### New

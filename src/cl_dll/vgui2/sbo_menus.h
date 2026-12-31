@@ -14,6 +14,7 @@
 #ifndef SBO_VGUI2_SBO_MENUS_H
 #define SBO_VGUI2_SBO_MENUS_H
 
+#include <string>
 #include <wchar.h>
 #include <Color.h>
 #include <vgui/VGUI2.h>
@@ -56,6 +57,10 @@ void TextToWide(const char *text, wchar_t *out, int outSizeInBytes);
 //! Localized string of a #SBO_* token (sbo_ui_<language>.txt); a literal backslash-n in it becomes a new line.
 //! Falls back to the token itself (without '#') if it isn't in any language file.
 void Localize(const char *token, wchar_t *out, int outSizeInBytes);
+
+//! A name or other text from outside for a VGUI2 label, button or list cell: "&" becomes "&&". They take a single "&"
+//! for the mark of a shortcut key and leave it out. Not for text a panel draws itself (DrawPrintText).
+std::wstring LabelText(const wchar_t *text);
 } // namespace sboui
 
 #endif // SBO_VGUI2_SBO_MENUS_H

@@ -22,10 +22,12 @@
 //=========================================================
 
 #include "fogzone_gl.h"
+#include "camera_feed.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <utility>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -196,6 +198,16 @@ int s_iDepthW = 0, s_iDepthH = 0;
 FGLint s_iDepthFormat = 0;
 FGLuint s_ResolveFbo = 0;
 bool s_bResolveChecked = false;	// the first resolve in this context was checked for a GL error
+// the same of a camera's view (camera_feed.cpp), which has another size and comes in one frame with the player's; while
+// one is drawn, the player's
+struct
+{
+	FGLuint tex, fbo;
+	int w, h;
+	FGLint format;
+	bool checked;
+} s_OtherDepth;
+bool s_bFeedDepth = false;	// the ones above are the camera's
 // SBO 2.1: the copy holds this view's depth (FogZoneGL_NewView clears it): env_entity_glow uses it again
 bool s_bCopiedThisView = false;
 int s_CopiedViewport[4];
@@ -413,6 +425,7 @@ bool Available()
 	s_iDepthFormat = 0;
 	s_ResolveFbo = 0;
 	s_bResolveChecked = false;
+	memset(&s_OtherDepth, 0, sizeof(s_OtherDepth));
 	s_bCopiedThisView = false;
 	s_szDescribe[0] = 0;
 	s_pszMissing = NULL;
@@ -594,9 +607,23 @@ FGLenum DrainErrors()
 	return last;
 }
 
+void SelectDepthTexture()
+{
+	if (s_bFeedDepth == CameraFeed_InView())
+		return;
+	s_bFeedDepth = !s_bFeedDepth;
+	std::swap(s_DepthTex, s_OtherDepth.tex);
+	std::swap(s_ResolveFbo, s_OtherDepth.fbo);
+	std::swap(s_iDepthW, s_OtherDepth.w);
+	std::swap(s_iDepthH, s_OtherDepth.h);
+	std::swap(s_iDepthFormat, s_OtherDepth.format);
+	std::swap(s_bResolveChecked, s_OtherDepth.checked);
+}
+
 // Copies the depth of the viewport x, y, w, h into s_DepthTex (bound on unit 0). False: the pass can't run.
 bool CopyDepth(int x, int y, int w, int h)
 {
+	SelectDepthTexture();
 	FGLint drawFbo = 0, readFbo = 0, multisampled = 0, samples = 0;
 	if (qgl.fbo)
 	{
@@ -720,6 +747,7 @@ bool FogZoneGL_Begin(const float *eye)
 
 	FGLint viewport[4] = { 0, 0, 0, 0 };
 	qgl.GetIntegerv(FGL_VIEWPORT, viewport);
+	CameraFeed_WindowPart(viewport);
 	if (viewport[2] <= 0 || viewport[3] <= 0)
 		return false;
 

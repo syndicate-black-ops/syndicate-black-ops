@@ -74,6 +74,7 @@ static bool StaticProps_Reaches( const static_view_t *v, const client_static_pro
 	return ( v == &s_Views[0] ? s_bShown : s_bShownSecond )[ p - s_Props ];
 }
 static bool StaticProps_WasInPVS( const client_static_prop_t *, bool ) { return true; }
+static bool StaticProps_InFeed( const client_static_prop_t * ) { return false; }	// no camera screens (point_camera)
 
 #include "static_props_list.inc"
 

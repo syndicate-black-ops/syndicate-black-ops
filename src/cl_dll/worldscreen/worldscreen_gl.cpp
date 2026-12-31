@@ -50,6 +50,7 @@ const GLenum GL_BLEND_DST = 0x0BE0;
 const GLenum GL_BLEND_SRC = 0x0BE1;
 const GLenum GL_BLEND = 0x0BE2;
 const GLenum GL_VIEWPORT = 0x0BA2;
+const GLenum GL_MAX_VIEWPORT_DIMS = 0x0D3A;
 const GLenum GL_MODELVIEW_MATRIX = 0x0BA6;
 const GLenum GL_PROJECTION_MATRIX = 0x0BA7;
 const GLenum GL_SCISSOR_BOX = 0x0C10;
@@ -84,6 +85,20 @@ const GLenum GL_DRAW_FRAMEBUFFER = 0x8CA9;
 const GLenum GL_FRAMEBUFFER_COMPLETE = 0x8CD5;
 const GLenum GL_COLOR_ATTACHMENT0 = 0x8CE0;
 const GLenum GL_FRAMEBUFFER = 0x8D40; // == GL_FRAMEBUFFER_EXT
+const GLenum GL_READ_FRAMEBUFFER = 0x8CA8;
+const GLenum GL_DEPTH_ATTACHMENT = 0x8D00;
+const GLenum GL_DEPTH_COMPONENT = 0x1902;
+const GLenum GL_DEPTH_COMPONENT24 = 0x81A6;
+const GLenum GL_UNSIGNED_INT = 0x1405;
+const GLenum GL_NEAREST = 0x2600;
+const GLenum GL_COLOR_CLEAR_VALUE = 0x0C22;
+const GLenum GL_FOG_DENSITY = 0x0B62;
+const GLenum GL_FOG_START = 0x0B63;
+const GLenum GL_FOG_END = 0x0B64;
+const GLenum GL_FOG_MODE = 0x0B65;
+const GLenum GL_FOG_COLOR = 0x0B66;
+const GLenum GL_EXP2 = 0x0801;
+const GLbitfield GL_COLOR_BUFFER_BIT = 0x4000;
 
 // Entry points (qgl, as in Quake's and the engine's own GL code)
 struct GlFuncs
@@ -122,6 +137,12 @@ struct GlFuncs
 	void(WSGL_APIENTRY *FramebufferTexture2D)(GLenum target, GLenum attachment, GLenum textarget, GLuint texture,
 	    GLint level);
 	GLenum(WSGL_APIENTRY *CheckFramebufferStatus)(GLenum target);
+	// the camera feeds' views (GL 1.1)
+	void(WSGL_APIENTRY *ClearColor)(GLfloat r, GLfloat g, GLfloat b, GLfloat a);
+	void(WSGL_APIENTRY *Clear)(GLbitfield mask);
+	void(WSGL_APIENTRY *Fogf)(GLenum pname, GLfloat param);
+	void(WSGL_APIENTRY *Fogfv)(GLenum pname, const GLfloat *params);
+	void(WSGL_APIENTRY *Fogi)(GLenum pname, GLint param);
 };
 GlFuncs qgl;
 
@@ -146,18 +167,35 @@ struct Target
 	GLenum status = 0;
 	int showSlot = -1;       // ShowTextureOf: draw that slot's texture instead (-1: its own)
 };
-Target s_Targets[WORLDSCREEN_MAX];
+static_assert(wsgl::FEED_SLOT == WORLDSCREEN_MAX, "the feeds' slots follow the screens'");
+const int SPARE_SLOT = wsgl::FEED_SLOT + wsgl::FEED_MAX; // the picture a feed's next view is drawn into
+const int TARGETS = SPARE_SLOT + 1;
+Target s_Targets[TARGETS];
 int s_iRenderSlot = -1;
 
 Target *GetTarget(int slot)
 {
-	return (slot >= 0 && slot < WORLDSCREEN_MAX) ? &s_Targets[slot] : nullptr;
+	return (slot >= 0 && slot < TARGETS) ? &s_Targets[slot] : nullptr;
 }
 
 // BeginRender / EndRender
 bool s_bInRender = false;
 GLint s_PrevDrawFbo = 0;
 GLint s_PrevViewport[4] = {};
+
+// BeginView / EndView
+bool s_bViewFuncs = false;
+int s_iViewSlot = -1;     // the feed whose view is being drawn
+GLuint s_FeedDepth = 0;   // one depth texture for all feeds, of the size of the last view
+int s_iFeedDepthWide = 0, s_iFeedDepthTall = 0;
+struct ViewState
+{
+	GLint drawFbo, readFbo, viewport[4];
+	GLboolean fog;
+	GLint fogMode;
+	GLfloat fogDensity, fogStart, fogEnd, fogColor[4];
+};
+ViewState s_ViewState;
 
 // worldscreen_debug: engine state at our call points, for worldscreen_status and the expectation checks
 struct CapturedState
@@ -354,6 +392,14 @@ bool Init()
 	gl11 &= Resolve(qgl.Color4f, "glColor4f");
 	gl11 &= Resolve(qgl.DepthMask, "glDepthMask");
 	gl11 &= Resolve(qgl.BlendFunc, "glBlendFunc");
+
+	s_bViewFuncs = Resolve(qgl.ClearColor, "glClearColor");
+	s_bViewFuncs &= Resolve(qgl.Clear, "glClear");
+	s_bViewFuncs &= Resolve(qgl.Fogf, "glFogf");
+	s_bViewFuncs &= Resolve(qgl.Fogfv, "glFogfv");
+	s_bViewFuncs &= Resolve(qgl.Fogi, "glFogi");
+	s_iViewSlot = -1;
+	s_FeedDepth = 0;
 
 	if (!Resolve(qgl.ActiveTexture, "glActiveTexture"))
 		Resolve(qgl.ActiveTexture, "glActiveTextureARB");
@@ -876,6 +922,176 @@ void DrawCursor(const float *xyz, const float *uv, int count)
 	DrawEnd(st, "DrawCursor");
 }
 
+bool BeginView(int slot, int wide, int tall)
+{
+	if (slot < FEED_SLOT || slot >= SPARE_SLOT || s_iViewSlot >= 0 || s_bInRender || wide <= 0 || tall <= 0 || !Init() ||
+	    !s_bViewFuncs)
+		return false;
+
+	ViewState &st = s_ViewState;
+	const GLenum target = GL_FRAMEBUFFER; // both bindings: the client's effects read the view they are drawn in
+	Target &t = s_Targets[SPARE_SLOT];
+	const bool remade = !HasTarget(SPARE_SLOT, wide, tall);
+	if (remade && !CreateTarget(SPARE_SLOT, 0, wide, tall))
+	{
+		s_bViewFuncs = false;
+		return false;
+	}
+
+	if (!s_FeedDepth || s_iFeedDepthWide != wide || s_iFeedDepthTall != tall)
+	{
+		GLint prevTex = 0;
+		qgl.GetIntegerv(GL_TEXTURE_BINDING_2D, &prevTex);
+		if (!s_FeedDepth)
+			qgl.GenTextures(1, &s_FeedDepth);
+		qgl.BindTexture(GL_TEXTURE_2D, s_FeedDepth);
+		qgl.TexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, wide, tall, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+		qgl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		qgl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		qgl.BindTexture(GL_TEXTURE_2D, (GLuint)prevTex);
+		s_iFeedDepthWide = wide;
+		s_iFeedDepthTall = tall;
+	}
+
+	st.drawFbo = st.readFbo = CurrentDrawFbo();
+	if (s_bSplitBindings)
+		qgl.GetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &st.readFbo);
+	qgl.GetIntegerv(GL_VIEWPORT, st.viewport);
+	st.fog = qgl.IsEnabled(GL_FOG);
+	qgl.GetIntegerv(GL_FOG_MODE, &st.fogMode);
+	qgl.GetFloatv(GL_FOG_DENSITY, &st.fogDensity);
+	qgl.GetFloatv(GL_FOG_START, &st.fogStart);
+	qgl.GetFloatv(GL_FOG_END, &st.fogEnd);
+	qgl.GetFloatv(GL_FOG_COLOR, st.fogColor);
+
+	qgl.BindFramebuffer(target, t.fbo);
+	if (remade)
+	{
+		qgl.FramebufferTexture2D(target, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, s_FeedDepth, 0);
+		t.status = qgl.CheckFramebufferStatus(target);
+		if (t.status != GL_FRAMEBUFFER_COMPLETE)
+		{
+			worldscreen::Printf("worldscreen: no pictures of cameras: framebuffer %dx%d with depth, status 0x%04X\n", wide,
+			    tall, t.status);
+			t.ok = false;
+			s_bViewFuncs = false;
+			EndView(st.fog != 0);
+			return false;
+		}
+	}
+
+	// the engine clears the depth of a view only: no old picture where the camera sees no face
+	GLfloat clear[4] = { 0, 0, 0, 0 };
+	qgl.GetFloatv(GL_COLOR_CLEAR_VALUE, clear);
+	const GLboolean scissor = qgl.IsEnabled(GL_SCISSOR_TEST);
+	if (scissor)
+		qgl.Disable(GL_SCISSOR_TEST);
+	qgl.ClearColor(0, 0, 0, 1);
+	qgl.Clear(GL_COLOR_BUFFER_BIT);
+	qgl.ClearColor(clear[0], clear[1], clear[2], clear[3]);
+	if (scissor)
+		qgl.Enable(GL_SCISSOR_TEST);
+
+	s_iViewSlot = slot;
+	return true;
+}
+
+void EndView(bool fog)
+{
+	const ViewState &st = s_ViewState;
+	if (s_bSplitBindings)
+	{
+		qgl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)st.drawFbo);
+		qgl.BindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)st.readFbo);
+	}
+	else
+		qgl.BindFramebuffer(GL_FRAMEBUFFER, (GLuint)st.drawFbo);
+	qgl.Viewport(st.viewport[0], st.viewport[1], st.viewport[2], st.viewport[3]);
+	qgl.Fogi(GL_FOG_MODE, st.fogMode);
+	qgl.Fogf(GL_FOG_DENSITY, st.fogDensity);
+	qgl.Fogf(GL_FOG_START, st.fogStart);
+	qgl.Fogf(GL_FOG_END, st.fogEnd);
+	qgl.Fogfv(GL_FOG_COLOR, st.fogColor);
+	if ((qgl.IsEnabled(GL_FOG) != 0) != fog)
+	{
+		worldscreen::DebugPrintf("worldscreen: a camera's view left the fog %s\n", fog ? "off" : "on");
+		if (fog)
+			qgl.Enable(GL_FOG);
+		else
+			qgl.Disable(GL_FOG);
+	}
+	if (s_iViewSlot < 0)
+		return;
+
+	Target &spare = s_Targets[SPARE_SLOT];
+	Target &shown = s_Targets[s_iViewSlot];
+	spare.hasContent = true;
+	const Target last = shown;
+	shown = spare;
+	spare = last;
+	s_iViewSlot = -1;
+	if (worldscreen::DebugLevel() > 0)
+		CheckErrors("EndView");
+}
+
+void FreeViews()
+{
+	if (s_iViewSlot >= 0)
+		return;
+	if (s_FeedDepth && s_pContext && s_pContext == CurrentContext())
+		qgl.DeleteTextures(1, &s_FeedDepth);
+	s_FeedDepth = 0;
+	for (int i = FEED_SLOT; i <= SPARE_SLOT; i++)
+		ResetTarget(i);
+}
+
+bool InView()
+{
+	return s_iViewSlot >= 0;
+}
+
+void GetViewScale(float &across, float &up)
+{
+	GLfloat m[16] = {};
+	qgl.GetFloatv(GL_PROJECTION_MATRIX, m);
+	across = m[0];
+	up = m[5];
+}
+
+void GetViewport(int viewport[4])
+{
+	qgl.GetIntegerv(GL_VIEWPORT, viewport);
+}
+
+void SetViewFog(const float *color, float density)
+{
+	if (density > 0.0f)
+		qgl.Enable(GL_FOG);
+	const GLfloat c[4] = { color[0] / 255.0f, color[1] / 255.0f, color[2] / 255.0f, 1.0f };
+	qgl.Fogi(GL_FOG_MODE, (GLint)GL_EXP2);
+	qgl.Fogf(GL_FOG_DENSITY, density);
+	qgl.Fogfv(GL_FOG_COLOR, c);
+	// the engine's shaders keep their own fog mode until it draws a view with fog: by the linear one there is none
+	qgl.Fogf(GL_FOG_START, 1.0e9f);
+	qgl.Fogf(GL_FOG_END, 2.0e9f);
+}
+
+bool GetMaxViewport(int size[2])
+{
+	static void *s_pAsked = nullptr;
+	static GLint s_Most[2] = {};
+	if (!Init() || !s_bViewFuncs)
+		return false;
+	if (s_pAsked != s_pContext)
+	{
+		qgl.GetIntegerv(GL_MAX_VIEWPORT_DIMS, s_Most);
+		s_pAsked = s_pContext;
+	}
+	size[0] = s_Most[0];
+	size[1] = s_Most[1];
+	return true;
+}
+
 int CheckErrors(const char *where)
 {
 	if (!Init())
@@ -907,7 +1123,7 @@ void PrintStatus()
 	}
 	worldscreen::Printf("  context %p, FBO entry points: %s, glActiveTexture %s\n", s_pContext, s_pszFboFlavor,
 	    qgl.ActiveTexture ? "yes" : "no");
-	for (int i = 0; i < WORLDSCREEN_MAX; i++)
+	for (int i = 0; i < TARGETS; i++)
 	{
 		const Target &t = s_Targets[i];
 		if (!t.context)

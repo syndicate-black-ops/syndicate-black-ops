@@ -11,6 +11,7 @@
 //=========================================================
 
 #include "server_menu_preview_gl.h"
+#include "camera_feed.h"
 
 #include <stddef.h>
 #include <stdlib.h>
@@ -251,6 +252,7 @@ bool ServerMenuPreviewGL_Begin(float x0, float y0, float x1, float y1, const uns
 	// the frame in window pixels: the 3D view's viewport covers the screen the window's fractions are of
 	PGLint vp[4] = { 0, 0, 0, 0 };
 	qgl.GetIntegerv(PGL_VIEWPORT, vp);
+	CameraFeed_WindowPart(vp);
 	if (vp[2] <= 0 || vp[3] <= 0)
 		return false;
 	const int px0 = vp[0] + (int)(x0 * vp[2] + 0.5f), px1 = vp[0] + (int)(x1 * vp[2] + 0.5f);

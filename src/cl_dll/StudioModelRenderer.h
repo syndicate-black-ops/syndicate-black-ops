@@ -120,11 +120,17 @@ public:
 	// a submodel's vertices with the current bones, for StudioDrawBakedMesh
 	void StudioBakedVerts ( const mstudiomodel_t *submodel );
 	void StudioDrawStaticMesh ( const studiohdr_t *texhdr, int part, int index, bool engineLight );
+	// SBO 2.4: the current model with its bones and light, drawn from OpenGL buffers at the end of the view
+	// (studio_buffers.cpp); false: the engine has to draw it
+	bool StudioDrawFromBuffers ( void );
 	// SBO 2.3: env_statics that stand still, drawn from OpenGL buffers (static_props_draw.cpp)
 	int StudioDrawStaticProps ( int flags );
 	studiohdr_t *StudioStaticPropPose ( cl_entity_t *ent );
 	int StudioMeasureStaticProp ( struct static_draw_t *d, const studiohdr_t *texhdr, int *triangles );
 	bool StudioBuildStaticProp ( struct static_draw_t *d );
+	bool StudioBuildMovingProp ( struct static_draw_t *d, const studiohdr_t *texhdr );
+	bool StudioPoseMovingProp ( struct static_draw_t *d, const struct static_prop_gamma_t &gamma, const float planes[5][4], int *points );
+	void StudioDrawMovingProp ( struct static_draw_t *d );
 	void StudioColorStaticProp ( struct static_draw_t *d, const struct static_prop_gamma_t &gamma );
 	bool StudioAddLightStaticProp ( struct static_draw_t *d, const struct static_prop_gamma_t &gamma, int ambient, int shade );
 	bool StudioLightStaticProp ( struct static_draw_t *d, bool dynamic );
@@ -256,6 +262,7 @@ public:
 	int				m_fMirrorPass;
 	// The mirrors StudioFindMirrors found (indices for Mirror_Get)
 	int				m_iMirrorList[ 32 ];
+	int				m_iMirrorDrawn;		// while m_fMirrorPass is set: the one of them that is drawn
 };
 
 // The engine's light sample for an entity, from its info_light_origin when it has one; rotation: the engine's rotation

@@ -4,7 +4,8 @@
 // The buffers are made in sets ("chunks") of CHUNK_VERTICES vertices that the props fill one after the other: one
 // buffer with the vertices and one with the indices, which never change, and one with the colors, which change with the
 // light; one more with the colors of the light pass when a prop needs it. 16 bit indices reach every vertex of a chunk,
-// so the array pointers are set once per chunk.
+// so the array pointers are set once per chunk. An animated prop has its texture coordinates, colors and indices there
+// too; where its vertices are comes with every view, in a buffer of its own (StaticPropsGL_StartPoints).
 //
 // The GL functions are looked up in the current context as mirror_gl.cpp does. The engine draws with client arrays in
 // places: the array state is pushed and popped around the draws and the buffer bindings are put back.
@@ -13,6 +14,7 @@
 #include "static_props_gl.h"
 
 #include <stddef.h>
+#include <string.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -41,6 +43,8 @@ typedef ptrdiff_t		PGLsizeiptr;
 #define PGL_ELEMENT_ARRAY_BUFFER			0x8893
 #define PGL_ARRAY_BUFFER_BINDING			0x8894
 #define PGL_ELEMENT_ARRAY_BUFFER_BINDING	0x8895
+#define PGL_WRITE_ONLY						0x88B9
+#define PGL_STREAM_DRAW						0x88E0
 #define PGL_STATIC_DRAW						0x88E4
 #define PGL_DYNAMIC_DRAW					0x88E8
 #define PGL_BUFFER_SIZE						0x8764
@@ -80,6 +84,11 @@ static struct
 	void		( PGL_APIENTRY *BufferSubData )( PGLenum target, PGLsizeiptr offset, PGLsizeiptr size, const void *data );
 	PGLboolean	( PGL_APIENTRY *IsBuffer )( PGLuint buffer );
 	void		( PGL_APIENTRY *GetBufferParameteriv )( PGLenum target, PGLenum pname, PGLint *params );
+	// (NULL: StaticPropsGL_StreamOpen gives nothing)
+	void *		( PGL_APIENTRY *MapBuffer )( PGLenum target, PGLenum access );
+	PGLboolean	( PGL_APIENTRY *UnmapBuffer )( PGLenum target );
+	// 1.4 (NULL without it: one call for each range)
+	void		( PGL_APIENTRY *MultiDrawElements )( PGLenum mode, const PGLsizei *count, PGLenum type, const void *const *indices, PGLsizei draws );
 	// 1.3 (NULL without it: one texture unit)
 	void		( PGL_APIENTRY *ClientActiveTexture )( PGLenum texture );
 	// 1.1
@@ -129,6 +138,17 @@ struct chunk_t
 };
 static chunk_t	s_Chunks[ MAX_CHUNKS ];
 static int		s_iChunks = 0;
+
+static PGLuint	s_iPoints = 0;		// the buffer with the places of the animated props' vertices, 0: not made yet
+static int		s_iPointBytes = 0;	// and its size
+
+#define STREAM_BYTES	( SPGL_STREAM_VERTICES * SPGL_STREAM_FLOATS * (int)sizeof( float ) )
+// The buffers with the vertices of StaticPropsGL_Stream, 0: not made yet. Each view takes the next one: the card is done
+// with it, and its memory can be had again without a wait
+#define STREAMS		6
+static PGLuint	s_iStreams[ STREAMS ];
+static int		s_iStream = 0;		// the one in use
+static int		s_iMade = 1;		// StaticPropsGL_Made
 
 //--------------------------------------------------------- functions
 
@@ -219,6 +239,9 @@ static bool ResolveAll( void )
 		Resolve( qgl.MultMatrixf, "glMultMatrixf" ) ) )
 		return false;
 
+	Resolve( qgl.MapBuffer, "glMapBuffer", "glMapBufferARB" );
+	Resolve( qgl.UnmapBuffer, "glUnmapBuffer", "glUnmapBufferARB" );
+	Resolve( qgl.MultiDrawElements, "glMultiDrawElements", "glMultiDrawElementsEXT" );
 	s_iTexUnits = 1;
 	if ( Resolve( qgl.ClientActiveTexture, "glClientActiveTexture", "glClientActiveTextureARB" ) )
 	{
@@ -242,11 +265,17 @@ bool StaticPropsGL_Available( bool *fresh )
 		s_pContext = context;
 		s_bAvailable = ResolveAll();
 		s_iChunks = 0;	// they went with the old context
+		s_iPoints = 0;
+		memset( s_iStreams, 0, sizeof( s_iStreams ) );
+		s_iMade++;
 		*fresh = true;
 	}
 	else if ( s_iChunks && s_bAvailable && !qgl.IsBuffer( s_Chunks[0].vertexBuffer ) )
 	{
 		s_iChunks = 0;	// a new context at the old one's address
+		s_iPoints = 0;
+		memset( s_iStreams, 0, sizeof( s_iStreams ) );
+		s_iMade++;
 		*fresh = true;
 	}
 	return s_bAvailable;
@@ -316,10 +345,42 @@ void StaticPropsGL_SetGeometry( const spgl_place_t *place, const float *vertices
 	Upload( PGL_ELEMENT_ARRAY_BUFFER, PGL_ELEMENT_ARRAY_BUFFER_BINDING, c->indexBuffer, place->index * isize, numIndices * isize, indices );
 }
 
-void StaticPropsGL_SetColors( const spgl_place_t *place, const float *colors, int numVertices )
+void StaticPropsGL_SetColorsAt( const spgl_place_t *place, int vertex, const float *colors, int numVertices )
 {
 	const int size = SPGL_COLOR_FLOATS * sizeof( float );
-	Upload( PGL_ARRAY_BUFFER, PGL_ARRAY_BUFFER_BINDING, s_Chunks[ place->chunk ].colorBuffer, place->vertex * size, numVertices * size, colors );
+	Upload( PGL_ARRAY_BUFFER, PGL_ARRAY_BUFFER_BINDING, s_Chunks[ place->chunk ].colorBuffer, ( place->vertex + vertex ) * size, numVertices * size, colors );
+}
+
+void StaticPropsGL_SetColors( const spgl_place_t *place, const float *colors, int numVertices )
+{
+	StaticPropsGL_SetColorsAt( place, 0, colors, numVertices );
+}
+
+bool StaticPropsGL_StartPoints( int vertices )
+{
+	const int bytes = vertices * SPGL_POINT_FLOATS * sizeof( float );
+	if ( !s_iPoints )
+	{
+		qgl.GenBuffers( 1, &s_iPoints );
+		if ( !s_iPoints )
+			return false;
+		s_iPointBytes = 0;
+	}
+	if ( bytes > s_iPointBytes )
+		s_iPointBytes = bytes;
+	// new memory every time: the card may still be drawing from the last one
+	PGLint saved = 0;
+	qgl.GetIntegerv( PGL_ARRAY_BUFFER_BINDING, &saved );
+	qgl.BindBuffer( PGL_ARRAY_BUFFER, s_iPoints );
+	qgl.BufferData( PGL_ARRAY_BUFFER, s_iPointBytes, NULL, PGL_STREAM_DRAW );
+	qgl.BindBuffer( PGL_ARRAY_BUFFER, (PGLuint)saved );
+	return true;
+}
+
+void StaticPropsGL_SetPoints( int vertex, const float *points, int vertices )
+{
+	const int size = SPGL_POINT_FLOATS * sizeof( float );
+	Upload( PGL_ARRAY_BUFFER, PGL_ARRAY_BUFFER_BINDING, s_iPoints, vertex * size, vertices * size, points );
 }
 
 bool StaticPropsGL_SetLight( const spgl_place_t *place, const float *colors, int numVertices )
@@ -369,8 +430,23 @@ void StaticPropsGL_FreeAll( void )
 			const PGLuint names[4] = { c->vertexBuffer, c->colorBuffer, c->indexBuffer, c->lightBuffer };
 			qgl.DeleteBuffers( 4, names );	// a 0 is left out
 		}
+		if ( s_iPoints && HasSize( s_iPoints, s_iPointBytes ) )
+			qgl.DeleteBuffers( 1, &s_iPoints );
+		for ( int i = 0; i < STREAMS; i++ )
+		{
+			if ( s_iStreams[i] && HasSize( s_iStreams[i], STREAM_BYTES ) )
+				qgl.DeleteBuffers( 1, &s_iStreams[i] );
+		}
 	}
 	s_iChunks = 0;
+	s_iPoints = 0;
+	memset( s_iStreams, 0, sizeof( s_iStreams ) );
+	s_iMade++;
+}
+
+int StaticPropsGL_Made( void )
+{
+	return s_iMade;
 }
 
 void StaticPropsGL_Usage( int *chunks, int *kbytes )
@@ -379,6 +455,9 @@ void StaticPropsGL_Usage( int *chunks, int *kbytes )
 	*kbytes = s_iChunks * ( ( VERTEX_BYTES + INDEX_BYTES + COLOR_BYTES ) / 1024 );
 	for ( int i = 0; i < s_iChunks; i++ )
 		*kbytes += s_Chunks[i].lightBuffer ? COLOR_BYTES / 1024 : 0;
+	*kbytes += s_iPoints ? s_iPointBytes / 1024 : 0;
+	for ( int i = 0; i < STREAMS; i++ )
+		*kbytes += s_iStreams[i] ? STREAM_BYTES / 1024 : 0;
 }
 
 //--------------------------------------------------------- drawing
@@ -393,7 +472,9 @@ static struct
 
 static struct
 {
-	int				chunk;
+	int				chunk;		// of the pointers that are set; -1: none, or
+	int				points;		// those of the animated prop with this first vertex, -1: none
+	int				streamChunk;	// the indices of StaticPropsGL_Stream, -1: none
 	unsigned int	texture;
 	bool			masked, additive, flat;
 	bool			light;		// the light pass
@@ -445,7 +526,7 @@ void StaticPropsGL_Begin( void )
 	qgl.DepthMask( 1 );
 	qgl.ShadeModel( PGL_SMOOTH );
 
-	s_Now.chunk = -1;
+	s_Now.chunk = s_Now.points = s_Now.streamChunk = -1;
 	s_Now.texture = (unsigned int)s_Saved.texture;
 	s_Now.masked = s_Now.additive = s_Now.flat = s_Now.light = false;
 }
@@ -467,6 +548,7 @@ static void UseChunk( int chunk )
 	qgl.ColorPointer( 3, PGL_FLOAT, SPGL_COLOR_FLOATS * sizeof( float ), BufferOffset( 0 ) );
 	qgl.BindBuffer( PGL_ELEMENT_ARRAY_BUFFER, c->indexBuffer );
 	s_Now.chunk = chunk;
+	s_Now.points = -1;
 }
 
 void StaticPropsGL_SetState( const sps_group_t *g )
@@ -508,13 +590,105 @@ void StaticPropsGL_Draw( const sps_group_t *g, const spgl_place_t *place )
 	qgl.DrawElements( PGL_TRIANGLES, g->count, PGL_UNSIGNED_SHORT, BufferOffset( ( place->index + g->first ) * sizeof( unsigned short ) ) );
 }
 
+void StaticPropsGL_DrawMoving( const spgl_place_t *place, int points, const int *first, const int *count, int ranges )
+{
+	if ( points != s_Now.points )
+	{
+		const chunk_t *c = &s_Chunks[ place->chunk ];
+		const int stride = SPGL_VERTEX_FLOATS * sizeof( float ), color = SPGL_COLOR_FLOATS * sizeof( float ), point = SPGL_POINT_FLOATS * sizeof( float );
+		qgl.BindBuffer( PGL_ARRAY_BUFFER, s_iPoints );
+		qgl.VertexPointer( 3, PGL_FLOAT, point, BufferOffset( points * point ) );
+		qgl.BindBuffer( PGL_ARRAY_BUFFER, c->vertexBuffer );
+		qgl.TexCoordPointer( 2, PGL_FLOAT, stride, BufferOffset( place->vertex * stride + 3 * sizeof( float ) ) );
+		qgl.BindBuffer( PGL_ARRAY_BUFFER, c->colorBuffer );
+		qgl.ColorPointer( 3, PGL_FLOAT, color, BufferOffset( place->vertex * color ) );
+		qgl.BindBuffer( PGL_ELEMENT_ARRAY_BUFFER, c->indexBuffer );
+		s_Now.points = points;
+		s_Now.chunk = -1;
+	}
+	while ( ranges > 0 )
+	{
+		const void *start[ 64 ];
+		const int n = ranges < 64 ? ranges : 64;
+		for ( int i = 0; i < n; i++ )
+			start[i] = BufferOffset( ( place->index + first[i] ) * sizeof( unsigned short ) );
+		if ( n > 1 && qgl.MultiDrawElements )
+			qgl.MultiDrawElements( PGL_TRIANGLES, count, PGL_UNSIGNED_SHORT, start, n );
+		else
+		{
+			for ( int i = 0; i < n; i++ )
+				qgl.DrawElements( PGL_TRIANGLES, count[i], PGL_UNSIGNED_SHORT, start[i] );
+		}
+		first += n;
+		count += n;
+		ranges -= n;
+	}
+}
+
+float *StaticPropsGL_StreamOpen( void )
+{
+	if ( !qgl.MapBuffer || !qgl.UnmapBuffer )
+		return NULL;
+	s_iStream = ( s_iStream + 1 ) % STREAMS;
+	if ( !s_iStreams[ s_iStream ] )
+		qgl.GenBuffers( 1, &s_iStreams[ s_iStream ] );
+	if ( !s_iStreams[ s_iStream ] )
+		return NULL;
+	PGLint saved = 0;
+	qgl.GetIntegerv( PGL_ARRAY_BUFFER_BINDING, &saved );
+	qgl.BindBuffer( PGL_ARRAY_BUFFER, s_iStreams[ s_iStream ] );
+	// new memory every time: the card may still be drawing from the last one
+	qgl.BufferData( PGL_ARRAY_BUFFER, STREAM_BYTES, NULL, PGL_STREAM_DRAW );
+	float *data = (float *)qgl.MapBuffer( PGL_ARRAY_BUFFER, PGL_WRITE_ONLY );
+	qgl.BindBuffer( PGL_ARRAY_BUFFER, (PGLuint)saved );
+	return data;
+}
+
+bool StaticPropsGL_StreamClose( void )
+{
+	PGLint saved = 0;
+	qgl.GetIntegerv( PGL_ARRAY_BUFFER_BINDING, &saved );
+	qgl.BindBuffer( PGL_ARRAY_BUFFER, s_iStreams[ s_iStream ] );
+	const bool kept = qgl.UnmapBuffer( PGL_ARRAY_BUFFER ) != 0;
+	qgl.BindBuffer( PGL_ARRAY_BUFFER, (PGLuint)saved );
+	return kept;
+}
+
+void StaticPropsGL_Stream( const spgl_place_t *place, int first )
+{
+	const int size = SPGL_STREAM_FLOATS * sizeof( float ), stride = SPGL_VERTEX_FLOATS * sizeof( float );
+	const chunk_t *c = &s_Chunks[ place->chunk ];
+	qgl.BindBuffer( PGL_ARRAY_BUFFER, s_iStreams[ s_iStream ] );
+	qgl.VertexPointer( 3, PGL_FLOAT, size, BufferOffset( first * size ) );
+	qgl.ColorPointer( 3, PGL_FLOAT, size, BufferOffset( first * size + 3 * sizeof( float ) ) );
+	qgl.BindBuffer( PGL_ARRAY_BUFFER, c->vertexBuffer );
+	qgl.TexCoordPointer( 2, PGL_FLOAT, stride, BufferOffset( place->vertex * stride + 3 * sizeof( float ) ) );
+	if ( place->chunk != s_Now.streamChunk )
+		qgl.BindBuffer( PGL_ELEMENT_ARRAY_BUFFER, c->indexBuffer );
+	s_Now.chunk = s_Now.streamChunk = place->chunk;	// StaticPropsGL_Draw keeps these pointers
+	s_Now.points = -1;
+}
+
+void StaticPropsGL_StreamCoords( const spgl_place_t *place, int offset )
+{
+	const int stride = SPGL_VERTEX_FLOATS * sizeof( float );
+	if ( offset >= 0 )
+	{
+		qgl.BindBuffer( PGL_ARRAY_BUFFER, s_iStreams[ s_iStream ] );
+		qgl.TexCoordPointer( 2, PGL_FLOAT, 2 * sizeof( float ), BufferOffset( offset ) );
+		return;
+	}
+	qgl.BindBuffer( PGL_ARRAY_BUFFER, s_Chunks[ place->chunk ].vertexBuffer );
+	qgl.TexCoordPointer( 2, PGL_FLOAT, stride, BufferOffset( place->vertex * stride + 3 * sizeof( float ) ) );
+}
+
 void StaticPropsGL_LightPass( bool on )
 {
 	static const PGLfloat black[4] = { 0, 0, 0, 0 };
 	if ( on == s_Now.light )
 		return;
 	s_Now.light = on;
-	s_Now.chunk = -1;	// the other colors
+	s_Now.chunk = s_Now.points = -1;	// the other colors
 	if ( on )
 	{
 		s_Saved.fog = qgl.IsEnabled( PGL_FOG );

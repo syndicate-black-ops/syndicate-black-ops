@@ -73,6 +73,7 @@
 #include "worldscreen_gl.h"
 #include "worldscreen_video.h"
 #include "movewith_client.h" // MoveWith_PlaceOnParent (a screen with a parent)
+#include "camera_feed.h"
 
 extern vec3_t v_origin, v_angles; // view.cpp: last view origin / aim angles
 void HUD_SetCrosshairHidden(bool hidden); // hud_scale.cpp
@@ -109,6 +110,8 @@ struct Screen
 	char panel[WSCREEN_MAX_PANELNAME] = "";
 	bool hasPanel = false;         // the VGUI2 panel exists (layout found), or the movie opened
 	bool movie = false;            // WSCREEN_FLAG_MOVIE: shows a movie (worldscreen_video.cpp), no panel
+	bool feed = false;             // shows a camera's picture (camera_feed.cpp), no panel
+	int camera = -1;               // which, -1: none
 	int pixelWide = 0, pixelTall = 0;
 	float inputDist = 0;
 	int updateDist = 0;            // "updatedist": 0 worldscreen_update_dist, > 0 units, < 0 no limit
@@ -505,7 +508,8 @@ bool TraceScreen(const Screen &s, const float *eye, const float *dir, int &px, i
 // Front side, and a corner inside the view frustum. WorldToScreen is the engine's own projection of this view
 // (field of view and aspect as drawn); it returns 1 for a point behind the eye, whose x/y are then meaningless.
 // Bound screens: in front of at least one face, the corners of the faces' box.
-bool InView(const Screen &s, const float *eye)
+// tall: how high it is, in windows; 1 when a corner is behind the eye
+bool InView(const Screen &s, const float *eye, float *tall = nullptr)
 {
 	float toEye[3];
 	float points[8][3];
@@ -537,11 +541,12 @@ bool InView(const Screen &s, const float *eye)
 	}
 
 	int behind = 0, left = 0, right = 0, below = 0, above = 0;
+	float lowest = 1e6f, highest = -1e6f;
 	for (int i = 0; i < numPoints; i++)
 	{
 		float corner[3] = { points[i][0], points[i][1], points[i][2] };
 		float scr[3];
-		if (gEngfuncs.pTriAPI->WorldToScreen(corner, scr))
+		if (View_WorldToScreen(corner, scr))
 		{
 			behind++;
 			continue;
@@ -550,7 +555,11 @@ bool InView(const Screen &s, const float *eye)
 		right += scr[0] > 1.0f;
 		below += scr[1] < -1.0f;
 		above += scr[1] > 1.0f;
+		lowest = scr[1] < lowest ? scr[1] : lowest;
+		highest = scr[1] > highest ? scr[1] : highest;
 	}
+	if (tall)
+		*tall = behind ? 1.0f : (highest - lowest) * 0.5f;
 	if (behind == numPoints)
 		return false;
 	// all corners in front, all off the same side: outside (a corner behind the eye: can't tell, so visible)
@@ -602,6 +611,13 @@ bool Occluded(const Screen &s, const float *eye)
 			return false;
 	}
 	return true;
+}
+
+// Width by height of the whole panel on a bound screen's face
+float FaceAspect(const BoundFace &f)
+{
+	const float w = f.invW * sqrtf(Dot(f.vecs[0], f.vecs[0])), h = f.invH * sqrtf(Dot(f.vecs[1], f.vecs[1]));
+	return (w > 0 && h > 0) ? h / w : 4.0f / 3.0f;
 }
 
 // The texture is worth repainting for this view: close enough and not hidden by the world (traces at the update rate).
@@ -907,6 +923,18 @@ void RemoveScreen(int slot)
 	s_Screens[slot] = Screen();
 }
 
+// A place that is sent as floats
+void ReadExact(float *place)
+{
+	for (int i = 0; i < 3; i++)
+	{
+		const int bits = READ_LONG();
+		float f;
+		memcpy(&f, &bits, sizeof(f));
+		place[i] = (f == f && f > -131072.0f && f < 131072.0f) ? f : 0.0f;
+	}
+}
+
 void Define()
 {
 	const int entindex = READ_SHORT();
@@ -942,8 +970,14 @@ void Define()
 	int updateDist = READ_LONG();
 	if (!READ_OK())
 		updateDist = 0; // a server without "updatedist": worldscreen_update_dist
-	const int clicks = READ_BYTE();
-	const bool sharesClicks = READ_OK() && clicks == 1; // a server without it: only this player sees their clicks
+	int more = READ_BYTE();
+	if (!READ_OK())
+		more = 0; // a server without it: only this player sees their clicks
+	const bool sharesClicks = (more & WSCREEN_DEFINE_CLICKS) != 0;
+	if (more & WSCREEN_DEFINE_FAR)
+		ReadExact(origin);
+	const int camera = READ_BYTE();
+	const bool feed = READ_OK() != 0; // only a camera screen has it
 	if (!WScreen_ValidName(panel, WSCREEN_MAX_PANELNAME, 0))
 		return;
 
@@ -966,7 +1000,7 @@ void Define()
 	}
 
 	Screen &s = s_Screens[slot];
-	const bool newPanel = !s.used || strcmp(s.panel, panel) != 0;
+	const bool newPanel = !s.used || s.feed || strcmp(s.panel, panel) != 0;
 	s.used = true;
 	s.entindex = entindex;
 	s.flags = flags;
@@ -992,6 +1026,25 @@ void Define()
 		s.present = false;
 		if (bound)
 			BuildBound(s, entindex);
+	}
+	s.camera = feed ? camera - 1 : -1;
+	if (feed)
+	{
+		if (s.hasPanel && !s.movie && s_bVGui2)
+			VGui2_WorldScreen_Remove(slot);
+		if (s.movie)
+			wsvideo::Remove(slot);
+		if (!s.feed)
+			ReleaseSlot(slot);
+		s.feed = true;
+		s.movie = s.hasPanel = false;
+		strcpy(s.panel, panel);
+		return;
+	}
+	if (s.feed)
+	{
+		s.feed = false;
+		s.panel[0] = 0;
 	}
 	if (flags & WSCREEN_FLAG_MOVIE)
 	{
@@ -1030,6 +1083,40 @@ void Define()
 		                    "angles %.0f %.0f %.0f, input distance %d, flags %d\n",
 		    slot, entindex, panel, s.pixelWide, s.pixelTall, width, height, origin[0], origin[1], origin[2], angles[0],
 		    angles[1], angles[2], inputDist, flags);
+}
+
+// A camera of the map, or a change of it
+void DefineCamera()
+{
+	const int number = READ_BYTE();
+	const int flags = READ_BYTE();
+	float origin[3], angles[3], localOrigin[3] = {}, localAngles[3] = {};
+	for (int i = 0; i < 3; i++)
+		origin[i] = READ_COORD();
+	for (int i = 0; i < 3; i++)
+		angles[i] = READ_SHORT() * (360.0f / 65536.0f);
+	const int fov = READ_BYTE();
+	int parent = 0;
+	if (flags & WSCREEN_CAMERA_PARENT)
+		parent = READ_SHORT() & 0xFFFF;
+	if (parent)
+	{
+		ReadExact(localOrigin);
+		for (int i = 0; i < 3; i++)
+			localAngles[i] = (READ_SHORT() & 0xFFFF) * (360.0f / 65536.0f);
+	}
+	const int framerate = READ_BYTE();
+	if (flags & WSCREEN_CAMERA_FAR)
+		ReadExact(origin);
+	if (!READ_OK() || fov < 1 || fov > 175 || framerate < 1)
+		return;
+	CameraFeed_Define(number - 1, (flags & WSCREEN_CAMERA_ON) != 0, origin, angles, (float)fov, (float)framerate, parent,
+	    localOrigin, localAngles);
+	if (worldscreen::DebugLevel() > 0)
+		worldscreen::Printf("worldscreen: camera %d %s at %.0f %.0f %.0f, angles %.0f %.0f %.0f, field of view %d, "
+		                    "%d pictures a second, on %d\n",
+		    number, (flags & WSCREEN_CAMERA_ON) ? "on" : "off", origin[0], origin[1], origin[2], angles[0], angles[1],
+		    angles[2], fov, framerate, parent);
 }
 
 // A click the server sent: of a player, just now, or a kept one (player 0). Another player's: the button looks pressed.
@@ -1071,19 +1158,18 @@ int MsgFunc_WScreen(const char *, int iSize, void *pbuf)
 		Define();
 		return 1;
 	}
+	if (op == WSCREEN_OP_CAMERA)
+	{
+		DefineCamera();
+		return 1;
+	}
 
 	const int slot = FindSlot(READ_SHORT());
 	if (op == WSCREEN_OP_PARENT)
 	{
 		const int parent = READ_SHORT() & 0xFFFF;
 		float lo[3], la[3];
-		for (int i = 0; i < 3; i++)
-		{
-			const int bits = READ_LONG();
-			float f;
-			memcpy(&f, &bits, sizeof(f));
-			lo[i] = (f == f && f > -131072.0f && f < 131072.0f) ? f : 0.0f;
-		}
+		ReadExact(lo);
 		for (int i = 0; i < 3; i++)
 			la[i] = (READ_SHORT() & 0xFFFF) * (360.0f / 65536.0f);
 		if (slot < 0 || s_Screens[slot].bound)
@@ -1095,6 +1181,13 @@ int MsgFunc_WScreen(const char *, int iSize, void *pbuf)
 			s.localOrigin[i] = lo[i];
 			s.localAngles[i] = la[i];
 		}
+		return 1;
+	}
+	if (op == WSCREEN_OP_SHOW)
+	{
+		const int camera = READ_BYTE();
+		if (slot >= 0 && s_Screens[slot].feed)
+			s_Screens[slot].camera = camera - 1;
 		return 1;
 	}
 	if (op == WSCREEN_OP_STATE)
@@ -1169,6 +1262,10 @@ void Status_f()
 		const Screen &s = s_Screens[i];
 		if (!s.used)
 			continue;
+		if (s.feed)
+			worldscreen::Printf("screen %d: entity %d shows camera %d (0: none), hidden by the world %d\n", i, s.entindex,
+			    s.camera + 1, s.occluded);
+		else
 		worldscreen::Printf("screen %d: entity %d \"%s\" %s, panel %s %dx%d, renders %d, hidden by the world %d\n", i,
 		    s.entindex, s.panel, (s.flags & WSCREEN_FLAG_ACTIVE) ? "active" : "inactive", s.hasPanel ? "yes" : "NO",
 		    s.pixelWide, s.pixelTall, s.hasPanel ? VGui2_WorldScreen_RenderCount(i) : 0, s.occluded);
@@ -1322,7 +1419,7 @@ int EditorSlotAtScreenPoint(int x, int y)
 	// the engine's own unprojection of this view: screen x / y in -1 .. 1 (y up)
 	float screen[3] = { 2.0f * x / sw - 1.0f, 1.0f - 2.0f * y / st, 0.0f };
 	float world[3];
-	gEngfuncs.pTriAPI->ScreenToWorld(screen, world);
+	View_ScreenToWorld(screen, world);
 	const float eye[3] = { v_origin[0], v_origin[1], v_origin[2] };
 	float dir[3];
 	Sub(world, eye, dir);
@@ -1354,9 +1451,9 @@ bool EditorTraceWall(int x, int y, float *point, float *normal)
 	// the screen point back into the world (the particle editor's Place): x -1 .. 1 across, y 1 .. -1 down
 	float screen[3] = { 2.0f * x / sw - 1.0f, 1.0f - 2.0f * y / st, 0.0f };
 	float nearPt[3], farPt[3];
-	gEngfuncs.pTriAPI->ScreenToWorld(screen, nearPt);
+	View_ScreenToWorld(screen, nearPt);
 	screen[2] = 1.0f;
-	gEngfuncs.pTriAPI->ScreenToWorld(screen, farPt);
+	View_ScreenToWorld(screen, farPt);
 	float dir[3];
 	Sub(farPt, nearPt, dir);
 	const float len = sqrtf(Dot(dir, dir));
@@ -1595,6 +1692,56 @@ void WorldScreen_Frame()
 		VGui2_WorldScreen_ShowCursor(aimed && !(s_Screens[s_iAimSlot].flags & WSCREEN_FLAG_NOCURSOR));
 }
 
+// A camera screen: the part of its camera's picture that has the screen's shape; black while the camera is off
+static void DrawFeed(int slot, const float *eye)
+{
+	Screen &s = s_Screens[slot];
+	const bool active = (s.flags & WSCREEN_FLAG_ACTIVE) != 0;
+	float tall = 0;
+	if ((s.bound ? !s.present : !active) || !InView(s, eye, &tall))
+		return; // a bound screen that is off is black: its faces are invisible in the game
+	if (active && !gHUD.m_Spectator.m_bInsetDrawPass && WorthRepaint(slot, eye)) // not in a camera's own view
+	{
+		float aspect = s.bound ? 0.0f : s.width / s.height;
+		for (const BoundFace &f : s.faces)
+			aspect = s.bound && FaceAspect(f) > aspect ? FaceAspect(f) : aspect;
+		CameraFeed_Want(s.camera, tall * ScreenHeight, aspect);
+	}
+
+	float cut[4] = { 0, 0, 1, 1 };
+	if (!s.bound)
+	{
+		const bool blank = !CameraFeed_Picture(s.camera, s.width / s.height, cut);
+		const float uv[8] = { cut[0], cut[1], cut[2], cut[1], cut[2], cut[3], cut[0], cut[3] };
+		const wsgl::WorldPolygon quad = { &s.corners[0][0], uv, 4, false };
+		wsgl::DrawWorldPolygons(blank ? slot : wsgl::FEED_SLOT + s.camera, &quad, 1, blank);
+		return;
+	}
+
+	static std::vector<wsgl::WorldPolygon> polys;
+	static std::vector<float> uvs;
+	polys.clear();
+	uvs.clear();
+	size_t corners = 0;
+	for (const BoundFace &f : s.faces)
+		corners += f.uv.size();
+	uvs.reserve(corners); // the polygons point into it
+	bool blank = !active;
+	for (const BoundFace &f : s.faces)
+	{
+		if (active)
+			blank = !CameraFeed_Picture(s.camera, FaceAspect(f), cut);
+		const size_t first = uvs.size();
+		for (size_t k = 0; k + 1 < f.uv.size(); k += 2)
+		{
+			uvs.push_back(cut[0] + f.uv[k] * (cut[2] - cut[0]));
+			uvs.push_back(cut[1] + f.uv[k + 1] * (cut[3] - cut[1]));
+		}
+		polys.push_back({ f.world.data(), uvs.data() + first, (int)f.local.size() / 3, false });
+	}
+	wsgl::DrawWorldPolygons(blank ? slot : wsgl::FEED_SLOT + s.camera, polys.data(), (int)polys.size(), blank);
+}
+
 void WorldScreen_DrawWorld()
 {
 	// bound screens: where their carriers are this frame (before the aim)
@@ -1625,7 +1772,7 @@ void WorldScreen_DrawWorld()
 
 	bool any = false;
 	for (int i = 0; i < WORLDSCREEN_MAX && !any; i++)
-		any = Usable(s_Screens[i]) || (s_Screens[i].bound && s_Screens[i].present);
+		any = Usable(s_Screens[i]) || (s_Screens[i].bound && s_Screens[i].present) || s_Screens[i].feed;
 	if (!any)
 		return;
 
@@ -1649,6 +1796,11 @@ void WorldScreen_DrawWorld()
 	for (int i = 0; i < WORLDSCREEN_MAX; i++)
 	{
 		Screen &s = s_Screens[i];
+		if (s.used && s.feed)
+		{
+			DrawFeed(i, eye);
+			continue;
+		}
 		// a bound screen that is off (or has no layout) is drawn black: its faces are invisible in the game
 		const bool off = s.used && s.bound && s.present && !Usable(s);
 		if ((!Usable(s) && !off) || !InView(s, eye))
@@ -1656,7 +1808,7 @@ void WorldScreen_DrawWorld()
 		if (s.movie)
 		{
 			// a movie is decoded only while seen (close enough, not hidden by the world); its clock runs on
-			if (!off && WorthRepaint(i, eye) && movieCount < WORLDSCREEN_MAX)
+			if (!off && !gHUD.m_bFeedDrawPass && WorthRepaint(i, eye) && movieCount < WORLDSCREEN_MAX)
 			{
 				float d[3];
 				Sub(eye, s.center, d);
@@ -1664,7 +1816,7 @@ void WorldScreen_DrawWorld()
 				movieDist[movieCount++] = Dot(d, d);
 			}
 		}
-		else if (!off && !s.seen && WorthRepaint(i, eye))
+		else if (!off && !s.seen && !gHUD.m_bFeedDrawPass && WorthRepaint(i, eye))
 			s.seen = true;
 		if (!s.bound)
 		{
@@ -1689,6 +1841,10 @@ void WorldScreen_DrawWorld()
 		if (!off && wsgl::HasContent(i))
 			DrawOtherCursors(i, s);
 	}
+
+	// a camera's view (camera_feed.cpp) comes first in a frame: the player's decides what is painted and decoded
+	if (gHUD.m_bFeedDrawPass)
+		return;
 
 	// the movie screens seen, nearest first, get their next picture (decoded on the decode threads, shown from a later
 	// frame on; without a decode thread only the nearest WORLDSCREEN_MAX_MOVIE_DECODES a frame)

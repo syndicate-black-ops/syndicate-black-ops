@@ -33,6 +33,7 @@
 #include "sbo_loading_screen.h"
 #include "sbo_menu_session.h"
 #include "sbo_ui_style.h"
+#include "../map_music.h"
 
 #ifdef PostMessage
 #undef PostMessage
@@ -1365,10 +1366,10 @@ void CSboLoadingScreen::Paint()
 //-----------------------------------------------------------------------------
 namespace
 {
-//! Closes the menus of a game that is over (sbo_menu_session.h). Watches for GameUI's loading window from the first
-//! client frame, on VGUI2's tick (before every engine paint), and makes the joining screen only when a connect shows
-//! that window. Until then nothing of the screen exists: no popup,
-//! no scheme, no fonts, nothing in the panel tree while the game starts in its main menu. The watcher never paints.
+//! Closes the menus of a game that is over (sbo_menu_session.h) and stops its map music. Watches for GameUI's loading
+//! window from the first client frame, on VGUI2's tick (before every engine paint), and makes the joining screen only
+//! when a connect shows that window. Until then nothing of the screen exists: no popup, no scheme, no fonts, nothing in
+//! the panel tree while the game starts in its main menu. The watcher never paints.
 class CSboLoadingWatch : public vgui2::Panel
 {
 	DECLARE_CLASS_SIMPLE(CSboLoadingWatch, vgui2::Panel);
@@ -1392,6 +1393,7 @@ public:
 	void OnTick() override
 	{
 		CloseMenusOfEndedGame();
+		StopMusicOfEndedGame();
 		if (s_hScreen.Get() || !g_pGameUIViewport || !g_pEngineVGui || !SboExperimentalMenus())
 			return; // a made screen runs on its own tick
 		vgui2::VPANEL dialog = FindNamed(g_pEngineVGui->GetPanel(PANEL_GAMEUIDLL), "LoadingDialog", 0);
@@ -1410,7 +1412,16 @@ private:
 			sbo::HideAllMenus();
 	}
 
+	// the same signs of a game that is over, for ambient_music (map_music.cpp)
+	void StopMusicOfEndedGame()
+	{
+		const bool playing = MapMusic_IsPlaying();
+		if (m_MusicSession.Update(playing, sbo::IsConnected(), playing && VGui2_LoadingScreen_DialogUp()))
+			MapMusic_GameEnded();
+	}
+
 	CSboMenuSession m_MenuSession;
+	CSboMenuSession m_MusicSession;
 };
 
 vgui2::DHANDLE<CSboLoadingWatch> s_hWatch;

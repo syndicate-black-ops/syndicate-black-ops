@@ -39,6 +39,12 @@ bool Mirror_Reflects( const sbo_mirror_t *pMirror, const float *origin, const fl
 // draws only as reflections. Returns the player's index (1..) when ent is that copy this frame, else 0.
 void Mirror_CreateEntities( void );
 int Mirror_PlayerCopyIndex( const struct cl_entity_s *ent );
+// The copy is also the player's body in a camera's picture (camera_feed.cpp), then without a mirror too: whether one
+// near him shows him in this frame
+bool Mirror_PlayerCopyReflected( void );
+// The engine draws what follows a player (MOVETYPE_FOLLOW: a weapon or a hat that a plugin gives him) when it draws him,
+// so also when it draws the copy, which has his index. Whether ent does: it is shown only where the copy is
+bool Mirror_FollowsPlayerCopy( const struct cl_entity_s *ent );
 
 // The local player's predicted position and view angles of this frame (V_CalcNormalRefdef, while playing): the
 // engine leaves his entity at the last server update in first person, so his reflection would move in steps.

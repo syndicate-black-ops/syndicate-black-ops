@@ -81,6 +81,7 @@ void MoveWith_SetAvelocity( CBaseEntity *pEntity, const Vector &vecAvelocity );
 // point_worldtext / point-mode vgui_screen with a parent the clients receive: the parent (as iuser4: index and
 // attachment) and the local pose the clients place it with on the parent's drawn pose. FALSE: drawn where it is.
 BOOL MoveWith_ClientLink( CBaseEntity *pEntity, int *piParent, Vector *pLocalOrigin, Vector *pLocalAngles );
+BOOL MoveWith_ClientFollows( CBaseEntity *pEntity );	// FALSE: its place comes from the server only
 
 // KeyValue_DispatchRuntime (trigger_changevalue, trigger_copyvalue): before the key is written, "origin", "angles",
 // "velocity" and "avelocity" of a child go through the calls above (TRUE: done); after it, a new "movewith",

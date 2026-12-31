@@ -8,7 +8,8 @@
 //          menu's Go!; the same proxy on the viewport's menu stack), keeps the choices in the same place
 //          (sbo::Get/SetBriefChoice: TeamFortressViewport::m_iBlade ...) and sends the same commands on DEPLOY:
 //          "blade n", "light n", "heavy n", "item n", "cyberware n", "armor n", "malefemale n", then HideTopMenu.
-//          Cancel and the close button do what CSboBriefMenu's Cancel does.
+//          Cancel and the close button do what CSboBriefMenu's Cancel does. Only DEPLOY stores the choices: a menu
+//          closed any other way opens again with the loadout the player has.
 //
 //          Window: the seven slots on the left (keys 1-7 through the proxy's SlotInput), the slot's items as cards
 //          (gfx/vgui/640_<item>.tga), the item's details on the right (the whole picture, a click shows it large;

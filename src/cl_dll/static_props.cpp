@@ -4,7 +4,7 @@
 // Written for SBO (XDM draws its env_static with its own render system). Each prop is a cl_entity_t of this file. The
 // model is loaded by name (IEngineStudio.Mod_ForName), so it takes no slot in the precache list the server sends; the
 // server offers the file for download (PRECACHE_GENERIC). No model: no prop. Loading takes 0.01 to 0.2 seconds each, so
-// it is done as soon as the first prop with it arrives, while the player still joins: not when he first gets to it.
+// warm large models at InitHUD and resolve each name when its first prop arrives.
 //
 // How they are drawn: every frame (HUD_CreateEntities) the props go to static_props_draw.cpp, which draws them in each
 // view: the main view, its 3D sky, and the second view of a frame (a spectator's inset, the Game Master's window). A
@@ -43,9 +43,11 @@
 #include "triangleapi.h"
 #include "r_studioint.h"
 #include "static_props.h"
+#include "static_prop_preload.h"
 #include "static_props_shared.h"
 #include "static_props_light.h"
 #include "static_props_draw.h"
+#include "studio_buffers.h"
 #include "studio_util.h"
 
 #include <string.h>
@@ -71,6 +73,7 @@ struct client_static_prop_t
 	BOOL		skyInPVS;	// SBO 2.3: a sky prop in the last sky pass's PVS (StaticProps_SkyPassDone)
 	BOOL		engine;		// SBO 2.3: drawn by the engine, not by static_props_draw.cpp
 	BOOL		mainInPVS;	// and in the main view's PVS (StaticProps_SetView; with a second view only)
+	float		feedTime;	// when a camera's view last showed it (StaticProps_FeedDone); 0: never
 	int			model;
 	cl_entity_t	ent;
 	BOOL		hasLightOrigin;	// SBO 2.0 info_light_origin: lit from lightorigin
@@ -100,7 +103,7 @@ struct static_view_t
 	static_zones_t	zones;		// the zone boxes it is in (StaticProps_UpdateZones)
 	bool			known;		// it has been in one since the map started
 };
-static static_view_t s_Views[2];
+static static_view_t s_Views[3];	// STATICPROPS_VIEW_*
 static int s_iView = 0;				// the one being drawn (StaticProps_SetView)
 static int s_iFrame = 0;			// counts StaticProps_CreateEntities calls
 static int s_iSecondFrame = -2;		// the last frame that had a second view
@@ -108,6 +111,8 @@ static int s_iSecondFrame = -2;		// the last frame that had a second view
 // SBO 2.0 info_light_origin: a prop's entity carries this in curstate.iuser3 and its id in iuser4, so the renderer
 // finds the prop whatever copy of the entity the engine hands it
 #define STATICPROP_ENT_TAG	0x53505250	// "SPRP"
+
+#define STATICPROP_FEED_TIME	0.5f	// seconds: longer than between two pictures of a camera
 
 static client_static_model_t s_Models[ STATICPROP_MAX_MODELS ];
 static client_static_prop_t s_Props[ STATICPROP_MAX_PROPS ];
@@ -133,7 +138,7 @@ static void StaticProps_Clear( void )
 		s_Props[i].used = FALSE;
 	for ( int i = 0; i < STATICPROP_MAX_ZONES; i++ )
 		s_Zones[i].used = FALSE;
-	s_Views[0].known = s_Views[1].known = false;
+	s_Views[0].known = s_Views[1].known = s_Views[2].known = false;
 	s_iHighest = 0;
 	s_iSkyTestMode = -1;
 	StaticPropsDraw_Reset();
@@ -293,6 +298,7 @@ static void StaticProps_Set( const static_prop_msg_t *m )
 	p->visible = m->visible;
 	p->sky = m->sky;
 	p->skyInPVS = p->mainInPVS = TRUE;	// SBO 2.3: until they are tested
+	p->feedTime = 0;
 	p->model = m->model;
 	p->hasLightOrigin = m->light >= 0 && m->light < STATICPROP_MAX_PROPS;
 	if ( p->hasLightOrigin )
@@ -546,11 +552,13 @@ static bool StaticProps_WasInPVS( const client_static_prop_t *p, bool last )
 	return last ? StaticProps_InPVS( p->absmin, p->absmax ) : p->mainInPVS != FALSE;
 }
 
-void StaticProps_SetView( const float *org, bool second )
+void StaticProps_SetView( const float *org, int view )
 {
-	s_iView = second ? 1 : 0;
+	s_iView = view;
 	static_view_t *v = &s_Views[ s_iView ];
-	if ( second )
+	if ( view == STATICPROPS_VIEW_FEED )
+		v->known = false;	// another camera than the last time
+	else if ( view == STATICPROPS_VIEW_SECOND )
 	{
 		if ( s_iFrame - s_iSecondFrame > 1 )
 			v->known = false;	// a new one: nothing of where the last one was
@@ -566,6 +574,28 @@ void StaticProps_SetView( const float *org, bool second )
 	}
 	VectorCopy( org, v->origin );
 	StaticProps_UpdateZones( v );
+}
+
+// which of the engine's props the camera's view shows (BoxInPVS answers for the view drawn last): in the next frames the
+// engine gets them for its next picture; the other views leave them out (StaticProps_IsHidden)
+void StaticProps_FeedDone( void )
+{
+	const float now = gEngfuncs.GetClientTime();
+	for ( int i = 0; i < s_iHighest; i++ )
+	{
+		client_static_prop_t *p = &s_Props[i];
+		if ( p->used && p->engine && !p->sky && p->ent.model && StaticProps_Reaches( &s_Views[ STATICPROPS_VIEW_FEED ], p ) &&
+			StaticProps_InPVS( p->absmin, p->absmax ) )
+			p->feedTime = now;
+	}
+}
+
+static bool StaticProps_InFeed( const client_static_prop_t *p )
+{
+	if ( p->feedTime <= 0 )
+		return false;
+	const float age = gEngfuncs.GetClientTime() - p->feedTime;
+	return age >= 0 && age < STATICPROP_FEED_TIME;
 }
 
 bool StaticProps_IsHidden( const cl_entity_t *ent )
@@ -672,11 +702,48 @@ void StaticProps_Init( void )
 #endif
 }
 
+extern unsigned StaticProp_ReadHeader( const char *path, void *header, int bytes );
+
+#define PRELOAD_MIN_SIZE	( 4u * 1024 * 1024 )	// a smaller file loads fast enough when its first prop arrives
+#define PRELOAD_MAX_TOTAL	( 128u * 1024 * 1024 )	// bounds the extra work on maps with many different models
+
+// Warm the engine cache during map setup. Never retain model pointers across
+// resets or populate the live prop table from the BSP. The server owns it.
+void StaticProps_Preload()
+{
+	if ( s_iHighest )
+		return;
+	const char *level = gEngfuncs.pfnGetLevelName();
+	if ( !level || !*level || !IEngineStudio.Mod_ForName )
+		return;
+	cl_entity_t *world = gEngfuncs.GetEntityByIndex( 0 );
+	if ( !world || !world->model || world->model->type != mod_brush ||
+		!world->model->entities || strcmp( world->model->name, level ) )
+		return;
+
+	unsigned remaining = PRELOAD_MAX_TOTAL;
+	char names[STATICPROP_MAX_MODELS][64];
+	const int count = prop_preload::Collect( world->model->entities, names, STATICPROP_MAX_PROPS );
+	for ( int i = 0; i < count; ++i )
+	{
+		// The server normally checks the studio header before sending this path.
+		studiohdr_t hdr;
+		unsigned size = StaticProp_ReadHeader( names[i], &hdr, sizeof( hdr ) );
+		if ( size >= PRELOAD_MIN_SIZE && size <= remaining && !memcmp( &hdr.id, "IDST", 4 ) &&
+			hdr.version == 10 && hdr.length >= (int)sizeof( hdr ) && (unsigned)hdr.length <= size )
+		{
+			remaining -= size;
+			IEngineStudio.Mod_ForName( names[i], 0 );
+		}
+	}
+}
+
 void StaticProps_Reset( void )
 {
 	StaticProps_Clear();
 	StaticPropLight_Reset();
 	StaticPropsDraw_VidInit();
+	StudioBuffers_Reset();	// SBO 2.4: nor the other models in the buffers
 }
 
 void StaticProps_CreateEntities( void )
@@ -718,7 +785,7 @@ void StaticProps_CreateEntities( void )
 	{
 		client_static_prop_t *p = &s_Props[i];
 		if ( p->engine && ( ( StaticProps_Reaches( &s_Views[0], p ) && StaticProps_WasInPVS( p, !second ) ) ||
-			( second && StaticProps_Reaches( &s_Views[1], p ) && StaticProps_WasInPVS( p, true ) ) ) )
+			( second && StaticProps_Reaches( &s_Views[1], p ) && StaticProps_WasInPVS( p, true ) ) || StaticProps_InFeed( p ) ) )
 			gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, &p->ent );
 	}
 }

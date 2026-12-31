@@ -70,14 +70,16 @@ struct sps_group_t
 	bool	masked, additive, dynamic;	// as sps_draw_t
 	bool	flat;			// one color per triangle, its last corner's: what the engine does with the lit meshes after an
 							// additive one
-	bool	chrome;			// no indices (count 0): its texture coordinates follow the view, the mesh is sent by hand
+	bool	chrome;			// its texture coordinates follow the view: a group for each such mesh, without indices (count 0) when
+							// the mesh is sent by hand
 	int		part, mesh;		// a chrome mesh: sps_mesh_t's part and index
 };
 // The meshes a body shows as groups of triangles, in the order they are drawn: pass 0, then pass 1, each in the order of
 // the model. The indices count the vertices of the triangle commands of all meshes, as the baked record does; there is
-// room for 3 * the meshes' triangles. Returns the number of groups, -1 when there are more than max.
+// room for 3 * the meshes' triangles. chrome: indices for the chrome meshes too. Returns the number of groups, -1 when
+// there are more than max.
 int SPS_BuildGroups( const void *hdr, const void *texhdr, int body, int skin, bool baked,
-	unsigned short *indices, int *numIndices, sps_group_t *groups, int max );
+	unsigned short *indices, int *numIndices, sps_group_t *groups, int max, bool chrome = false );
 
 //--------------------------------------------------------- light
 
@@ -125,6 +127,8 @@ void SPS_ViewMatrix( const float *projection, const float *modelview, float *vie
 void SPS_ViewPlanes( const float *view, float planes[5][4] );
 // is the box wholly outside of one of them?
 bool SPS_BoxOutside( const float planes[5][4], const sps_box_t *box );
+// and outside of which ones? A bit for each
+unsigned char SPS_BoxOutsidePlanes( const float planes[5][4], const sps_box_t *box );
 
 // Points on the parts of triangles (three indices each into points, stride floats apart) that lie outside a box: at most
 // one in every cell of a grid, the cells 32 units wide or as much more as max points need. Only those that open says yes
