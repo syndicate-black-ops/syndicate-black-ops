@@ -29,12 +29,14 @@
 //  - XashXT / PrimeXT's top-level "lightmodel" (particles tinted by the world light) and "killcondition" (the
 //    system stops for good once its emitter is in empty / water / solid) are read, and their top-level
 //    "attachment" (counted from 1) and "lifetime" are defaults: the attachment of a followed model when the
-//    entity's Attachment point is None, and the length of a Spawn Use copy.
+//    entity's Attachment point is None, and the length of a Spawn Use copy;
+//  - SBO's own type keys "facepitch" and "faceyaw": the particle's picture faces that direction instead of the viewer.
 
-#include <math.h>	// before cl_util.h (its fabs macro)
+#include <math.h>	// before cl_util.h (its fabs, min and max macros)
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <vector>
 
 #include "hud.h"
 #include "cl_util.h"
@@ -46,7 +48,10 @@
 #include "com_model.h"
 #include "pmtrace.h"
 #include "pm_defs.h"
+#include "movewith_shared.h"
+#include "movewith_client.h"	// MoveWith_PlaceOnParent
 #include "particlesys.h"
+#include "particlevolume.h"
 
 // Spirit's const.h: "drawcondition" special / special1 .. special3. No GoldSrc engine returns these contents, so
 // such a type is never drawn (as in Spirit).
@@ -271,6 +276,14 @@ void ParticleType::InitParticle( particle *pPart, ParticleSystem *pSys, int iDep
 	pPart->m_fAngle = m_StartAngle.GetInstance();
 	pPart->m_fAngleStep = m_AngleDelta.GetInstance();
 
+	pPart->m_bFixedFace = m_FacePitch.IsDefined() || m_FaceYaw.IsDefined();
+	if ( pPart->m_bFixedFace )
+	{
+		pPart->m_fFacePitch = (float)fmod( m_FacePitch.GetInstance(), 360.0 );
+		pPart->m_fFaceYaw = (float)fmod( m_FaceYaw.GetInstance(), 360.0 );
+		pSys->TurnFace( pPart );
+	}
+
 	pPart->m_fDrag = m_Drag.GetInstance();
 
 	pPart->m_vecLight = Vector( 1, 1, 1 );
@@ -381,6 +394,15 @@ ParticleSystem::ParticleSystem( int iId, const char *szFilename, const char *szF
 	m_bHasEmitter = false;
 	m_vecMins = m_vecMaxs = Vector( 0, 0, 0 );
 	m_bHasBounds = false;
+
+	m_pVolume = NULL;
+	m_bVolumeUsable = false;
+	m_iVolumeModel = 0;
+	m_flDensity = 1;
+	m_iScriptParticles = 0;
+	memset( &m_Pose, 0, sizeof( m_Pose ) );
+	memset( &m_LastPose, 0, sizeof( m_LastPose ) );
+	m_bLastPose = false;
 
 	strncpy( m_szFile, szFilename, sizeof( m_szFile ) - 1 );
 	m_szFile[sizeof( m_szFile ) - 1] = 0;
@@ -505,6 +527,7 @@ ParticleSystem::ParticleSystem( int iId, const char *szFilename, const char *szF
 		iParticles = AURORA_MAX_PER_SYSTEM;
 	}
 
+	m_iScriptParticles = iParticles;
 	AllocateParticles( iParticles );
 }
 
@@ -541,6 +564,44 @@ void ParticleSystem::AllocateParticles( int iParticles )
 	m_pFreeParticle = m_pAllParticles;
 }
 
+void ParticleSystem::GrowParticles( int iParticles )
+{
+	if ( g_iAuroraAllocatedParticles - m_iAllocated + iParticles > AURORA_MAX_ALLOCATED )
+	{
+		iParticles = AURORA_MAX_ALLOCATED - g_iAuroraAllocatedParticles + m_iAllocated;
+		Aurora_Warn( m_szFile, "the particle limit of all systems is reached, this system gets fewer", NULL );
+	}
+	if ( iParticles <= m_iAllocated )
+		return;
+
+	particle *pNew = new particle[iParticles];
+	memset( pNew, 0, sizeof( particle ) * iParticles );
+
+	particle *const pOld = m_pAllParticles;
+	#define MOVED( p ) ( ( p ) ? pNew + ( ( p ) - pOld ) : NULL )
+	for ( int i = 0; i < m_iAllocated; i++ )
+	{
+		pNew[i] = pOld[i];
+		pNew[i].nextpart = MOVED( pOld[i].nextpart );
+		pNew[i].m_pOverlay = MOVED( pOld[i].m_pOverlay );
+	}
+	m_pFreeParticle = MOVED( m_pFreeParticle );
+	m_pActiveParticle = MOVED( m_pActiveParticle );
+	m_pMainParticle = MOVED( m_pMainParticle );
+	#undef MOVED
+
+	for ( int i = m_iAllocated; i < iParticles; i++ )
+	{
+		pNew[i].nextpart = m_pFreeParticle;
+		m_pFreeParticle = &pNew[i];
+	}
+
+	delete[] pOld;
+	m_pAllParticles = pNew;
+	g_iAuroraAllocatedParticles += iParticles - m_iAllocated;
+	m_iAllocated = iParticles;
+}
+
 ParticleSystem::~ParticleSystem( void )
 {
 	// the active count goes down by what this system still had alive
@@ -552,6 +613,7 @@ ParticleSystem::~ParticleSystem( void )
 	if ( g_iAuroraActiveParticles < 0 )
 		g_iAuroraActiveParticles = 0;
 
+	delete m_pVolume;
 	delete[] m_pAllParticles;
 	g_iAuroraAllocatedParticles -= m_iAllocated;
 	if ( g_iAuroraAllocatedParticles < 0 )
@@ -743,6 +805,14 @@ ParticleType *ParticleSystem::ParseType( char *&szFile )
 		else if ( !stricmp( szKey, "angledelta" ) )
 		{
 			pType->m_AngleDelta = RandomRange( szToken );
+		}
+		else if ( !stricmp( szKey, "facepitch" ) )
+		{
+			pType->m_FacePitch = RandomRange( szToken );
+		}
+		else if ( !stricmp( szKey, "faceyaw" ) )
+		{
+			pType->m_FaceYaw = RandomRange( szToken );
 		}
 		else if ( !stricmp( szKey, "startframe" ) )
 		{
@@ -943,8 +1013,113 @@ void ParticleSystem::CalculateDistance( const Vector &vecView )
 	m_fViewerDist = offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2];
 }
 
+//=============================================================================
+// A volume (func_particlevolume)
+//=============================================================================
+
+Vector AuroraPose::Turn( const Vector &v ) const
+{
+	Vector out;
+	MW_Rotate( rot, v, out );
+	return out;
+}
+
+void ParticleSystem::SetVolume( int iModel, float flDensity )
+{
+	if ( !m_pVolume )
+	{
+		m_pVolume = new AuroraVolume;
+		m_iVolumeModel = iModel;
+		m_bVolumeUsable = m_pVolume->Build( gEngfuncs.hudGetModelByIndex( iModel ) );
+		if ( !m_bVolumeUsable )
+			gEngfuncs.Con_DPrintf( "Aurora: %s: the brush of func_particlevolume %d has no inside, no particles\n", m_szFile, m_iId );
+	}
+
+	// the limit of particles grows with the rate (it doesn't shrink: a density below 1 only needs fewer)
+	m_flDensity = flDensity;
+	if ( flDensity > 1 && m_bVolumeUsable )
+	{
+		const float flParticles = m_iScriptParticles * flDensity + 0.5f;
+		GrowParticles( flParticles > AURORA_MAX_PER_SYSTEM ? AURORA_MAX_PER_SYSTEM : (int)flParticles );
+	}
+}
+
+void ParticleSystem::SetPlacement( const AuroraPlacement &placement )
+{
+	// a volume the server placed anew: that step is no movement for the particles to take along
+	if ( placement.iTarget != m_Placement.iTarget || placement.iAttachment != m_Placement.iAttachment
+		|| placement.origin != m_Placement.origin || placement.angles != m_Placement.angles )
+		m_bLastPose = false;
+
+	m_Placement = placement;
+	if ( m_Placement.iTarget && m_Placement.iAttachment < 0 && !m_pVolume )
+		m_Placement.iAttachment = m_iScriptAttachment;
+}
+
+// the brush model's place: the server's, or its place on a parent as the clients place every movewith child
+bool ParticleSystem::GetVolumePose( AuroraPose &pose, Vector &angles )
+{
+	if ( !m_bVolumeUsable )
+		return false;
+
+	pose.origin = m_Placement.origin;
+	angles = m_Placement.angles;
+	if ( m_Placement.iTarget )
+	{
+		angles = Vector( 0, 0, 0 );
+		const int iParent = m_Placement.iTarget | ( ( m_Placement.iAttachment + 1 ) << MOVEWITH_STATE_ATTACHMENT_SHIFT );
+		if ( !MoveWith_PlaceOnParent( iParent, m_Placement.origin, m_Placement.angles, pose.origin, angles ) )
+			return false;
+	}
+	MW_AngleMatrix( angles, pose.rot );
+	return true;
+}
+
+void ParticleSystem::VolumeBox( const AuroraPose &pose, Vector &mins, Vector &maxs ) const
+{
+	const Vector vecMins( m_pVolume->m_vecMins ), vecMaxs( m_pVolume->m_vecMaxs );
+	const Vector vecCenter = pose.Place( ( vecMins + vecMaxs ) * 0.5f );
+	const Vector vecHalf = ( vecMaxs - vecMins ) * 0.5f;
+	for ( int i = 0; i < 3; i++ )
+	{
+		float flHalf = 0;
+		for ( int j = 0; j < 3; j++ )
+			flHalf += ( pose.rot[i][j] < 0 ? -pose.rot[i][j] : pose.rot[i][j] ) * vecHalf[j];
+		mins[i] = vecCenter[i] - flHalf;
+		maxs[i] = vecCenter[i] + flHalf;
+	}
+}
+
+// where a new particle of the volume starts, and the speed its brush has there
+bool ParticleSystem::VolumeSpot( float frametime, Vector &origin, Vector &velocity ) const
+{
+	Vector vecSpot;
+	if ( !m_pVolume->RandomSpot( vecSpot ) )
+		return false;
+
+	origin = m_Pose.Place( vecSpot );
+	velocity = Vector( 0, 0, 0 );
+	if ( m_bLastPose )
+	{
+		// a jump (a train sent back to its start) doesn't throw the particles
+		const Vector vecMove = origin - m_LastPose.Place( vecSpot );
+		if ( vecMove.Length() <= 256 )
+			velocity = vecMove / frametime;
+	}
+	return true;
+}
+
 bool ParticleSystem::GetEmitter( Vector &origin, Vector &angles )
 {
+	if ( m_pVolume )
+	{
+		AuroraPose pose;
+		if ( !GetVolumePose( pose, angles ) )
+			return false;
+		origin = pose.Place( ( Vector( m_pVolume->m_vecMins ) + Vector( m_pVolume->m_vecMaxs ) ) * 0.5f );
+		return true;
+	}
+
 	if ( !m_Placement.iTarget )
 	{
 		origin = m_Placement.origin;
@@ -977,6 +1152,17 @@ bool ParticleSystem::GetEmitter( Vector &origin, Vector &angles )
 bool ParticleSystem::EmitterInPVS( void )
 {
 	Vector origin, angles;
+	if ( m_pVolume )
+	{
+		AuroraPose pose;
+		if ( !GetVolumePose( pose, angles ) )
+			return false;
+		if ( !gEngfuncs.pTriAPI->BoxInPVS )
+			return true;
+		Vector mins, maxs;
+		VolumeBox( pose, mins, maxs );
+		return gEngfuncs.pTriAPI->BoxInPVS( mins, maxs ) != 0;
+	}
 	return GetEmitter( origin, angles )
 		&& ( !gEngfuncs.pTriAPI->BoxInPVS || gEngfuncs.pTriAPI->BoxInPVS( origin, origin ) != 0 );
 }
@@ -1024,6 +1210,8 @@ bool ParticleSystem::IsInPVS( void ) const
 		return true;
 	Vector mins = m_vecEmitter - Vector( 16, 16, 16 );
 	Vector maxs = m_vecEmitter + Vector( 16, 16, 16 );
+	if ( m_pVolume )
+		VolumeBox( m_Pose, mins, maxs );
 	if ( m_bHasBounds && m_pActiveParticle )
 	{
 		for ( int i = 0; i < 3; i++ )
@@ -1041,6 +1229,8 @@ bool ParticleSystem::UpdateSystem( float frametime, bool bShown )
 	m_bHasEmitter = GetEmitter( m_vecEmitter, m_vecEmitterAngles );
 	if ( !m_bHasEmitter )
 		m_vecEmitter = vecOld;
+	else if ( m_pVolume )
+		GetVolumePose( m_Pose, m_vecEmitterAngles );
 
 	// a one-shot copy (Spawn Use) stops emitting after its time, and goes once its particles are gone
 	if ( m_bOneShot && m_bOn && gEngfuncs.GetClientTime() >= m_flStopTime )
@@ -1052,7 +1242,10 @@ bool ParticleSystem::UpdateSystem( float frametime, bool bShown )
 	// out of sight: the system stands still (Spirit did the same, but still drew it); a one-shot copy runs on, so
 	// that it ends
 	if ( !m_bVisible && !m_bOneShot )
+	{
+		m_bLastPose = false;
 		return true;
+	}
 
 	CheckKillCondition();
 	const bool bEmit = m_bOn && !m_bKilled;
@@ -1066,6 +1259,8 @@ bool ParticleSystem::UpdateSystem( float frametime, bool bShown )
 			m_pMainParticle->origin = m_vecEmitter;
 			m_pMainParticle->velocity = Vector( 0, 0, 0 );
 			m_pMainParticle->age_death = -1;	// never die
+			if ( m_pVolume )
+				m_pMainParticle->age_spray /= m_flDensity;
 		}
 	}
 	else if ( !bEmit && m_pMainParticle )
@@ -1116,6 +1311,12 @@ bool ParticleSystem::UpdateSystem( float frametime, bool bShown )
 			FreeParticle( pParticle );
 			pParticle = pNext;
 		}
+	}
+
+	if ( m_pVolume && frametime > 0 )
+	{
+		m_LastPose = m_Pose;
+		m_bLastPose = m_bHasEmitter;
 	}
 
 	m_bHasBounds = !bFirst;
@@ -1188,6 +1389,8 @@ bool ParticleSystem::UpdateParticle( particle *part, float frametime )
 			else
 				part->velocity = vecMove / frametime;
 			part->origin = m_vecEmitter;
+			if ( part->m_bFixedFace )
+				TurnFace( part );
 		}
 	}
 	else
@@ -1225,19 +1428,23 @@ bool ParticleSystem::UpdateParticle( particle *part, float frametime )
 
 	// spray children
 	ParticleType *pSprayType = part->pType->m_pSprayType;
+	// a volume's main type: the rate counts for the whole brush, with no limit a frame but the system's particles, so
+	// that it gets the same number at any frame rate
+	const bool bVolume = m_pVolume && part == m_pMainParticle;
 	if ( pSprayType && part->age_spray > 0 && part->age > part->age_spray )
 	{
+		const int iMaxSpray = bVolume ? m_iAllocated : AURORA_MAX_SPRAY_PER_FRAME;
 		int iSprayed = 0;
 		while ( part->age > part->age_spray )
 		{
-			const float fRate = part->pType->m_SprayRate.GetInstance();
+			const float fRate = part->pType->m_SprayRate.GetInstance() * ( bVolume ? m_flDensity : 1.0f );
 			if ( fRate <= 0 )
 			{
 				part->age_spray = 0;	// no rate: no more children
 				break;
 			}
 
-			if ( iSprayed >= AURORA_MAX_SPRAY_PER_FRAME )
+			if ( iSprayed >= iMaxSpray )
 			{
 				part->age_spray = part->age + 1.0f / fRate;	// too far behind: start over from now
 				break;
@@ -1250,23 +1457,35 @@ bool ParticleSystem::UpdateParticle( particle *part, float frametime )
 			part->age_spray += 1.0f / fRate;
 			iSprayed++;
 
+			Vector vecSpot = part->origin, vecSpeed = part->velocity;
+			if ( bVolume )
+			{
+				if ( !m_pFreeParticle || !m_bHasEmitter || !VolumeSpot( frametime, vecSpot, vecSpeed ) )
+					continue;
+				vecSpot = vecSpot - vecSpeed * fLate;	// where that spot was when the child was due
+			}
+
 			particle *pChild = pSprayType->CreateParticle( this );
 			if ( !pChild )
 				continue;	// no free particle: the time passes anyway
 
-			pChild->origin = part->origin;
-			pChild->velocity = part->velocity;
+			pChild->origin = vecSpot;
+			pChild->velocity = vecSpeed;
 
 			const float fSprayForce = part->pType->m_SprayForce.GetInstance();
 			if ( fSprayForce )
 			{
-				// the emitter's angles turn the script's direction (pitch: positive is down, as the angles key)
-				const float fSprayPitch = part->pType->m_SprayPitch.GetInstance() + m_vecEmitterAngles.x;
-				const float fSprayYaw = part->pType->m_SprayYaw.GetInstance() + m_vecEmitterAngles.y;
+				// the emitter's angles turn the script's direction (pitch: positive is down, as the angles key); a
+				// volume's brush turns it as a whole, also when its parent rolls
+				const Vector vecTurn = m_pVolume ? Vector( 0, 0, 0 ) : m_vecEmitterAngles;
+				const float fSprayPitch = part->pType->m_SprayPitch.GetInstance() + vecTurn.x;
+				const float fSprayYaw = part->pType->m_SprayYaw.GetInstance() + vecTurn.y;
 				const float fForceCosPitch = fSprayForce * CosLookup( fSprayPitch );
-				pChild->velocity.x += CosLookup( fSprayYaw ) * fForceCosPitch;
-				pChild->velocity.y += SinLookup( fSprayYaw ) * fForceCosPitch;
-				pChild->velocity.z -= SinLookup( fSprayPitch ) * fSprayForce;
+				Vector vecSpray( CosLookup( fSprayYaw ) * fForceCosPitch, SinLookup( fSprayYaw ) * fForceCosPitch,
+					-SinLookup( fSprayPitch ) * fSprayForce );
+				if ( m_pVolume )
+					vecSpray = m_Pose.Turn( vecSpray );
+				pChild->velocity = pChild->velocity + vecSpray;
 			}
 
 			if ( fLate > 0 )
@@ -1277,10 +1496,39 @@ bool ParticleSystem::UpdateParticle( particle *part, float frametime )
 		}
 	}
 
+	if ( bVolume && part->age > 60 && part->age_spray > part->age )
+	{
+		// its clock starts over: after hours the small steps of a high rate would be lost in it
+		part->age_spray -= part->age;
+		part->m_fLightAge -= part->age;
+		part->age = 0;
+	}
+
 	for ( particle *pLayer = part; pLayer; pLayer = pLayer->m_pOverlay )
 		StepParticle( pLayer, frametime );
 
 	return true;
+}
+
+// The emitter turns the direction as it turns the spray: an entity's (or a followed one's) pitch and yaw are added, a
+// volume's brush turns it as a whole. The particles in the air keep theirs, the main particle turns with the emitter.
+void ParticleSystem::TurnFace( particle *part ) const
+{
+	Vector vecAngles( part->m_fFacePitch, part->m_fFaceYaw, 0.0f );
+	if ( !m_pVolume )
+	{
+		vecAngles.x += m_vecEmitterAngles.x;
+		vecAngles.y += m_vecEmitterAngles.y;
+	}
+	Vector forward, right, up;
+	AngleVectors( vecAngles, forward, right, up );
+	if ( m_pVolume )
+	{
+		right = m_Pose.Turn( right );
+		up = m_Pose.Turn( up );
+	}
+	part->m_vecFaceRight = right * -1;	// who looks at the front looks against its direction
+	part->m_vecFaceUp = up;
 }
 
 static float Aurora_Clamp01( float f )
@@ -1307,8 +1555,10 @@ const Vector &ParticleSystem::ParticleLight( particle *part )
 	return part->m_vecLight;
 }
 
-void ParticleSystem::DrawParticle( particle *part, const Vector &right, const Vector &up )
+void ParticleSystem::DrawParticle( particle *part, const Vector &vecViewRight, const Vector &vecViewUp )
 {
+	const Vector &right = part->m_bFixedFace ? part->m_vecFaceRight : vecViewRight;
+	const Vector &up = part->m_bFixedFace ? part->m_vecFaceUp : vecViewUp;
 	const float fSize = part->m_fSize;
 	Vector point1, point2, point3, point4;
 	Vector origin = part->origin;

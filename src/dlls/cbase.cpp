@@ -371,7 +371,7 @@ static const FgdDefault_t s_FgdDefaults[] =
 	{ "env_modeltrain", "speed", "64" },
 	{ "env_overlay", "x", "-1" }, { "env_overlay", "y", "-1" }, { "env_overlay", "rendercolor", "255 255 255" },
 	{ "env_overlay", "framerate", "10" }, { "env_overlay", "fadein", "0.5" }, { "env_overlay", "fadeout", "0.5" },
-	{ "env_particle", "message", "aurora/steamvent.aur" },
+	{ "env_particle", "message", "aurora/steamvent.aur" }, { "func_particlevolume", "message", "aurora/fireflies.aur" },
 	{ "env_quakefx", "impulse", "4" }, { "env_quakefx", "frags", "70" }, { "env_quakefx", "armortype", "250" },
 	{ "env_quakefx", "health", "1.0" }, { "env_quakefx", "armorvalue", "10" },
 	{ "env_shockwave", "rendercolor", "188 220 255" },

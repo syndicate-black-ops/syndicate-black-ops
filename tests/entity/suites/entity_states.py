@@ -270,6 +270,33 @@ def wall_toggle(t):
     state(t, 'b', 'it', OFF)
 
 
+@S.test('func_playerclip and func_monsterclip: on On, off Off, "Start Off" (1) Off; a multi_watcher on two of them tells '
+        'when both are on', players=1, doc=DOC,
+        covers=('func_playerclip', 'func_playerclip:1', 'func_monsterclip', 'func_monsterclip:1', 'multi_watcher.target'))
+def clip_brushes(t):
+    for i, (cls, name) in enumerate((('func_playerclip', 'pc'), ('func_monsterclip', 'mc'))):
+        t.brush(cls, size=(32, 16, 64), at=(-100 + 140 * i, 100, 0), tex='CLIP', targetname=name)
+        t.brush(cls, size=(32, 16, 64), at=(-40 + 140 * i, 100, 0), tex='CLIP', targetname=name + '_off', spawnflags='1')
+    t.point('multi_watcher', targetname='w', target='out', **{'pc_off': '0', 'mc_off': '0'})
+    info(t, 'out')
+    t.wait(1.0)
+    for n in ('pc', 'mc'):
+        state(t, 'a', n, ON)
+        state(t, 'a', n + '_off', OFF)
+        t.fire(n)
+        t.fire(n + '_off')
+        if n == 'pc':
+            t.wait(0.3)
+            state(t, 'one', 'w', OFF)
+            t.mark('both')
+    t.wait(0.5)
+    for n in ('pc', 'mc'):
+        state(t, 'b', n, OFF)
+        state(t, 'b', n + '_off', ON)
+    state(t, 'b', 'w', ON)
+    t.expect.fired('out', use=USE_ON, count=1, caller='w', after='both')
+
+
 @S.test('func_breakable: whole On, broken Off; func_pushable whole On', players=1, doc=DOC,
         covers=('func_breakable', 'func_pushable'))
 def breakable(t):

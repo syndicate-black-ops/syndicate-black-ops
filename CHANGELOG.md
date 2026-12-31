@@ -4,6 +4,24 @@ All notable changes to Syndicate Black Ops for players, mappers and server opera
 newest release is first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.4.3]
+
+### Fixed
+
+- Fixed game freezing for a moment when a movie with sound starts
+- Fixed `Unknown User Msg` lines in server console when a map loads
+- Fixed `func_wall_toggle` with `Starts Invisible` not pushing or carrying players with `movewith`
+
+### For mappers
+
+- Added `Start Off` flag to `func_playerclip` and `func_monsterclip`
+- Added `movewith` support to `func_playerclip` and `func_monsterclip`
+- Added `All monsters` flag to `func_monsterclip`
+- New entity `func_particlevolume`: fills a brush of any shape with Aurora particles
+- Added `facepitch` and `faceyaw` to Aurora particle scripts for particles that lie flat or face a fixed direction
+- Improved look of `mist.aur` and `steamvent.aur`
+- Updated many docs pages and FGD help text to remove weird sentences, errors, and make things a bit clearer
+
 ## [2.4.2]
 
 ### New
@@ -273,7 +291,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Dead players can enter Game Master mode again, as in 1.38
+- Dead players can enter GM Mode again, as in 1.38
 - Kill lines in the console now show the full name of the weapon instead of its class name, for example "Fists" instead of "wong"
 - Monster names in the kill feed were updated to match the original SBO names
 - The SourceMod-style radio menus have a dark background, so you can read them on bright maps
@@ -318,10 +336,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   - `info_light_origin`: a model takes its lighting from this marker instead of beneath its origin
   - `info_alias`, `multi_alias`, `trigger_changealias` and `info_group`: aliases, which are stand-in names that point to other entities and can be repointed while the map runs. Write `*name` in a Target, Kill target or Master to use whatever the alias `name` points to at that moment. For example, one button can open a different door after a `trigger_changealias` repoints its alias
     - `info_alias` points to one entity, and switches between two when it is turned on and off
-    - `multi_alias` points to several entities at once, or picks one or some of them at random
-    - `info_group` is a list of named members, used as `group.member`. When triggered, it points an alias at itself, so `*alias.member` switches to this group's members all at once
+    - `multi_alias` points to several entities, or picks one or some of them at random
+    - `info_group` is a list of named members, used as `group.member`. When triggered, it points an alias at itself, so `*alias.member` switches to all members of this group
   - `multi_watcher` and `watcher_count`: watch other entities, for example whether a door is open, a monster is alive or a light is on, and fire their targets when that changes. They can also be used as a Master
-  - `train_setspeed`: changes the speed of a moving `func_tracktrain`, at once or gradually, so a train can speed up, slow down or stop by itself
+  - `train_setspeed`: changes the speed of a moving `func_tracktrain`, immediately or gradually, so a train can speed up, slow down or stop by itself
   - `item_pickup`, `player_inventory` and `player_hasinventory`: items players pick up and carry, such as keys and keycards, and checks for whether a player carries them
 - In-game editors that you open from the console and use while you look at your map: `colorcorrectionui` for color correction looks (`.raw` files for `color_correction`), `particleeditorui` for particle effects (`.aur` files for `env_particle`) and `worldscreeneditorui` for world screen layouts (`.res` files for `vgui_screen`). They work in single player, in a game you host, and on a server with `sv_cheats 2`
 - New console commands for testing maps with `sv_cheats 1`, for example `cheat_noclip`, `ent_create` and `ent_fire`. The cheat commands guide lists all of them
@@ -345,7 +363,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Buttons, doors and `momentary_door` can use custom sounds or sentences now
 - `aiscripted_sequence` and `scripted_action` have an Idle Animation that the monster plays until the action is triggered, and `aiscripted_sequence` now has No Interruptions
 - `trigger_changevalue` and `trigger_copyvalue`:
-  - A changed key now takes effect at once on fog, `ambient_generic`, `func_rotating`, `func_conveyor`, `trigger_push`, lights, `env_explosion`, `env_dlight`, `env_sky`, `multi_manager`, rain and snow. Before, many of these kept the old value
+  - A changed key now takes effect immediately on fog, `ambient_generic`, `func_rotating`, `func_conveyor`, `trigger_push`, lights, `env_explosion`, `env_dlight`, `env_sky`, `multi_manager`, rain and snow. Before, many of these kept the old value
   - A value of three numbers, such as `64 0 0`, now sets each part of a vector key. It was read as `64 64 64`
   - Add, Multiply and the other operations work on more keys, and leave a key alone when they can't read it
   - A monster maker that ran out starts again when it gets a new Number of Monsters, and raising a monster's health above its maximum raises the maximum too
@@ -356,7 +374,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Fixed rotating buttons never playing their locked and unlocked sounds. The game never loaded those sounds for rotating buttons
 - Fixed a named monster maker with Start ON not starting with the map (its first trigger turned it off)
 - Fixed a bug in monster maker set to unlimited monsters (-1) stopping after about 4.29 billion monsters had been spawned. If anyone wants to confirm, run the any map for 138 years and let me know if it's fixed
-- Fixed `trigger_changetarget` ignoring its Delay and its Kill target. It changed the target at once and never read either key
+- Fixed `trigger_changetarget` ignoring its Delay and its Kill target. It changed the target immediately and never read either key
 - Fixed a `trigger_hurt` with only a Kill target not removing that target. It fired its targets only when it also had a Target
 - Fixed `aiscripted_sequence` ignoring its interruption setting
 - Fixed a `func_trackautochange` crashing the server when a trigger without an activator used it. The game used the activator without checking that there was one
@@ -406,7 +424,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Spectators have six camera modes, including first person and a map overview with a picture-in-picture view.
 - `spectate` or `/spec` lets you watch, and spectating stays on through map changes and reconnects.
 - An info box shows the watched player's health, armor, weapon, legs and level.
-- Game Master mode is built into the game: on Co-op maps the Game Master can fly around, spawn monsters by tier, place weapon and ammo drops and teleporters, select monsters and give them orders, and see health bars over players and monsters.
+- GM Mode is built into the game: on Co-op maps the Game Master can fly around, spawn monsters by tier, place weapon and ammo drops and teleporters, select monsters and give them orders, and see health bars over players and monsters.
 - Players pass through each other for the first 15 seconds of a round.
 - Maps can have rain, snow and fog.
 - Footsteps and bullet impacts have their own sounds and effects for each surface, such as wood, grass, snow, carpet and gravel.

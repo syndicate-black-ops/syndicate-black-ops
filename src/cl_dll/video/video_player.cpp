@@ -17,6 +17,7 @@
 //=========================================================
 
 // before cl_util.h: its fabs macro breaks the C++ library headers (<vector>)
+#include <chrono>
 #include "video_decoder.h"
 
 #include "hud.h"
@@ -48,6 +49,13 @@ char			s_szName[VIDEO_MAX_PATH];
 // sound queued ahead in the device, seconds
 const float AUDIO_AHEAD = 0.25f;
 
+// The video starts when its sound output is open, so that picture and sound start together, or after this time (real
+// seconds) without sound, which then comes in at the clock's position
+const double AUDIO_WAIT = 3.0;
+bool			s_bWaitSound = false;	// the video has not started: its sound output is being opened
+bool			s_bSoundLate = false;	// it started without waiting any longer
+std::chrono::steady_clock::time_point s_WaitStart;
+
 void FreeFile( void )
 {
 	if ( s_pFile )
@@ -66,8 +74,9 @@ void Stop( const char *why )
 		gEngfuncs.Con_DPrintf( "Video: %s stopped (%s, %d frames)\n", s_szName, why, s_Decoder.FramesDecoded() );
 
 	s_bPlaying = false;
+	s_bWaitSound = s_bSoundLate = false;
 	VGui2_Video_SetEscapeGuard( false );
-	VideoAudio_Close();
+	VideoAudio_Close( VIDEOAUDIO_PLAYER );
 	s_Decoder.Close();
 	FreeFile();
 	VideoGL_Release();
@@ -86,6 +95,26 @@ byte *LoadFile( const char *path, int &length )
 		data = NULL;
 	}
 	return data;
+}
+
+// The video has to wait for its sound output (opened by a thread, video_audio.cpp)
+bool WaitForSound( void )
+{
+	if ( !s_bWaitSound )
+		return false;
+
+	const int state = VideoAudio_State( VIDEOAUDIO_PLAYER );
+	const std::chrono::duration<double> waited = std::chrono::steady_clock::now() - s_WaitStart;
+	if ( state == VIDEOAUDIO_OPENING && waited.count() < AUDIO_WAIT )
+		return true;
+
+	s_bWaitSound = false;
+	s_bSoundLate = state == VIDEOAUDIO_OPENING;
+	if ( state == VIDEOAUDIO_OPEN )
+		gEngfuncs.Con_DPrintf( "Video: sound output open after %d ms (in the background)\n", VideoAudio_OpenTime( VIDEOAUDIO_PLAYER ) );
+	else
+		gEngfuncs.Con_DPrintf( "Video: no sound device: %s\n", s_bSoundLate ? "it is still being opened" : VideoAudio_Error( VIDEOAUDIO_PLAYER ) );
+	return false;
 }
 
 bool Play( const char *video, const char *audio )
@@ -133,7 +162,11 @@ bool Play( const char *video, const char *audio )
 	}
 
 	const int rate = s_Decoder.AudioRate();
-	const bool sound = rate > 0 && VideoAudio_Open( rate );
+	if ( rate > 0 )
+		VideoAudio_Open( VIDEOAUDIO_PLAYER, rate );
+	s_bWaitSound = rate > 0;
+	s_bSoundLate = false;
+	s_WaitStart = std::chrono::steady_clock::now();
 
 	strncpy( s_szName, path, sizeof( s_szName ) - 1 );
 	s_szName[sizeof( s_szName ) - 1] = 0;
@@ -143,9 +176,8 @@ bool Play( const char *video, const char *audio )
 	s_bWasAlive = !CL_IsDead();
 	VGui2_Video_SetEscapeGuard( true );
 
-	gEngfuncs.Con_DPrintf( "Video: playing %s (%dx%d, %.2f fps, %s%s%s; %d bytes)\n", path, s_Decoder.Width(),
-		s_Decoder.Height(), s_Decoder.FrameRate(), sound ? "sound" : ( rate > 0 ? "no sound device" : "no sound" ),
-		( !sound && rate > 0 ) ? ": " : "", ( !sound && rate > 0 ) ? VideoAudio_Error() : "", length );
+	gEngfuncs.Con_DPrintf( "Video: playing %s (%dx%d, %.2f fps, %s; %d bytes)\n", path, s_Decoder.Width(),
+		s_Decoder.Height(), s_Decoder.FrameRate(), rate > 0 ? "sound" : "no sound", length );
 	return true;
 }
 
@@ -244,6 +276,9 @@ void Video_Redraw( float time )
 	if ( !dead )
 		s_bWasAlive = true;
 
+	if ( WaitForSound() )
+		return;
+
 	// the clock starts at the first redraw (the message may come while the client is still connecting)
 	if ( s_flStart < 0 || time < s_flStart )
 		s_flStart = time;
@@ -251,8 +286,12 @@ void Video_Redraw( float time )
 	if ( s_Decoder.DecodeToTime( (double)( time - s_flStart ) ) )
 		s_bChanged = true;
 
-	if ( VideoAudio_IsOpen() )
+	if ( VideoAudio_State( VIDEOAUDIO_PLAYER ) == VIDEOAUDIO_OPEN )
 	{
+		if ( s_bSoundLate )
+			s_Decoder.SeekAudio( (double)( time - s_flStart ) );
+		s_bSoundLate = false;
+
 		const int rate = s_Decoder.AudioRate();
 		float volume = gEngfuncs.pfnGetCvarFloat( "volume" );
 		if ( volume < 0 )
@@ -262,14 +301,14 @@ void Video_Redraw( float time )
 		const int gain = (int)( volume * 256 );
 
 		short pcm[1024 * 2];
-		while ( VideoAudio_Queued() < (int)( rate * AUDIO_AHEAD ) )
+		while ( VideoAudio_Queued( VIDEOAUDIO_PLAYER ) < (int)( rate * AUDIO_AHEAD ) )
 		{
 			const int n = s_Decoder.ReadAudio( pcm, 1024 );
 			if ( n <= 0 )
 				break;
 			for ( int i = 0; i < n * 2; i++ )
 				pcm[i] = (short)( ( pcm[i] * gain ) >> 8 );
-			VideoAudio_Queue( pcm, n );
+			VideoAudio_Queue( VIDEOAUDIO_PLAYER, pcm, n );
 		}
 	}
 

@@ -20,7 +20,7 @@ int MoveWith_ClientParent( struct cl_entity_s *ent );			// a client-placed child
 void MoveWith_TraceView( const float *simorg, const float *vieworg, const float *viewangles );	// V_CalcRefdef, test builds: "MWV" lines
 #endif
 void MoveWith_EventPhysents( void );
-// point_worldtext / point-mode vgui_screen with a parent (their own messages carry it): the world pose on the parent's
+// point_worldtext / func_particlevolume / point-mode vgui_screen with a parent (their own messages carry it): the world pose on the parent's
 // drawn pose this frame. iParent as iuser4 (index, attachment); angles in: the last pose (near), out: the new one.
 // false: the parent isn't in this frame (keep the last pose).
 bool MoveWith_PlaceOnParent( int iParent, const float *localOrigin, const float *localAngles, float *origin, float *angles );							// client event traces, after EV_SetSolidPlayers									// map start

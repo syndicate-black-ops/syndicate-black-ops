@@ -15,11 +15,11 @@
 @SolidClass = worldspawn : "World entity"
 [
 	message(string) : "Map Description / Title"
-	skyname(string) : "environment map (cl_skyname)" : : "The sky images in gfx/env, e.g. desert, dusk, night or space. If left empty, the sky is desert."
+	skyname(string) : "environment map (cl_skyname)" : : "The sky images in gfx/env, e.g. desert, dusk, night or space. If you leave this key empty, the sky is desert."
 	sounds(integer) : "CD track to play" : 1
 	WaveHeight(string) : "Default Wave Height"
 	MaxRange(string) : "Max viewable distance" : "4096"
-	chaptertitle(string) : "Chapter Title Message" : : "Text, or a titles.txt name, shown once to each player when they first enter the game on this map, whether they spawn, spectate or play Game Master."
+	chaptertitle(string) : "Chapter Title Message" : : "Shows text or a titles.txt message once when each player joins the map, whether they spawn, spectate or enter GM Mode."
 	startdark(choices) : "Level Fade In" : 0 : "With Yes, the screen fades in from black when the map starts. Only the player hosting a listen server sees it." =
 	[
 		0 : "No"
@@ -41,8 +41,8 @@
 		0 : "Fewest Players"
 		1 : "First Team"
 	]
-	grassDensity(integer) : "Grass: density" : 0 : "How many grass pieces are drawn around the player on textures of material A, at most 1000. If left empty or set to 0, there is no grass."
-	grassSprite(sprite) : "Grass: sprite" : "" : "The sprite the grass pieces use, which can be one that ships with the map. If left empty, the grass uses sprites/grass_01.spr and sprites/grass_03.spr."
+	grassDensity(integer) : "Grass: density" : 0 : "How many grass pieces are drawn around the player on textures of material A, at most 1000. If you leave this key empty or set it to 0, there is no grass."
+	grassSprite(sprite) : "Grass: sprite" : "" : "The sprite the grass pieces use, which can be one that ships with the map. If you leave this key empty, the grass uses sprites/grass_01.spr and sprites/grass_03.spr."
 	grassFadeDist(integer) : "Grass: fade distance" : 800 : "Grass fades out toward this distance from the player (128-4096)."
 	grassMinHeight(integer) : "Grass: minimum height" : 16 : "Height of a grass piece, at least (4-256)."
 	grassMaxHeight(integer) : "Grass: maximum height" : 32 : "Height of a grass piece, at most (4-256)."
@@ -51,7 +51,7 @@
 		0 : "No"
 		1 : "Yes"
 	]
-	materials_file(string) : "Materials file" : : "A texture materials file for this map. It sets the footsteps, hit sounds and impact effects. If left empty, the game uses materials/maps/<map name>.txt if that file exists."
+	materials_file(string) : "Materials file" : : "A texture materials file for this map. It sets the footsteps, hit sounds and impact effects. If you leave this key empty, the game uses materials/maps/<map name>.txt if that file exists."
 ]
 
 
@@ -143,17 +143,17 @@
 		"eyescanner" : "eyescanner"
 		"pickup" : "pickup"
 	]
-	objecthint_distance(integer) : "Hint Distance" : : "How close the player must be to see the brackets, at most 4096. If left empty or set to 0, it is 512."
+	objecthint_distance(integer) : "Hint Distance" : : "How close the player must be to see the brackets, at most 4096. If you leave this key empty or set it to 0, it is 512."
 ]
 @BaseClass = MoveWith
 [
-	movewith(target_destination) : "Move with (parent)" : "" : "The name of an entity this one moves and turns with, keeping the place and angles it has next to that parent in the editor. Any entity can be a parent, including another child. With name.N (N is 1 to 4), a sprite or non-solid model sits on attachment N of the parent's model. A solid brush on a turning parent needs an origin brush, or it turns around the map's origin."
+	movewith(target_destination) : "Move with (parent)" : "" : "Enter a parent's name to move and turn with it. The entity keeps its relative position and angles. Any entity can be a parent, including another child. Use name.N (1 to 4) to attach a sprite or non-solid model to attachment N. Give a solid brush an origin brush if its parent rotates, or it will turn around the map's origin."
 	parentflags(integer) : "Axis locks (sum)" : 0 : "With Move with, keeps this entity's own position or angle on the axes you add up instead of following the parent: 2 X, 4 Y, 8 Z, 16 pitch, 32 yaw and 64 roll. 112 keeps its angles while the parent turns, so it follows only the parent's position. Setting it to 0 turns the locks off."
 ]
 
 @BaseClass = BrushMaterial
 [
-	material(choices) : "Material" : "" : "The footsteps and bullet hits on this entity, whatever its textures, for example Metal on an invisible collision brush. If left empty, its textures decide." =
+	material(choices) : "Material" : "" : "Sets the material for footsteps and bullet impacts. For example, choose Metal for an invisible collision brush. If you leave this key empty, the game uses the brush textures to determine the material." =
 	[
 		"" : "Textures (default)"
 		"C" : "Concrete"
@@ -192,12 +192,12 @@
 // A placed model lit from an info_light_origin instead of the floor under it.
 @BaseClass = LightOrigin
 [
-	lightorigin(target_destination) : "Light origin (info_light_origin)" : : "The name of an info_light_origin, and the model is lit as if it stood there. If left empty, the model is lit from the floor under it."
+	lightorigin(target_destination) : "Light origin (info_light_origin)" : : "The name of an info_light_origin, and the model is lit as if it stood there. If you leave this key empty, the model is lit from the floor under it."
 ]
 
 @BaseClass = ModelScale
 [
-	scale(string) : "Model scale" : "" : "Draws the model this many times its size, so 0.5 is half and 2 is double. If left empty or set to 1, it is its normal size. Its hitboxes, solid box and a monster's attack reach scale with it, but a monster still walks with its normal-size box."
+	scale(string) : "Model scale" : "" : "Scales the model, its hitboxes, collision box and a monster's attack reach. A monster still uses its normal collision box when walking. Set it to 0.5 for half size or 2 for double size. Leave this key empty or set it to 1 for normal size."
 ]
 
 @BaseClass = RenderFxChoices
@@ -426,7 +426,7 @@
 @BaseClass base(Targetname, RenderFields, Angles, ModelScale) color(0 200 200) = MonsterCore
 [
 	trigger_on_death(target_destination) : "Trigger on death" : "" : "Fired once when it is killed; the activator is the killer."
-	classify(choices) : "Classification" : "" : "Who it fights and who fights it. If left empty or set to 0, it keeps its own class. An Osprey gives its class to the Feds it drops." =
+	classify(choices) : "Classification" : "" : "Who it fights and who fights it. If you leave this key empty or set it to 0, it keeps its own class. An Osprey gives its class to the Feds it drops." =
 	[
 		-1 : "None"
 		0 : "Default"
@@ -448,7 +448,7 @@
 		0 : "No"
 		1 : "Yes"
 	]
-	field_of_view(choices) : "Custom Field Of View" : "" : "How wide it sees. If left empty or set to 0, it keeps its own. It has no effect on hunters, the Cyborg and the Cyber Minotaur, which see everything within 12000 units, through walls." =
+	field_of_view(choices) : "Custom Field Of View" : "" : "How wide it sees. If you leave this key empty or set it to 0, it keeps its own. It has no effect on hunters, the Cyborg and the Cyber Minotaur, which see everything within 12000 units, through walls." =
 	[
 		0 : "Default"
 		-1 : "Full"
@@ -603,7 +603,7 @@
 ]
 @BaseClass = MonsterSound
 [
-	soundmask(choices) : "Custom Sound Mask" : "" : "The sounds it reacts to. If left empty or set to 0, it keeps its own." =
+	soundmask(choices) : "Custom Sound Mask" : "" : "The sounds it reacts to. If you leave this key empty or set it to 0, it keeps its own." =
 	[
 		-1 : "No sounds (deaf)"
 		0 : "Default for monster"
@@ -643,13 +643,13 @@
 	UseSentence(string) : "Use Sentence"
 	UnUseSentence(string) : "Un-Use Sentence"
 	voicepitch(integer) : "Voice pitch" : 0 : "The pitch of its voice, where 100 is normal. With 0, it keeps its own."
-	followage_policy(choices) : "Followage policy" : "" : "Who can make it follow a player. If left empty, scientists follow a player who uses them and Cops never follow. With Regular, a Cop that is a player ally follows on use too. With either Scripted only choice, only a scripted_following can make it follow, and with decline use it says no when a player uses it. A Cop only follows as a player ally." =
+	followage_policy(choices) : "Followage policy" : "" : "If you leave this key empty, Scientists follow players who press the use key on them and Cops don't. Regular also lets allied Cops follow players. Both Scripted only choices require scripted_following. With decline use, the monster says its Refusal Sentence when a player tries to use it. Only allied Cops can follow players." =
 	[
 		0 : "Regular"
 		1 : "Scripted only"
 		2 : "Scripted only, decline use"
 	]
-	followfailpolicy(choices) : "Follow failure policy" : 0 : "What it does when it can't reach the player it follows. With Default, scientists stop following and others keep trying. With a Scripted only Followage policy, Stop following works like Keep trying." =
+	followfailpolicy(choices) : "Follow failure policy" : 0 : "What it does when it can't reach the player it follows. With Default, Scientists stop following and others keep trying. With a Scripted only Followage policy, Stop following works like Keep trying." =
 	[
 		0 : "Default"
 		1 : "Keep trying"
@@ -661,7 +661,7 @@
 		0 : "No"
 		1 : "Yes"
 	]
-	tolerance(choices) : "Tolerance level" : 0 : "How many hits from a player make it hostile. With Default, it is Low for Cops and Zero for scientists." =
+	tolerance(choices) : "Tolerance level" : 0 : "How many hits from a player make it hostile. With Default, it is Low for Cops and Zero for Scientists." =
 	[
 		0 : "Default"
 		1 : "Zero: any hit"
@@ -698,13 +698,13 @@
 	CustomDeniedSound(sound) : "Custom Denied Sound" : ""
 	CustomStartSound(sound) : "Custom Start Sound" : ""
 	CustomRechargeSound(sound) : "Custom Recharge Sound" : "" : "Played when it fills up again (the suit charger plays none by default)."
-	CustomJuice(integer) : "Custom Juice Amount" : : "The armor it holds. If left empty or set to 0, it holds the amount the skill setting gives."
+	CustomJuice(integer) : "Custom Juice Amount" : : "The armor it holds. If you leave this key empty or set it to 0, it holds the amount the skill setting gives."
 ]
 
 @BaseClass base(Targetname, Targetx, Angles) size(-16 -16 0, 16 16 72) color(255 0 255) = Scripted
 [
 	m_iszEntity(string) : "Target Monster"
-	m_flRadius(integer) : "Search Radius" : 512 : "How far from the script a monster is looked for when Target Monster is a class name. If left empty, a class name finds no monster, but the Entity to attack of a scripted_action is still looked for within 512 units."
+	m_flRadius(integer) : "Search Radius" : 512 : "How far from the script a monster is looked for when Target Monster is a class name. If you leave this key empty, a class name finds no monster, but the Entity to attack of a scripted_action is still looked for within 512 units."
 	m_fMoveTo(choices) : "Move to Position" : 0 =
 	[
 		0 : "No"
@@ -749,7 +749,7 @@
 		3 : "Alert, Hunt"
 		4 : "Non-combat (Idle, Alert, Hunt)"
 	]
-	moveto_radius(string) : "Move to target's radius" : "" : "With Walk or Run, the monster stops this close to the mark and plays there. If left empty or set to 0, it stops on the mark."
+	moveto_radius(string) : "Move to target's radius" : "" : "With Walk or Run, the monster stops within this many units of the mark and performs the scripted action there. If you leave this key empty or set it to 0, it stops on the mark."
 	m_fTurnType(choices) : "Turn mode" : 0 : "How the monster turns before the action, with Move to Position Walk, Run or No - Turn to Face. Teleport and Instantaneous take the script's angle; No does not turn." =
 	[
 		0 : "Match turn target's angle"
@@ -766,13 +766,13 @@
 
 @BaseClass base(Targetname, Angles) size(-16 -16 -16, 16 16 16) = GibshooterBase
 [
-	m_iGibs(integer) : "Number of Gibs" : 3 : "How many gibs it shoots each time it's triggered. If left empty, it shoots one."
+	m_iGibs(integer) : "Number of Gibs" : 3 : "How many gibs it shoots each time it's triggered. If you leave this key empty, it shoots one."
 	delay(string) : "Delay between shots" : "0" : "Seconds between gibs. With 0, it is 0.1 seconds."
-	m_flVelocity(string) : "Gib Velocity [LR]" : "200" : "How fast the gibs fly. If left empty, the gibs just drop, but with Direction and speed set, its length alone sets their speed."
+	m_flVelocity(string) : "Gib Velocity [LR]" : "200" : "How fast the gibs fly. If you leave this key empty, the gibs just drop, but with Direction and speed set, its length alone sets their speed."
 	m_iszPosition(string) : "Position [LP] (blank = here)" : "" : "Where the gibs appear, given as x y z, an entity name or !activator."
 	m_iszVelocity(string) : "Direction and speed [LV] (blank = angles)" : "" : "The direction the gibs fly; its length times Gib Velocity is their speed."
-	m_flVariance(string) : "Course Variance" : "0.15" : "How much the gibs spread from the direction they're shot in. If left empty, they all fly exactly the same way."
-	m_flGibLife(string) : "Gib Life" : "4" : "Seconds the gibs last. If left empty or set to 0, they last 25 seconds."
+	m_flVariance(string) : "Course Variance" : "0.15" : "How much the gibs spread from the direction they're shot in. If you leave this key empty, they all fly exactly the same way."
+	m_flGibLife(string) : "Gib Life" : "4" : "Seconds the gibs last. If you leave this key empty or set it to 0, they last 25 seconds."
 
 	spawnflags(flags) =
 	[
@@ -784,7 +784,7 @@
 
 @BaseClass base(Targetname, Targetx, Global, RenderFields, Effects, ZHLT) = Breakable
 [
-	health(integer) : "Strength" : 1 : "Damage it takes before it breaks. If left empty or set to 0, the first hit breaks it."
+	health(integer) : "Strength" : 1 : "Damage it takes before it breaks. If you leave this key empty or set it to 0, the first hit breaks it."
 	material(choices) : "Material type" : 0 =
 	[
 		0 : "Glass"
@@ -823,7 +823,7 @@
 		512 : "Explosives Only" : 0
 	]
 	m_iGibs(integer) : "Custom number of gibs" : 0 : "How many gibs it breaks into. With 0, the game decides, and with -1, there are no gibs."
-	gibscale(string) : "Custom gib scale" : "" : "The gibs' model scale, so 0.5 is half and 2 is double. If left empty or set to 0, they are their normal size."
+	gibscale(string) : "Custom gib scale" : "" : "The gibs' model scale, so 0.5 is half and 2 is double. If you leave this key empty or set it to 0, they are their normal size."
 	whenhit(string) : "Trigger when hit (locus = position)" : "" : "Fired at each hit; the activator is a point at the hit."
 	target_activator(choices) : "Target's Activator" : 0 =
 	[
@@ -846,7 +846,7 @@
 @BaseClass = Light
 [
 	_light(color255) : "Brightness" : "255 255 128 200"
-	style(choices) : "Appearance" : 0 : "Used by unnamed lights only. A named light uses Custom Appearance instead, and is normal if that is left empty." =
+	style(choices) : "Appearance" : 0 : "Only unnamed lights use this setting. Named lights use Custom Appearance. If you leave Custom Appearance empty, the light uses the normal pattern." =
 	[
 		0 : "Normal"
 		10 : "Fluorescent flicker"
@@ -992,7 +992,7 @@
 @BaseClass base(Targetname, Targetx, Master, RenderFields, Effects, ZHLT, Global, Angles, LockedSounds, CustomObjectHint, MoveWith) = Door
 [
 	speed(integer) : "Speed" : 100 : "Units per second, or degrees per second for a rotating door. With 0, it is 100."
-	wait(integer) : "delay before close (-1 stay open)" : 4 : "Seconds it stays open before it closes, and -1 keeps it open. If left empty or set to 0, it closes as soon as it is fully open."
+	wait(integer) : "delay before close (-1 stay open)" : 4 : "Seconds it stays open before it closes, and -1 keeps it open. If you leave this key empty or set it to 0, it closes as soon as it is fully open."
 	dmg(integer) : "Damage inflicted when blocked" : 0
 	netname(string) : "Fire on Close"
 	m_iObeyTriggerMode(choices) : "Obey Trigger Mode" : 0 : "With No, any trigger opens or closes a door that isn't moving. With Yes, On opens it and Off closes it. With Even when moving, a trigger also reverses a moving door." =
@@ -1051,7 +1051,7 @@
 		1 : "On"
 		2 : "Toggle"
 	]
-	return_speed(string) : "Return speed" : "" : "Its speed when it comes back. If left empty or set to 0, it comes back at the Speed."
+	return_speed(string) : "Return speed" : "" : "Its speed when it comes back. If you leave this key empty or set it to 0, it comes back at the Speed."
 	directuse(choices) : "Player use policy" : 0 : "With Use Only, how the player must look at it to use it." =
 	[
 		0 : "Default"
@@ -1073,7 +1073,7 @@
 		0 : "Collide with corpses"
 		1 : "Don't collide with corpses"
 	]
-	instant_gib_corpses(choices) : "Instantly gib corpses" : 0 : "A corpse that blocks it is gibbed at once." =
+	instant_gib_corpses(choices) : "Instantly gib corpses" : 0 : "If a corpse blocks the door, the door breaks it into gibs immediately." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -1194,21 +1194,21 @@
 	master(string) : "(Team) Master" : : "While the master is off, players can't take the controls. An Active tank still fires, and Fire Master stops that."
 	firemaster(string) : "Fire Master" : "" : "It fires only while this master is on (it still aims and turns)."
 
-	yawrate(string) : "Yaw rate" : "30" : "Degrees per second it turns left and right. If left empty, it doesn't turn."
-	yawrange(string) : "Yaw range" : "180" : "Degrees it can turn to each side of where it faces. If left empty, it can't turn."
-	yawtolerance(string) : "Yaw tolerance" : "15" : "How many degrees off its target, to the left or right, it may aim and still fire on its own. If left empty, it never fires on its own unless Only Direct is set."
+	yawrate(string) : "Yaw rate" : "30" : "Degrees per second it turns left and right. If you leave this key empty, it doesn't turn."
+	yawrange(string) : "Yaw range" : "180" : "Degrees it can turn to each side of where it faces. If you leave this key empty, it can't turn."
+	yawtolerance(string) : "Yaw tolerance" : "15" : "How many degrees off its target, to the left or right, it may aim and still fire on its own. If you leave this key empty, it never fires on its own unless Only Direct is set."
 	pitchrate(string) : "Pitch rate" : "0"
 	pitchrange(string) : "Pitch range" : "0"
-	pitchtolerance(string) : "Pitch tolerance" : "5" : "How many degrees off its target, up or down, it may aim and still fire on its own. If left empty, it never fires on its own unless Only Direct is set."
+	pitchtolerance(string) : "Pitch tolerance" : "5" : "How many degrees off its target, up or down, it may aim and still fire on its own. If you leave this key empty, it never fires on its own unless Only Direct is set."
 	barrel(string) : "Barrel Length" : "0"
 	barrely(string) : "Barrel Horizontal" : "0"
 	barrelz(string) : "Barrel Vertical" : "0"
 	spritesmoke(sprite) : "Smoke Sprite" : "" : "A sprite made at the barrel at each shot. Can't be changed while the map runs."
 	spriteflash(sprite) : "Flash Sprite" : "" : "A sprite made at the barrel at each shot. Can't be changed while the map runs."
-	spritescale(string) : "Sprite scale" : "1" : "Size of the smoke and flash sprites. If left empty or set to 0, they are their normal size."
+	spritescale(string) : "Sprite scale" : "1" : "Size of the smoke and flash sprites. If you leave this key empty or set it to 0, they are their normal size."
 	rotatesound(sound) : "Rotate Sound" : ""
 	firerate(string) : "Rate of Fire" : "1"
-	persistence(string) : "Firing persistence" : "1" : "Seconds it keeps firing after it loses sight of its target. If left empty, it never fires on its own."
+	persistence(string) : "Firing persistence" : "1" : "Seconds it keeps firing after it loses sight of its target. If you leave this key empty, it never fires on its own."
 	minRange(string) : "Minimum target range" : "0"
 	maxRange(string) : "Maximum target range" : "0"
 	bulletCount(integer) : "Bullet count" : 0 : "How many shots it has, where 0 or less means no limit. When it runs out, it clicks instead of firing."
@@ -1369,7 +1369,7 @@
 
 @PointClass size(-16 -16 0, 16 16 72) studio("models/gman.mdl") = change_touch : "Mission Complete: a player who touches it wins the mission"
 [
-	model(studio) : "Model" : "models/gman.mdl" : "The model shown in the game. If left empty, or set to an editor model or a file that's missing, the entity is removed."
+	model(studio) : "Model" : "models/gman.mdl" : "The model shown in the game. If you leave this key empty or set it to an editor model or a file that's missing, the entity is removed."
 ]
 
 @PointClass base(Targetname) iconsprite("sprites/editor/game_end.spr") = game_end : "Mission Complete: players win the mission when this is triggered. Co-op maps only."
@@ -1384,32 +1384,32 @@
 
 @PointClass size(0 -0 -0, 16 16 36) color(255 0 120) iconsprite("sprites/editor/max_round.spr") = max_round : "Maximum Rounds: how many rounds players get to complete the mission"
 [
-	nbmaxround(integer) : "Maximum rounds" : 5 : "How many rounds players get to complete the mission. If left empty or set to 0 or less, they get 5."
+	nbmaxround(integer) : "Maximum rounds" : 5 : "How many rounds players get to complete the mission. If you leave this key empty or set it to 0 or less, they get 5."
 ]
 
 @PointClass base(Targetname) iconsprite("sprites/editor/multispawn.spr") = multispawn : "Multi-Spawn Manager: each trigger moves the player spawns to the next zone, or to a named spawn set, from the next round. Co-op maps only."
 [
 	master(string) : "Master"
-	spawnset(target_destination) : "Spawn set" : : "The name of a spawn set: the Player Start 1 to 5 points with this name. When this fires, players spawn only at those points until another multispawn fires. If left empty, it ends any named set and moves the spawns on to the next zone, from Player Start 1 up to 5, where they stay. If no spawn point has the name, players spawn in the active zone."
+	spawnset(target_destination) : "Spawn set" : : "The name of a spawn set: the Player Start 1 to 5 points with this name. When this fires, players spawn only at those points until another multispawn fires. If you leave this key empty, it ends any named set and moves the spawns on to the next zone, from Player Start 1 up to 5, where they stay. If no spawn point has the name, players spawn in the active zone."
 ]
 
 // Without a Limitator the loadout weapon comes with this reserve ammo (weap1-weap11 order): 120, 140, 180, 150, 250,
 // 210, 160, 120, 50, 150, 100; each ammo_reserve gives 900, 900, 900, 900, 150, 180, 200, 210, 100, 210, 500.
-// A placed Limitator uses its keys for both. A key left out gives the loadout reserve above, with the loadout and
-// with each ammo_reserve pickup; the defaults below are those values.
+// If you place a Limitator, each key sets the reserve for both the loadout and ammo_reserve pickups.
+// If you omit a key, both use the default loadout reserve listed above.
 @PointClass size(0 -0 -0, 16 16 36) color(255 0 120) iconsprite("sprites/editor/limitator.spr") = Limitator : "Ammo Limiter: the reserve ammo the loadout and the ammo_reserve box give per weapon"
 [
-	weap1(integer) : "Croon RC 28 reserve ammo (weapon_rc28)" : 120 : "Reserve ammo for this weapon, given with the loadout and by each ammo_reserve pickup, at most 900. Setting it to 0 or less gives none. If left empty, it is the amount a map without a Limitator gives."
-	weap2(integer) : ".444k Bear Killer reserve ammo (weapon_k444)" : 140 : "Reserve ammo for this weapon, given with the loadout and by each ammo_reserve pickup, at most 900. Setting it to 0 or less gives none. If left empty, it is the amount a map without a Limitator gives."
-	weap3(integer) : "Canon of Terror reserve ammo (weapon_canon)" : 180 : "Reserve ammo for this weapon, given with the loadout and by each ammo_reserve pickup, at most 900. Setting it to 0 or less gives none. If left empty, it is the amount a map without a Limitator gives."
-	weap4(integer) : "Croon PM 66 reserve ammo (weapon_pm66)" : 150 : "Reserve ammo for this weapon, given with the loadout and by each ammo_reserve pickup, at most 900. Setting it to 0 or less gives none. If left empty, it is the amount a map without a Limitator gives."
-	weap5(integer) : "Croon FA 18 reserve ammo (weapon_fa18)" : 250 : "Reserve ammo for this weapon, given with the loadout and by each ammo_reserve pickup, at most 900. Setting it to 0 or less gives none. If left empty, it is the amount a map without a Limitator gives."
-	weap6(integer) : "Vindico Federal reserve ammo (weapon_federal)" : 210 : "Reserve ammo for this weapon, given with the loadout and by each ammo_reserve pickup, at most 900. Setting it to 0 or less gives none. If left empty, it is the amount a map without a Limitator gives."
-	weap7(integer) : "Saan Auto-Shotgun reserve ammo (weapon_spa)" : 160 : "Reserve ammo for this weapon, given with the loadout and by each ammo_reserve pickup, at most 900. Setting it to 0 or less gives none. If left empty, it is the amount a map without a Limitator gives."
-	weap8(integer) : "Benelli reserve ammo (weapon_ben)" : 120 : "Reserve ammo for this weapon, given with the loadout and by each ammo_reserve pickup, at most 900. Setting it to 0 or less gives none. If left empty, it is the amount a map without a Limitator gives."
-	weap9(integer) : "Vindico Plasma Sniper Rifle reserve ammo (weapon_sw)" : 50 : "Reserve ammo for this weapon, given with the loadout and by each ammo_reserve pickup, at most 900. Setting it to 0 or less gives none. If left empty, it is the amount a map without a Limitator gives."
-	weap10(integer) : "Croon NM 33 Sniper Rifle reserve ammo (weapon_nm33)" : 150 : "Reserve ammo for this weapon, given with the loadout and by each ammo_reserve pickup, at most 900. Setting it to 0 or less gives none. If left empty, it is the amount a map without a Limitator gives."
-	weap11(integer) : "Vindico Avenger Minigun reserve ammo (weapon_chaingun)" : 100 : "Reserve ammo for this weapon, given with the loadout and by each ammo_reserve pickup, at most 900. Setting it to 0 or less gives none. If left empty, it is the amount a map without a Limitator gives."
+	weap1(integer) : "Croon RC 28 reserve ammo (weapon_rc28)" : 120 : "Sets how many rounds you get with your loadout and from each ammo_reserve pickup, up to 900. Set it to 0 or less for no reserve ammo. If you leave this key empty, you get 120 rounds."
+	weap2(integer) : ".444k Bear Killer reserve ammo (weapon_k444)" : 140 : "Sets how many rounds you get with your loadout and from each ammo_reserve pickup, up to 900. Set it to 0 or less for no reserve ammo. If you leave this key empty, you get 140 rounds."
+	weap3(integer) : "Canon of Terror reserve ammo (weapon_canon)" : 180 : "Sets how many rounds you get with your loadout and from each ammo_reserve pickup, up to 900. Set it to 0 or less for no reserve ammo. If you leave this key empty, you get 180 rounds."
+	weap4(integer) : "Croon PM 66 reserve ammo (weapon_pm66)" : 150 : "Sets how many rounds you get with your loadout and from each ammo_reserve pickup, up to 900. Set it to 0 or less for no reserve ammo. If you leave this key empty, you get 150 rounds."
+	weap5(integer) : "Croon FA 18 reserve ammo (weapon_fa18)" : 250 : "Sets how many rounds you get with your loadout and from each ammo_reserve pickup, up to 900. Set it to 0 or less for no reserve ammo. If you leave this key empty, you get 250 rounds."
+	weap6(integer) : "Vindico Federal reserve ammo (weapon_federal)" : 210 : "Sets how many rounds you get with your loadout and from each ammo_reserve pickup, up to 900. Set it to 0 or less for no reserve ammo. If you leave this key empty, you get 210 rounds."
+	weap7(integer) : "Saan Auto-Shotgun reserve ammo (weapon_spa)" : 160 : "Sets how many rounds you get with your loadout and from each ammo_reserve pickup, up to 900. Set it to 0 or less for no reserve ammo. If you leave this key empty, you get 160 rounds."
+	weap8(integer) : "Benelli reserve ammo (weapon_ben)" : 120 : "Sets how many rounds you get with your loadout and from each ammo_reserve pickup, up to 900. Set it to 0 or less for no reserve ammo. If you leave this key empty, you get 120 rounds."
+	weap9(integer) : "Vindico Plasma Sniper Rifle reserve ammo (weapon_sw)" : 50 : "Sets how many rounds you get with your loadout and from each ammo_reserve pickup, up to 900. Set it to 0 or less for no reserve ammo. If you leave this key empty, you get 50 rounds."
+	weap10(integer) : "Croon NM 33 Sniper Rifle reserve ammo (weapon_nm33)" : 150 : "Sets how many rounds you get with your loadout and from each ammo_reserve pickup, up to 900. Set it to 0 or less for no reserve ammo. If you leave this key empty, you get 150 rounds."
+	weap11(integer) : "Vindico Avenger Minigun reserve ammo (weapon_chaingun)" : 100 : "Sets how many rounds you get with your loadout and from each ammo_reserve pickup, up to 900. Set it to 0 or less for no reserve ammo. If you leave this key empty, you get 100 rounds."
 ]
 
 @PointClass base(Targetname, RenderFields, Angles, BodySkin, CustomObjectHint, Colormap, ModelScale) size(-16 -16 0, 16 16 32) color(0 0 200) studio("models/ammobox.mdl") = ammo_reserve : "Ammo Reserve: an ammo box players can pick up"
@@ -1485,8 +1485,8 @@
 
 @PointClass iconsprite("sprites/editor/ambient_generic.spr") base(Targetname, MoveWith) = ambient_generic : "Plays Sounds/Sentences"
 [
-	message(sound) : "WAV Name" : : "A .wav, a !sentence or an .mp3. An .mp3 plays as music, which is heard everywhere and has no pitch or radius."
-	health(integer) : "Volume (10 = loudest)" : 10 : "How loud the sound is, from 0 for silent up to 10 for the loudest. If left empty, it is silent. A Dynamic Preset or an .mp3 ignores Volume."
+	message(sound) : "WAV Name" : : "A .wav, !sentence or .mp3. Players hear MP3 music everywhere. Pitch and radius have no effect on it. While the map runs, you can switch to a WAV file the map has already loaded. You can't switch to or from an MP3."
+	health(integer) : "Volume (10 = loudest)" : 10 : "How loud the sound is, from 0 for silent up to 10 for the loudest. If you leave this key empty, it is silent. A Dynamic Preset or an .mp3 ignores Volume."
 	preset(choices) : "Dynamic Presets" : 0 =
 	[
 		0 : "None"
@@ -1521,8 +1521,8 @@
 	volstart(integer) : "Start Volume" : 0
 	fadein(integer) : "Fade in time (0-100)" : 0
 	fadeout(integer) : "Fade out time (0-100)" : 0
-	pitch(integer) : "Pitch (> 100 = higher)" : 100 : "The pitch of the sound, where 100 is normal and higher plays it higher. If left empty or set to 0, it plays at the normal pitch. With Spin up, an empty Pitch stops the sound at once, or plays it at the lowest pitch if Start Pitch is empty too."
-	pitchstart(integer) : "Start Pitch" : 100 : "The pitch Spin up starts from and Spin down ends at. If left empty, Spin up starts from the normal pitch, 100, and Spin down slides all the way to the lowest pitch before the sound stops."
+	pitch(integer) : "Pitch (> 100 = higher)" : 100 : "100 is normal pitch. Higher values raise the pitch. If you leave this key empty or set it to 0, the sound plays at normal pitch unless you use Spin up. With Spin up, the sound stops immediately or plays at the lowest pitch if Start Pitch is also empty."
+	pitchstart(integer) : "Start Pitch" : 100 : "The pitch Spin up starts from and Spin down ends at. If you leave this key empty, Spin up starts from the normal pitch, 100, and Spin down slides all the way to the lowest pitch before the sound stops."
 	spinup(integer) : "Spin up time (0-100)" : 0
 	spindown(integer) : "Spin down time (0-100)" : 0
 	lfotype(integer) : "LFO type 0)off 1)sqr 2)tri 3)rnd" : 0
@@ -1628,7 +1628,7 @@
 
 @PointClass iconsprite("sprites/editor/env_sound.spr") = env_sound : "DSP Sound"
 [
-	radius(integer) : "Radius" : 128 : "How close a player must be for the room type to apply. If left empty, it never applies."
+	radius(integer) : "Radius" : 128 : "How close a player must be for the room type to apply. If you leave this key empty, it never applies."
 	roomtype(choices) : "Room Type" : 0 =
 	[
 		0 : "Normal (off)"
@@ -1689,7 +1689,7 @@
 		12 : "C3A2 Announcer"
 	]
 	message(string) : "Sentence Group Name"
-	health(integer) : "Volume (10 = loudest)" : 5 : "How loud it is, from 0 for silent up to 10 for the loudest. If left empty, it is silent."
+	health(integer) : "Volume (10 = loudest)" : 5 : "How loud it is, from 0 for silent up to 10 for the loudest. If you leave this key empty, it is silent."
 	spawnflags(flags) =
 	[
 		1 : "Start Silent" : 0
@@ -1703,23 +1703,23 @@
 
 @PointClass sprite() base(Targetname, RenderFields, Angles) size(-4 -4 -4, 4 4 4) = cycler_wreckage : "Wreckage: a sprite or model (not animated) that keeps puffing smoke"
 [
-	model(sprite) : "Sprite Name" : "sprites/fire.spr" : "The sprite or model shown. If left empty, nothing is shown and only the smoke puffs."
-	scale(string) : "Scale" : "1.0" : "How big the sprite or model is drawn, where 1 is its normal size. If left empty or set to 0, it is its normal size."
+	model(sprite) : "Sprite Name" : "sprites/fire.spr" : "The sprite or model shown. If you leave this key empty, nothing is shown and only the smoke puffs."
+	scale(string) : "Scale" : "1.0" : "Sets the size of the sprite or model. Leave this key empty or set it to 0 or 1 for normal size."
 ]
 
 @PointClass base(Targetname, BeamStartEnd, RenderFxChoices) size(-16 -16 -16, 16 16 16) iconsprite("sprites/editor/env_beam.spr") = env_beam : "Energy Beam Effect"
 [
-	renderamt(integer) : "Brightness (1 - 255)" : 100 : "How bright the beam is, from 1 to 255. If left empty, the beam can't be seen."
+	renderamt(integer) : "Brightness (1 - 255)" : 100 : "How bright the beam is, from 1 to 255. If you leave this key empty, the beam can't be seen."
 	rendercolor(color255) : "Beam Color (R G B)" : "0 0 0"
-	Radius(integer) : "Radius" : 256 : "How far it reaches for a random strike when it has no End Entity. If left empty, it makes no strikes."
-	life(string) : "Life (seconds 0 = infinite)" : "1" : "Seconds each strike lasts, and 0 keeps the beam on. If left empty, the beam stays on."
-	BoltWidth(integer) : "Width of beam (pixels*0.1 0-255)" : 20 : "How wide the beam is. If left empty, the beam has no width and can't be seen."
+	Radius(integer) : "Radius" : 256 : "How far it reaches for a random strike when it has no End Entity. If you leave this key empty, it makes no strikes."
+	life(string) : "Life (seconds 0 = infinite)" : "1" : "Seconds each strike lasts, and 0 keeps the beam on. If you leave this key empty, the beam stays on."
+	BoltWidth(integer) : "Width of beam (pixels*0.1 0-255)" : 20 : "How wide the beam is. If you leave this key empty, the beam has no width and can't be seen."
 	NoiseAmplitude(integer) : "Amount of noise (0-255)" : 0
-	texture(sprite) : "Sprite Name" : "sprites/laserbeam.spr" : "The beam sprite. If left empty, the entity removes itself and there is no beam."
-	TextureScroll(integer) : "Texture Scroll Rate (0-100)" : 35 : "How fast the texture scrolls along the beam. If left empty, it doesn't scroll."
+	texture(sprite) : "Sprite Name" : "sprites/laserbeam.spr" : "The beam sprite. If you leave this key empty, the entity removes itself and there is no beam."
+	TextureScroll(integer) : "Texture Scroll Rate (0-100)" : 35 : "How fast the texture scrolls along the beam. If you leave this key empty, it doesn't scroll."
 	framerate(integer) : "Frames per 10 seconds" : 0
 	framestart(integer) : "Starting Frame" : 0
-	StrikeTime(string) : "Strike again time (secs)" : "1" : "Seconds between strikes, counted after Life ends. If left empty, it strikes again as soon as Life ends."
+	StrikeTime(string) : "Strike again time (secs)" : "1" : "Seconds between strikes, counted after Life ends. If you leave this key empty, it strikes again as soon as Life ends."
 	damage(string) : "Damage / second" : "0"
 	spawnflags(flags) =
 	[
@@ -1770,7 +1770,7 @@
 
 @PointClass base(Targetname, Angles) size(-16 -16 -16, 16 16 16) color(255 0 0) iconsprite("sprites/editor/env_blood.spr") = env_blood : "Blood Effects"
 [
-	color(choices) : "Blood Color" : 0 : "The color of the blood. If left empty, the blood is black instead of red, and its decals are the yellow alien kind." =
+	color(choices) : "Blood Color" : 0 : "The color of the blood. If you leave this key empty, the blood is black instead of red, and its decals are the yellow alien kind." =
 	[
 		0 : "Red (Human)"
 		1 : "Yellow (Alien)"
@@ -1793,7 +1793,7 @@
 	]
 	target(string) : "Initial position [LP] (blank = here)" : "" : "Where the blood appears, given as x y z, an entity name or !activator. On Player ignores it."
 	netname(string) : "Direction [LV] (blank = angles)" : "" : "The direction of the blood, given as x y z or an entity's velocity. Random Direction ignores it."
-	amount(string) : "Amount of blood (damage to simulate)" : "100" : "How much blood it makes, as if from this much damage. If left empty, it makes no blood drops and no decal, and a Blood Stream still comes out, but with no force."
+	amount(string) : "Amount of blood (damage to simulate)" : "100" : "How much blood it makes, as if from this much damage. If you leave this key empty, it makes no blood drops and no decal, and a Blood Stream still comes out, but with no force."
 	spawnflags(flags) =
 	[
 		1 : "Random Direction" : 0
@@ -1805,10 +1805,10 @@
 
 @SolidClass base(Targetname, Angles) = env_bubbles : "Bubble Volume"
 [
-	density(integer) : "Bubble density" : 2 : "How many bubbles come up at a time. If left empty, it makes the fewest, one at a time."
-	frequency(integer) : "Bubble frequency" : 2 : "How often bubbles come up, where higher is more often, up to twice a second at 20 or more. If left empty, they come up every 2.5 seconds."
+	density(integer) : "Bubble density" : 2 : "How many bubbles come up at a time. If you leave this key empty, it makes the fewest, one at a time."
+	frequency(integer) : "Bubble frequency" : 2 : "How often bubbles come up, where higher is more often, up to twice a second at 20 or more. If you leave this key empty, they come up every 2.5 seconds."
 	current(integer) : "Speed of Current" : 0 : "Pushes the bubbles sideways in the direction of the Yaw angle. With 0, they rise straight up."
-	bubble_model(sprite) : "Custom Bubble Sprite" : "" : "The sprite the bubbles use. If left empty, they use sprites/bubble.spr."
+	bubble_model(sprite) : "Custom Bubble Sprite" : "" : "The sprite the bubbles use. If you leave this key empty, they use sprites/bubble.spr."
 	spawnflags(flags) =
 	[
 		1 : "Start Off" : 0
@@ -1858,7 +1858,7 @@
 // A light that lights only models (monsters, players, props), never the walls.
 @PointClass base(Targetname) color(255 255 128) iconsprite("sprites/editor/env_elight.spr") = env_elight : "Entity Light (models only)"
 [
-	target(target_destination) : "Entity to follow [LE]" : : "The light sits on this entity and moves with it. If left empty, the light stays at Position."
+	target(target_destination) : "Entity to follow [LE]" : : "The light sits on this entity and moves with it. If you leave this key empty, the light stays at Position."
 	impulse(choices) : "Attachment on that entity" : 0 : "Where on the followed model the light sits." =
 	[
 		0 : "None (its origin)"
@@ -1883,7 +1883,7 @@
 @PointClass base(Targetname) size(-16 -16 -16, 16 16 16) iconsprite("sprites/editor/env_explosion.spr") = env_explosion : "Explosion"
 [
 	target(target_destination) : "Position [LP] (blank = here)" : "" : "Where it explodes, given as x y z, an entity name, !activator or *player."
-	iMagnitude(integer) : "Magnitude" : 100 : "The damage at the center of the blast and the size of the fireball. If left empty, it makes a small fireball that does no damage."
+	iMagnitude(integer) : "Magnitude" : 100 : "The damage at the center of the blast and the size of the fireball. If you leave this key empty, it makes a small fireball that does no damage."
 	spawnflags(flags) =
 	[
 		1 : "No Damage" : 0
@@ -1896,9 +1896,9 @@
 		128 : "Activator is attacker" : 0
 	]
 	iradius(integer) : "Damage radius" : 0 : "How far the damage reaches, in units. With 0, it reaches 2.5 times the Magnitude."
-	model(sprite) : "Custom Fireball Sprite" : "" : "The fireball sprite. If left empty, it uses the stock fireball."
-	smokesprite(sprite) : "Custom Smoke Sprite" : "" : "The smoke sprite. If left empty, it uses the stock smoke."
-	scale(string) : "Custom sprite scale" : "" : "The fireball and smoke scale, where 1 is the sprite's own size. If left empty or set to 0, the Magnitude sets it."
+	model(sprite) : "Custom Fireball Sprite" : "" : "The fireball sprite. If you leave this key empty, it uses the stock fireball."
+	smokesprite(sprite) : "Custom Smoke Sprite" : "" : "The smoke sprite. If you leave this key empty, it uses the stock smoke."
+	scale(string) : "Custom sprite scale" : "" : "The fireball and smoke scale, where 1 is the sprite's own size. If you leave this key empty or set it to 0, the Magnitude sets it."
 ]
 
 @PointClass base(Targetname) iconsprite("sprites/editor/env_fade.spr") = env_fade : "Screen Fade"
@@ -1910,9 +1910,9 @@
 		4 : "Activator Only" : 0
 		8 : "Directional blind" : 0
 	]
-	duration(string) : "Duration (seconds)" : "2" : "Seconds the fade takes. If left empty, the screen changes at once instead of fading."
+	duration(string) : "Duration (seconds)" : "2" : "Sets how many seconds the fade takes. If you leave this key empty, the screen changes immediately."
 	holdtime(string) : "Hold Fade (seconds)" : "0"
-	renderamt(integer) : "Fade Alpha" : 255 : "How strong the fade is, from 0 for none up to 255 for a solid color. If left empty, the fade doesn't show."
+	renderamt(integer) : "Fade Alpha" : 255 : "How strong the fade is, from 0 for none up to 255 for a solid color. If you leave this key empty, the fade doesn't show."
 	rendercolor(color255) : "Fade Color (R G B)" : "0 0 0"
 ]
 
@@ -1963,28 +1963,28 @@
 		2 : "Repeatable" : 0
 	]
 	message(string) : "Position [LP] (blank = here)" : "" : "Where the funnel appears, given as x y z, an entity name or !activator."
-	netname(sprite) : "Particle sprite" : "" : "The sprite of the particles. If left empty, they use sprites/flare6.spr."
+	netname(sprite) : "Particle sprite" : "" : "The sprite of the particles. If you leave this key empty, they use sprites/flare6.spr."
 ]
 
 @PointClass sprite() base(Targetname, RenderFields, MoveWith) size(-4 -4 -4, 4 4 4) color(30 100 0) = env_glow : "Light Glow/Haze"
 [
-	model(sprite) : "Sprite Name" : "sprites/glow01.spr" : "The sprite shown. If left empty, the entity is removed."
-	scale(integer) : "Scale" : 1 : "Size of the sprite, where 1 is its normal size. If left empty or set to 0, it is its normal size."
+	model(sprite) : "Sprite Name" : "sprites/glow01.spr" : "The sprite shown. If you leave this key empty, the entity is removed."
+	scale(integer) : "Scale" : 1 : "Sets the sprite's size. Leave this key empty or set it to 0 or 1 for normal size."
 ]
 
 @PointClass base(Targetname, RenderFxChoices, Angles) size(-16 -16 -16, 16 16 16) iconsprite("sprites/editor/env_laser.spr") = env_laser : "Laser Beam Effect"
 [
 	LaserTarget(target_destination) : "Target of Laser"
-	renderamt(integer) : "Brightness (1 - 255)" : 100 : "How bright the laser is, from 1 to 255. If left empty, the laser can't be seen."
+	renderamt(integer) : "Brightness (1 - 255)" : 100 : "How bright the laser is, from 1 to 255. If you leave this key empty, the laser can't be seen."
 	rendercolor(color255) : "Beam Color (R G B)" : "0 0 0"
-	width(integer) : "Width of beam (pixels*0.1 0-255)" : 20 : "How wide the beam is. If left empty, the beam has no width and can't be seen."
+	width(integer) : "Width of beam (pixels*0.1 0-255)" : 20 : "How wide the beam is. If you leave this key empty, the beam has no width and can't be seen."
 	NoiseAmplitude(integer) : "Amount of noise (0-255)" : 0
-	texture(sprite) : "Sprite Name" : "sprites/laserbeam.spr" : "The beam sprite. If left empty, the entity removes itself and there is no laser."
+	texture(sprite) : "Sprite Name" : "sprites/laserbeam.spr" : "The beam sprite. If you leave this key empty, the entity removes itself and there is no laser."
 	StartSprite(sprite) : "Start Sprite" : "" : "A sprite at the laser's start, shown with the laser."
 	EndSprite(sprite) : "End Sprite" : ""
-	TextureScroll(integer) : "Texture Scroll Rate (0-100)" : 35 : "How fast the texture scrolls along the beam. If left empty, it doesn't scroll."
+	TextureScroll(integer) : "Texture Scroll Rate (0-100)" : 35 : "How fast the texture scrolls along the beam. If you leave this key empty, it doesn't scroll."
 	framestart(integer) : "Starting Frame" : 0
-	damage(string) : "Damage / second" : "100" : "Damage per second to anything the beam touches. A player takes more where the beam crosses them, twice as much on the chest, three times on the stomach and ten times on the head. If left empty, it does no damage."
+	damage(string) : "Damage / second" : "100" : "Damage per second to anything the beam touches. A player takes more where the beam crosses them, twice as much on the chest, three times on the stomach and ten times on the head. If you leave this key empty, it does no damage."
 	spawnflags(flags) =
 	[
 		1 : "Start On" : 0
@@ -2039,7 +2039,7 @@
 	]
 	target(target_destination) : "Target Entity" : : "The name of the entities that glow, up to 32. With !all, the nearest 64 alive monsters and other alive players glow. Sprites don't glow."
 	GlowColor(color255) : "Glow Color (R G B A)" : "255 255 255 255" : "The color of the glow. The fourth number (0-255) is its strength."
-	PlayerColor(color255) : "Player Color (R G B A)" : "" : "With Target Entity !all, the color of the players' glow. If empty, players glow in the Glow Color."
+	PlayerColor(color255) : "Player Color (R G B A)" : "" : "With Target Entity !all, the color of the players' glow. If you leave this key empty, players glow in the Glow Color."
 	duration(string) : "Duration (seconds)" : "0" : "How many seconds it stays on each time it turns on. With 0, it stays on until you turn it off."
 	Mode(choices) : "Glow Visibility Mode" : 0 : "When the glow shows. Always and Only when occluded show through walls and floors." =
 	[
@@ -2072,16 +2072,16 @@
 		4 : "Show distance" : 0
 		8 : "No edge arrow" : 0
 	]
-	model(sprite) : "Icon Sprite" : "" : "The marker's icon. If empty, the marker is a diamond. A white sprite takes the color best."
-	message(string) : "Label" : "" : "Text under the icon, up to 63 characters. If empty, the marker has no text."
+	model(sprite) : "Icon Sprite" : "" : "The marker's icon. If you leave this key empty, the marker is a diamond. A white sprite takes the color best."
+	message(string) : "Label" : "" : "Text under the icon, up to 63 characters. If you leave this key empty, the marker has no text."
 	rendercolor(color255) : "Color (R G B)" : "255 200 40" : "The color of the icon, the arrow and the text."
-	target(target_destination) : "Follow Entity" : "" : "The marker moves with this entity, keeping the distance it has from it. If empty, the marker stays where you placed it."
+	target(target_destination) : "Follow Entity" : "" : "The marker follows this entity and keeps its original distance from it. If you leave this key empty, the marker stays where you placed it."
 	radius(integer) : "Reached Radius" : 0 : "How close, in units, a living player must come to turn the marker off. It turns off for everyone, or only for that player with Only the activator sees it. With 0, it never turns off this way."
 	netname(target_destination) : "Target When Reached" : "" : "The entities to trigger when a player reaches the marker, with that player as the activator."
 	min_range(integer) : "Hide Closer Than" : 0 : "Hides the marker from a player closer than this many units. With 0, there is no limit."
 	max_range(integer) : "Hide Farther Than" : 0 : "Hides the marker and its edge arrow from a player farther than this many units. With 0, there is no limit."
 	duration(string) : "Duration (seconds)" : "0" : "How many seconds it stays on each time it turns on. With 0, it stays on until you turn it off."
-	round_reset(choices) : "Reset at round start" : 0 : "With Yes, it goes back to its state at map load at each round start." =
+	round_reset(choices) : "Reset at round start" : 0 : "With Yes, the game restores the entity's initial state at the start of each round." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -2093,7 +2093,7 @@
 // prop in a map use env_model.
 @PointClass base(Targetname, Angles, RenderFields, LightOrigin) size(-16 -16 0, 16 16 72) studio() = cycler : "Monster Cycler"
 [
-	model(studio) : "Model" : "" : "The model shown. If left empty, or set to an editor placeholder or a file the server doesn't have, the entity is removed at map start."
+	model(studio) : "Model" : "" : "The model shown. If you leave this key empty or set it to an editor placeholder or a file the server doesn't have, the entity is removed at map start."
 	sequence(integer) : "Animation sequence" : 0 : "With 0, it animates. With another number, it stands still on that sequence, and a hit then steps through its frames."
 ]
 
@@ -2104,7 +2104,7 @@
 	model(studio) : "Model name" : "models/editor/env_model.mdl" : "The model to show. The default is an editor placeholder, so replace it, or the entity is removed at map start."
 	skin(integer) : "Skin" : 0
 	body(integer) : "Body" : 0
-	scale(string) : "Scale (0 or 1 = normal)" : "1" : "How big the model is drawn. If left empty or set to 0 or 1, it is its normal size."
+	scale(string) : "Scale (0 or 1 = normal)" : "1" : "Sets the model's size. Leave this key empty or set it to 0 or 1 for normal size."
 	frame(integer) : "Starting frame (-1 = random, 0-255)" : 0
 	m_iszSequence_On(string) : "Sequence when on"
 	m_iAction_On(choices) : "Behavior when on" : 0 =
@@ -2143,12 +2143,12 @@
 		16 : "Client-side animation" : 0
 		32 : "Always send to clients (ignore PVS, costs bandwidth)" : 0
 	]
-	round_reset(choices) : "Reset at round start" : 0 : "With Yes, it goes back to its state at map load at each round start." =
+	round_reset(choices) : "Reset at round start" : 0 : "With Yes, the game restores the entity's initial state at the start of each round." =
 	[
 		0 : "No"
 		1 : "Yes"
 	]
-	zones(string) : "Draw only in zones (func_prop_zone names)" : : "Shows the model only to players inside the func_prop_zone areas you name here, split by spaces. If left empty, it shows everywhere."
+	zones(string) : "Draw only in zones (func_prop_zone names)" : : "Shows the model only to players inside the func_prop_zone areas you name here, split by spaces. If you leave this key empty, it shows everywhere."
 ]
 
 // A model that moves along path_corners like a func_train, facing each next corner.
@@ -2158,7 +2158,7 @@
 	scale(string) : "Model Scale"
 	target(target_destination) : "First stop target"
 	speed(integer) : "Speed (units per second)" : 64 : "How fast it moves, in units per second. With 0, it moves at 100."
-	m_iObeyTriggerMode(choices) : "Obey Trigger Mode" : 0 : "With No, any trigger starts or stops it. With Yes, On starts it, Off stops it and Toggle toggles it." =
+	m_iObeyTriggerMode(choices) : "Obey Trigger Mode" : 0 : "With No, any trigger starts or stops movement. With Yes, On starts movement and Off stops it. Toggle and Set switch between moving and stopped." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -2170,7 +2170,7 @@
 	volume(string) : "Sound Volume 0.0 - 1.0" : "0.85"
 	noise(sound) : "Move Sound"
 	noise1(sound) : "Stop Sound"
-	idle_sequence(string) : "Idle sequence" : : "The model sequence played while the train is stopped. If left empty, it plays the first one."
+	idle_sequence(string) : "Idle sequence" : : "The model sequence played while the train is stopped. If you leave this key empty, it plays the first one."
 	idle_framerate(string) : "Custom idle framerate [default=1.0]"
 	move_sequence(string) : "Move sequence" : : "The model sequence played while the train moves."
 	move_framerate(string) : "Custom move framerate [default=1.0]"
@@ -2194,7 +2194,7 @@
 		4 : "Start On (for all players)" : 0
 		8 : "Loop" : 0
 	]
-	sprite(sprite) : "Picture (.spr or .tga)" : "" : "A sprite, animated or not, or a 24-bit or 32-bit .tga. If left empty, the overlay is a plain color, which needs Full Screen, and without Full Screen it shows nothing."
+	sprite(sprite) : "Picture (.spr or .tga)" : "" : "A sprite, animated or not, or a 24-bit or 32-bit .tga. If you leave this key empty, the overlay is a plain color, which needs Full Screen, and without Full Screen it shows nothing."
 	x(string) : "X (0 - 1.0 = left to right) (-1 centers)" : "-1" : "Where the picture sits across the screen, from 0 at the left to 1 at the right, and -1 centers it. Another negative number puts its right edge that far from the right side."
 	y(string) : "Y (0 - 1.0 = top to bottom) (-1 centers)" : "-1" : "Where the picture sits down the screen, from 0 at the top to 1 at the bottom, and -1 centers it. Another negative number puts its bottom edge that far from the bottom."
 	scale(string) : "Scale" : "1" : "The size of the picture, where 1 is its own size in pixels, and it grows with the HUD scale. Full Screen ignores it."
@@ -2203,7 +2203,7 @@
 		0 : "Normal"
 		5 : "Additive"
 	]
-	renderamt(integer) : "FX Amount (1 - 255)" : 255 : "The opacity, or the brightness with Additive. If left empty or set to 0, it is 255."
+	renderamt(integer) : "FX Amount (1 - 255)" : 255 : "The opacity, or the brightness with Additive. If you leave this key empty or set it to 0, it is 255."
 	rendercolor(color255) : "FX Color (R G B)" : "255 255 255" : "Tints the picture, and 255 255 255 keeps its own colors. It is also the color of a plain color overlay."
 	framerate(string) : "Frame Rate" : "10" : "Frames per second of an animated sprite. With 0, it shows only the first frame."
 	fadein(string) : "Fade In Time" : "0.5"
@@ -2233,7 +2233,7 @@
 	]
 	filename(string) : "Lookup Table File" : "" : "A Source .raw lookup table (32x32x32) in gfx/colorcorrection/. Players download it. The simple keys below are applied after it."
 	maxweight(string) : "Maximum Weight (0 - 1)" : "1" : "How strong the look is at most, where 1 is the full look and 0.5 is halfway between the normal picture and the look."
-	exclusive(choices) : "Exclusive" : 0 : "With Yes, while it is on, it takes its share from every other color correction, and the others fade under it." =
+	exclusive(choices) : "Exclusive" : 0 : "With Yes, the strongest exclusive color correction reduces the weight of every other correction. A weight of 0.5 halves their weights and 1 hides them completely." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -2281,6 +2281,17 @@
 	]
 ]
 
+// Particles from an Aurora script (.aur) inside a brush of any shape. Every player sees them, including players who join later.
+@SolidClass base(Targetname, MoveWith) color(255 160 40) = func_particlevolume : "Aurora particles inside the brush: without a name it is always on; with a name, trigger it to toggle"
+[
+	spawnflags(flags) =
+	[
+		1 : "Start On (only with a Name)" : 0
+	]
+	message(string) : "Particle script" : "aurora/fireflies.aur" : "The .aur script file, at most 63 characters. Its particles start at random places inside the brush. Players download it."
+	density(string) : "Density" : "1" : "Multiplies the main particle type's spray rate by a factor from 0.01 to 100. The rate applies to the whole brush."
+]
+
 // Quake particle effects. Players who join later do not see them.
 @PointClass base(Targetname) size(-16 -16 -16, 16 16 16) iconsprite("sprites/editor/env_quakefx.spr") = env_quakefx : "Quake 1 particle effects"
 [
@@ -2304,9 +2315,9 @@
 	]
 ]
 
-// Rain or snow for the whole map, wherever the sky is above. Players set the amount with cl_weather 0-3.
-// Without a name it is always on, and only the map's first unnamed env_rain (else env_snow) counts. A named one is a
-// weather of its own: off at the start unless Start Active is set, switched on and off by triggers.
+// Rain and snow fall under sky textures by default. Players adjust the amount with cl_weather (0 to 3).
+// The first unnamed env_rain stays on. If there isn't one, the game uses the first unnamed env_snow instead.
+// Give each additional entity a name to control it with triggers. Named entities start off unless you set Start Active.
 // For the rain sound, add looping ambient_generic entities with ambience/rain.wav outdoors.
 @PointClass base(Targetname) size(-16 -16 -16, 16 16 16) color(100 150 255) iconsprite("sprites/editor/env_rain.spr") = env_rain : "Rain (whole map)"
 [
@@ -2328,18 +2339,18 @@
 	raindrop_min_speed(integer) : "Raindrop min falling speed" : 500
 	raindrop_max_speed(integer) : "Raindrop max falling speed" : 1800
 	raindrop_life(string) : "Raindrop max life (seconds)" : "1.0"
-	wind_x(integer) : "Wind X" : : "Sideways speed of the raindrops along the map's X axis, in units per second. Setting Wind X or Wind Y gives a fixed wind instead of the random wind that changes every 15 to 30 seconds. If both are left empty, the wind is random."
+	wind_x(integer) : "Wind X" : : "Sets the speed of the raindrops along the map's X axis in units per second. Set Wind X or Wind Y for a fixed wind. If you leave both keys empty, the wind changes randomly every 15 to 30 seconds."
 	wind_y(integer) : "Wind Y" : : "Sideways speed of every raindrop along the map's Y axis, in units per second. See Wind X."
-	wind_rand_x(integer) : "Wind spread X" : : "A random extra sideways speed along X, from minus this to this value in units per second, added to each raindrop. If left empty or set to 0, there is none."
-	wind_rand_y(integer) : "Wind spread Y" : : "A random extra sideways speed along Y, from minus this to this value in units per second, added to each raindrop. If left empty or set to 0, there is none."
+	wind_rand_x(integer) : "Wind spread X" : : "A random extra sideways speed along X, from minus this to this value in units per second, added to each raindrop. If you leave this key empty or set it to 0, there is none."
+	wind_rand_y(integer) : "Wind spread Y" : : "A random extra sideways speed along Y, from minus this to this value in units per second, added to each raindrop. If you leave this key empty or set it to 0, there is none."
 ]
 
-// Copies its render settings to its targets, at once or as a smooth fade.
+// Applies render settings to its targets immediately or with a smooth fade.
 @PointClass base(Targetname, Target, RenderFields) size(-16 -16 -16, 16 16 16) color(100 100 0) iconsprite("sprites/editor/env_render.spr") = env_render : "Render Controls"
 [
 	message(string) : "FX Amount factor [LR]" : "" : "Multiplies the FX Amount given to the targets (a number, a..b, or a calc entity)."
 	m_fScale(string) : "Scale (0 = no change)" : "0" : "Model or sprite scale given to the targets. Their hitboxes and solid box change with it, step by step during a fade."
-	frags(string) : "Fade Time (seconds, 0 = at once)" : "0" : "FX Amount, color and scale change smoothly over this time. Mode and FX change at once."
+	frags(string) : "Fade Time (seconds, 0 = at once)" : "0" : "FX Amount, color and scale change gradually over this many seconds. Set it to 0 to skip the fade. Render Mode and Render FX always change immediately."
 	netname(target_destination) : "Trigger after fading" : "" : "Fired once when the change is done, with the first target as the activator."
 	spawnflags(flags) =
 	[
@@ -2359,10 +2370,10 @@
 		1 : "GlobalShake" : 0
 		4 : "Affect in air" : 0
 	]
-	amplitude(string) : "Amplitude 0-16" : "4" : "How strong the shake is, from 0 for none up to 16. If left empty, nothing shakes."
-	radius(string) : "Effect radius" : "500" : "How far from its position players shake. If left empty, every player shakes, as with GlobalShake."
-	duration(string) : "Duration (seconds)" : "1" : "Seconds the shake lasts. If left empty, nothing shakes."
-	frequency(string) : "0.1 = jerk, 255.0 = rumble" : "2.5" : "How fast the view moves back and forth, from 0.1 for a single jolt up to 255 for a rumble. If left empty, nothing shakes."
+	amplitude(string) : "Amplitude 0-16" : "4" : "How strong the shake is, from 0 for none up to 16. If you leave this key empty, nothing shakes."
+	radius(string) : "Effect radius" : "500" : "How far from its position players shake. If you leave this key empty, every player shakes, as with GlobalShake."
+	duration(string) : "Duration (seconds)" : "1" : "Seconds the shake lasts. If you leave this key empty, nothing shakes."
+	frequency(string) : "0.1 = jerk, 255.0 = rumble" : "2.5" : "How fast the view moves back and forth, from 0.1 for a single jolt up to 255 for a rumble. If you leave this key empty, nothing shakes."
 	message(string) : "Position [LP] (blank = here)" : "" : "Where the shake is, given as x y z, an entity name or !activator."
 ]
 
@@ -2396,7 +2407,7 @@
 
 @PointClass base(GibshooterBase, RenderFields, MoveWith) size(-16 -16 -16, 16 16 16) iconsprite("sprites/editor/env_shooter.spr") = env_shooter : "Model Shooter"
 [
-	shootmodel(studio) : "Model or Sprite name" : "" : "The .mdl or .spr it shoots. If left empty, or set to an editor model or a missing file, the entity is removed. It can't be changed while the map runs."
+	shootmodel(studio) : "Model or Sprite name" : "" : "The .mdl or .spr it shoots. If you leave this key empty or set it to an editor model or a missing file, the entity is removed. It can't be changed while the map runs."
 	shootsounds(choices) : "Material Sound" : -1 =
 	[
 		-1 : "None"
@@ -2406,7 +2417,7 @@
 		3 : "Flesh"
 		4 : "Concrete"
 	]
-	scale(string) : "Gib Scale" : "" : "The size of each gib or shot, model or sprite, so 2 is double and 0.5 is half. If left empty or set to 1, it is its normal size."
+	scale(string) : "Gib Scale" : "" : "Scales each gib or projectile. Set it to 0.5 for half size or 2 for double size. Leave this key empty or set it to 1 for normal size."
 	skin(integer) : "Gib Skin" : 0
 	spawnflags(flags) =
 	[
@@ -2433,10 +2444,10 @@
 	]
 	frame(integer) : "Start frame (shot)" : 0
 	framerate(string) : "Framerate (shot)" : ""
-	m_fFriction(string) : "Bounce friction (shot)" : "0.55" : "For bounce shots, how much speed a shot loses each time it bounces. If left empty, a shot bounces back at full speed."
+	m_fFriction(string) : "Bounce friction (shot)" : "0.55" : "For bounce shots, how much speed a shot loses each time it bounces. If you leave this key empty, a shot bounces back at full speed."
 	m_iszTouch(target_destination) : "Fire on collision (shot) (locus = shot)" : ""
 	m_iszTouchOther(target_destination) : "Fire on collision (shot) (locus = what it hit)" : ""
-	m_vecSize(string) : "Shot size (X Y Z)" : "" : "The size of the shot's box, as X Y Z. If left empty, the shot is a point."
+	m_vecSize(string) : "Shot size (X Y Z)" : "" : "The size of the shot's box, as X Y Z. If you leave this key empty, the shot is a point."
 ]
 
 // 3D sky: place it in a small sky room. Faces with the env_sky texture from sbo_tools.wad show that room
@@ -2453,10 +2464,10 @@
 		1 : "Start off" : 0
 		2 : "Activator only (the player who triggers it)" : 0
 	]
-	zones(string) : "Sky of these zones (func_prop_zone names)" : : "Shows this sky only to players inside the func_prop_zone areas you name here, split by spaces. No trigger needed, but triggering it turns it on or off for its zones. Cover every other place with zones too, or players will keep this sky after leaving its zones. If left empty, this is the map's 3D sky, unless you set the Activator only flag."
-	frags(integer) : "Parallax scale (0 = none)" : 0 : "For a sky room built at 1/N scale, set N from 1 to 255, and the sky camera moves 1/N of the player's movement. If left empty or set to 0, the sky stays put like a skybox."
+	zones(string) : "Sky of these zones (func_prop_zone names)" : : "Enter func_prop_zone names separated by spaces. Players in these zones see this sky automatically. Triggering it enables or disables it for these zones. Cover adjacent areas with zones too, or players keep seeing this sky after leaving. If you leave this key empty, everyone sees this sky unless you set Activator only."
+	frags(integer) : "Parallax scale (0 = none)" : 0 : "For a sky room built at 1/N scale, set N from 1 to 255, and the sky camera moves 1/N of the player's movement. If you leave this key empty or set it to 0, the sky stays put like a skybox."
 	rendercolor(color255) : "Sky fog color (R G B)" : "128 128 128" : "The color of the sky fog. Only used when Sky fog density is above 0."
-	density(string) : "Sky fog density (0 = none; up to 0.01)" : "0" : "Fog in the sky room, like env_fog's density but over sky room distances, so a sky room built at 1/16 scale needs about 16 times the map's density. If left empty, set to 0 or above 0.01, the sky room has no fog."
+	density(string) : "Sky fog density (0 = none; up to 0.01)" : "0" : "Sets the fog density in sky room units. For a sky room built at 1/16 scale, use about 16 times the map's fog density. Leave this key empty or set it to 0 for no fog. Values above 0.01 also disable sky fog."
 	fogskybox(choices) : "Skybox fog" : 1 : "How much the sky fog covers the 2D skybox behind the sky room, so far scenery blends into the sky. Only used when Sky fog density is above 0." =
 	[
 		0 : "None (the skybox stays clear)"
@@ -2472,7 +2483,7 @@
 	dmg(string) : "Dispersion of smoke particles" : "0.0"
 ]
 
-// Snow for the whole map: the keys and flags of env_rain's snow (see env_rain).
+// Place env_snow anywhere in the map for outdoor snow. See env_rain for how names and triggers work.
 @PointClass base(Targetname) size(-16 -16 -16, 16 16 16) color(255 255 255) iconsprite("sprites/editor/env_snow.spr") = env_snow : "Snow (whole map)"
 [
 	spawnflags(flags) =
@@ -2490,10 +2501,10 @@
 	snowflake_min_speed(integer) : "Snowflake min falling speed" : 131
 	snowflake_max_speed(integer) : "Snowflake max falling speed" : 210
 	snowflake_life(string) : "Snowflake max life (seconds)" : "3.0"
-	wind_x(integer) : "Wind X" : : "Sideways speed of the snowflakes along the map's X axis, in units per second. Setting Wind X or Wind Y gives a fixed wind instead of the random wind that changes every 15 to 30 seconds. If both are left empty, the wind is random."
+	wind_x(integer) : "Wind X" : : "Sets the speed of the snowflakes along the map's X axis in units per second. Set Wind X or Wind Y for a fixed wind. If you leave both keys empty, the wind changes randomly every 15 to 30 seconds."
 	wind_y(integer) : "Wind Y" : : "Sideways speed of every snowflake along the map's Y axis, in units per second. See Wind X."
-	wind_rand_x(integer) : "Wind spread X" : : "A random extra sideways speed along X, from minus this to this value in units per second, added to each snowflake. If left empty or set to 0, there is none."
-	wind_rand_y(integer) : "Wind spread Y" : : "A random extra sideways speed along Y, from minus this to this value in units per second, added to each snowflake. If left empty or set to 0, there is none."
+	wind_rand_x(integer) : "Wind spread X" : : "A random extra sideways speed along X, from minus this to this value in units per second, added to each snowflake. If you leave this key empty or set it to 0, there is none."
+	wind_rand_y(integer) : "Wind spread Y" : : "A random extra sideways speed along Y, from minus this to this value in units per second, added to each snowflake. If you leave this key empty or set it to 0, there is none."
 ]
 
 @PointClass base(Targetname, Angles, MoveWith) size(-16 -16 -16, 16 16 16) iconsprite("sprites/editor/env_spark.spr") = env_spark : "Spark"
@@ -2510,7 +2521,7 @@
 		0 : "No"
 		1 : "Yes"
 	]
-	spark_volume(string) : "Spark Volume Factor" : "" : "Multiplies the spark sound's volume, so 2 makes it twice as loud. If left empty, it plays at its normal volume."
+	spark_volume(string) : "Spark Volume Factor" : "" : "Multiplies the spark sound's volume, so 2 makes it twice as loud. If you leave this key empty, it plays at its normal volume."
 	soundradius(choices) : "Sound radius" : 0 =
 	[
 		-2 : "Small"
@@ -2524,10 +2535,10 @@
 
 @PointClass sprite() base(Targetname, RenderFields, Angles, MoveWith) size(-4 -4 -4, 4 4 4) = env_sprite : "Sprite Effect"
 [
-	framerate(string) : "Framerate" : "10.0" : "For a sprite, its frames per second. For a model, its playback rate, where 1 is normal and 0 holds the first frame. If left empty, a sprite doesn't animate and a model holds its first frame."
+	framerate(string) : "Framerate" : "10.0" : "For a sprite, its frames per second. For a model, its playback rate, where 1 is normal and 0 holds the first frame. If you leave this key empty, a sprite doesn't animate and a model holds its first frame."
 	sequence(integer) : "Sequence (model)" : 0 : "For models only, the number of the sequence it plays."
-	model(sprite) : "Sprite or model" : "sprites/glow01.spr" : "The sprite or model shown. If left empty, the entity is removed."
-	scale(string) : "Scale" : "" : "How big it is drawn, so 0.5 is half and 2 is double. If left empty or set to 1, it is its normal size."
+	model(sprite) : "Sprite or model" : "sprites/glow01.spr" : "The sprite or model shown. If you leave this key empty, the entity is removed."
+	scale(string) : "Scale" : "" : "Set the scale to 0.5 for half size or 2 for double size. Leave this key empty or set it to 1 for normal size."
 	spawnflags(flags) =
 	[
 		1 : "Start on" : 0
@@ -2554,7 +2565,7 @@
 	framerate(string) : "Framerate" : "10.0"
 	target(target_destination) : "First stop target"
 	speed(integer) : "Speed (units per second)" : 64 : "How fast it moves, in units per second. With 0, it moves at 100."
-	m_iObeyTriggerMode(choices) : "Obey Trigger Mode" : 0 : "With No, any trigger starts or stops it. With Yes, On starts it, Off stops it and Toggle toggles it." =
+	m_iObeyTriggerMode(choices) : "Obey Trigger Mode" : 0 : "With No, any trigger starts or stops movement. With Yes, On starts movement and Off stops it. Toggle and Set switch between moving and stopped." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -2584,7 +2595,7 @@
 		2 : "Start invisible" : 0
 		4 : "In the 3D sky (in the env_sky sky room)" : 0
 	]
-	zones(string) : "Draw only in zones (func_prop_zone names)" : : "Shows the prop only to players inside the func_prop_zone areas you name here, split by spaces. If left empty, it shows everywhere."
+	zones(string) : "Draw only in zones (func_prop_zone names)" : : "Shows the prop only to players inside the func_prop_zone areas you name here, split by spaces. If you leave this key empty, it shows everywhere."
 	fademaxdist(integer) : "Draw distance (0 = any distance)" : 0 : "How far away players can see the prop, in units, measured to its nearest part. Beyond this distance, it disappears instantly, without a fade. Players can see it from farther away while they zoom in. For a prop In the 3D sky, the distance is measured inside the sky room, from the sky camera. Same key as Source's prop_static."
 ]
 
@@ -2628,7 +2639,7 @@
 	]
 	aisound_duration(string) : "AI Sound duration" : "0.3"
 	model2(sprite) : "Sprite 2 Name" : : "A second sprite played with the first. It can't be changed while the map runs."
-	rendercolor2(color255) : "Sprite 2 color" : : "The color of the second sprite. If left empty, it uses the first sprite's color."
+	rendercolor2(color255) : "Sprite 2 color" : : "The color of the second sprite. If you leave this key empty, it uses the first sprite's color."
 	renderamt2(integer) : "Sprite 2 brightness"
 	scale2(string) : "Sprite 2 scale"
 	framerate2(string) : "Sprite 2 framerate"
@@ -2655,10 +2666,10 @@
 	raindrop_min_speed(integer) : "Raindrop min falling speed" : 500
 	raindrop_max_speed(integer) : "Raindrop max falling speed" : 1800
 	raindrop_life(string) : "Raindrop max life (seconds)" : "1.0"
-	wind_x(integer) : "Wind X" : : "Sideways speed of the raindrops along the map's X axis, in units per second. Setting Wind X or Wind Y gives a fixed wind instead of the random wind that changes every 15 to 30 seconds. If both are left empty, the wind is random."
+	wind_x(integer) : "Wind X" : : "Sets the speed of the raindrops along the map's X axis in units per second. Set Wind X or Wind Y for a fixed wind. If you leave both keys empty, the wind changes randomly every 15 to 30 seconds."
 	wind_y(integer) : "Wind Y" : : "Sideways speed of every raindrop along the map's Y axis, in units per second. See Wind X."
-	wind_rand_x(integer) : "Wind spread X" : : "A random extra sideways speed along X, from minus this to this value in units per second, added to each raindrop. If left empty or set to 0, there is none."
-	wind_rand_y(integer) : "Wind spread Y" : : "A random extra sideways speed along Y, from minus this to this value in units per second, added to each raindrop. If left empty or set to 0, there is none."
+	wind_rand_x(integer) : "Wind spread X" : : "A random extra sideways speed along X, from minus this to this value in units per second, added to each raindrop. If you leave this key empty or set it to 0, there is none."
+	wind_rand_y(integer) : "Wind spread Y" : : "A random extra sideways speed along Y, from minus this to this value in units per second, added to each raindrop. If you leave this key empty or set it to 0, there is none."
 ]
 
 @SolidClass base(Targetname) color(255 255 255) = func_snowvolume : "Snow inside the brush"
@@ -2678,10 +2689,10 @@
 	snowflake_min_speed(integer) : "Snowflake min falling speed" : 131
 	snowflake_max_speed(integer) : "Snowflake max falling speed" : 210
 	snowflake_life(string) : "Snowflake max life (seconds)" : "3.0"
-	wind_x(integer) : "Wind X" : : "Sideways speed of the snowflakes along the map's X axis, in units per second. Setting Wind X or Wind Y gives a fixed wind instead of the random wind that changes every 15 to 30 seconds. If both are left empty, the wind is random."
+	wind_x(integer) : "Wind X" : : "Sets the speed of the snowflakes along the map's X axis in units per second. Set Wind X or Wind Y for a fixed wind. If you leave both keys empty, the wind changes randomly every 15 to 30 seconds."
 	wind_y(integer) : "Wind Y" : : "Sideways speed of every snowflake along the map's Y axis, in units per second. See Wind X."
-	wind_rand_x(integer) : "Wind spread X" : : "A random extra sideways speed along X, from minus this to this value in units per second, added to each snowflake. If left empty or set to 0, there is none."
-	wind_rand_y(integer) : "Wind spread Y" : : "A random extra sideways speed along Y, from minus this to this value in units per second, added to each snowflake. If left empty or set to 0, there is none."
+	wind_rand_x(integer) : "Wind spread X" : : "A random extra sideways speed along X, from minus this to this value in units per second, added to each snowflake. If you leave this key empty or set it to 0, there is none."
+	wind_rand_y(integer) : "Wind spread Y" : : "A random extra sideways speed along Y, from minus this to this value in units per second, added to each snowflake. If you leave this key empty or set it to 0, there is none."
 ]
 
 @PointClass base(GibshooterBase) iconsprite("sprites/editor/gibshooter.spr") = gibshooter : "Gib Shooter" []
@@ -2827,7 +2838,7 @@
 	[
 		1 : "All Players" : 0
 	]
-	title(string) : "Title" : : "One line shown in a title bar. If left empty, the box has no title bar."
+	title(string) : "Title" : : "One line shown in a title bar. If you leave this key empty, the box has no title bar."
 	message(string) : "Text (\n = new line)" : : "The text, at most 1023 bytes. A #Token gives localized text."
 	distance(string) : "Autoclose distance (0 = none)" : "0" : "Players farther than this from the Autoclose position when it is triggered don't get the box, and the box closes when a player moves farther away."
 	position(target_destination) : "Autoclose position (entity name or x y z; empty = here)"
@@ -2852,21 +2863,21 @@
 	]
 
 	message(string) : "Message Text"
-	x(string) : "X (0 - 1.0 = left to right) (-1 centers)" : "-1" : "Where the text sits across the screen, from 0 at the left to 1 at the right, and -1 centers it. If left empty, the text starts at the left edge."
-	y(string) : "Y (0 - 1.0 = top to bottom) (-1 centers)" : "-1" : "Where the text sits down the screen, from 0 at the top to 1 at the bottom, and -1 centers it. If left empty, the text starts at the top edge."
+	x(string) : "X (0 - 1.0 = left to right) (-1 centers)" : "-1" : "Where the text sits across the screen, from 0 at the left to 1 at the right, and -1 centers it. If you leave this key empty, the text starts at the left edge."
+	y(string) : "Y (0 - 1.0 = top to bottom) (-1 centers)" : "-1" : "Where the text sits down the screen, from 0 at the top to 1 at the bottom, and -1 centers it. If you leave this key empty, the text starts at the top edge."
 	effect(choices) : "Text Effect" : 0 =
 	[
 		0 : "Fade In/Out"
 		1 : "Credits"
 		2 : "Scan Out"
 	]
-	color(color255) : "Color1" : "100 100 100" : "The text color. If left empty, the text is black, which doesn't show."
-	color2(color255) : "Color2" : "240 110 0" : "The highlight color of the effects. If left empty, it is black, so no highlight shows."
-	fadein(string) : "Fade in Time (or character scan time)" : "1.5" : "Seconds the text takes to fade in, or with the scan effect, the time each character takes to appear. If left empty, the text appears at once."
-	fadeout(string) : "Fade Out Time" : "0.5" : "Seconds the text takes to fade out. If left empty, it disappears at once."
-	holdtime(string) : "Hold Time" : "1.2" : "Seconds the text stays on screen. If left empty, it starts to fade out as soon as it has appeared."
-	fxtime(string) : "Scan time (scan effect only)" : "0.25" : "With the scan effect, how long each character stays highlighted. If left empty, no highlight shows."
-	channel(choices) : "Text Channel" : 1 : "A new text on a channel replaces the one shown there. If left empty, it uses the same channel as Channel 4." =
+	color(color255) : "Color1" : "100 100 100" : "The text color. If you leave this key empty, the text is black, which doesn't show."
+	color2(color255) : "Color2" : "240 110 0" : "The highlight color of the effects. If you leave this key empty, it is black, so no highlight shows."
+	fadein(string) : "Fade in Time (or character scan time)" : "1.5" : "Sets how many seconds the text takes to fade in. With Scan Out, this is the time per character. If you leave this key empty, the text appears immediately."
+	fadeout(string) : "Fade Out Time" : "0.5" : "Sets how many seconds the text takes to fade out. If you leave this key empty, the text disappears immediately."
+	holdtime(string) : "Hold Time" : "1.2" : "Seconds the text stays on screen. If you leave this key empty, it starts to fade out as soon as it has appeared."
+	fxtime(string) : "Scan time (scan effect only)" : "0.25" : "With the scan effect, how long each character stays highlighted. If you leave this key empty, no highlight shows."
+	channel(choices) : "Text Channel" : 1 : "A new text on a channel replaces the one shown there. If you leave this key empty, it uses the same channel as Channel 4." =
 	[
 		1 : "Channel 1"
 		2 : "Channel 2"
@@ -2935,7 +2946,7 @@
 		2 : "Completed"
 	]
 	order(integer) : "List position (0 = after the numbered ones)" : 0
-	partof(target_destination) : "Part of (group objective)" : : "The name of the trigger_objective this one is listed under. The group shows how many of its parts are done, such as 1/3, and is completed when all of them are."
+	partof(target_destination) : "Part of (group objective)" : : "Name the trigger_objective that groups these objectives. The HUD shows how many are complete, for example 1/3. Completing the last objective completes the group."
 	count(integer) : "Counter target (0 = none; shows 2/3)" : 0
 	target(target_destination) : "Target when completed"
 	spawnflags(flags) =
@@ -3005,8 +3016,8 @@
 // while it is off.
 @PointClass base(Targetname, Angles, MoveWith) size(-4 -4 -4, 4 4 4) color(80 255 120) studio("models/editor/trigger_camera.mdl") = point_camera : "World Screen Camera"
 [
-	FOV(string) : "Field of view (degrees, 5 - 140)" : "90" : "How wide the camera's view is, from 5 for a narrow, zoomed-in view up to 140 for a very wide one. If left empty, it is 90."
-	framerate(integer) : "Framerate" : 15 : "How many times per second the picture updates, from 1 to 60. A higher number looks smoother but costs players more performance. If left empty or set to 0, it is 15."
+	FOV(string) : "Field of view (degrees, 5 - 140)" : "90" : "How wide the camera's view is, from 5 for a narrow, zoomed-in view up to 140 for a very wide one. If you leave this key empty, it is 90."
+	framerate(integer) : "Framerate" : 15 : "Sets how many times per second the camera updates, from 1 to 60. Higher values look smoother but can lower players' frame rates. If you leave this key empty or set it to 0, the camera updates 15 times per second."
 	spawnflags(flags) =
 	[
 		1 : "Start Off" : 0
@@ -3021,7 +3032,7 @@
 // Camera: shows a live view from a point_camera instead of the panel.
 @PointClass base(Targetname, Target, Angles, MoveWith) size(-4 -4 -4, 4 4 4) color(80 255 120) studio("models/editor/vgui_screen.mdl") = vgui_screen : "World Screen (VGUI2 panel)"
 [
-	panelname(string) : "Panel Name (ui/scripts/screens/<name>.res)" : "example_screen" : "The panel the screen shows when it has no Movie File. If left empty and there is no Movie File, the entity is removed."
+	panelname(string) : "Panel Name (ui/scripts/screens/<name>.res)" : "example_screen" : "The panel the screen shows when it has no Movie File. If you leave this key empty and there is no Movie File, the entity is removed."
 	moviefilename(string) : "Movie File (.ogv in video/)" : : "The video the screen shows instead of the panel."
 	looping(choices) : "Movie Looping" : 0 =
 	[
@@ -3029,13 +3040,13 @@
 		1 : "Yes"
 	]
 	camera(target_destination) : "Camera (point_camera name)" : : "The screen shows a live view from this point_camera instead of the panel. A trigger_changevalue can switch it to another camera."
-	health(integer) : "Movie Volume (10 = loudest)" : 10 : "How loud the movie is. If left empty or set to 0, it plays at full volume."
+	health(integer) : "Movie Volume (10 = loudest)" : 10 : "How loud the movie is. If you leave this key empty or set it to 0, it plays at full volume."
 	radius(integer) : "Movie Sound Radius (units; silent beyond)" : 1250
-	surface(target_destination) : "Surface (brush entity)" : : "A brush entity whose {screen faces show the panel. If left empty, the panel is placed by Angles, Width and Height."
+	surface(target_destination) : "Surface (brush entity)" : : "A brush entity whose {screen faces show the panel. If you leave this key empty, the panel is placed by Angles, Width and Height."
 	width(string) : "Width (world units)" : "32"
 	height(string) : "Height (world units)" : "32"
 	inputdistance(string) : "Input Distance (units, at most 4096)" : "128"
-	updatedist(integer) : "Update distance" : : "How far away players can see the screen update, in units. If left empty or set to 0, it uses each player's worldscreen_update_dist setting (1024 by default), and -1 removes the limit. Beyond this distance, the screen stays on its last picture, and a movie screen stays black until the player has been this close to it once."
+	updatedist(integer) : "Update distance" : : "How far away players can see the screen update, in units. If you leave this key empty or set it to 0, it uses each player's worldscreen_update_dist setting (1024 by default), and -1 removes the limit. Beyond this distance, the screen stays on its last picture, and a movie screen stays black until the player has been this close to it once."
 	showcursor(choices) : "Show Cursor" : -1 =
 	[
 		-1 : "Default (yes)"
@@ -3082,7 +3093,7 @@
 ]
 
 // An invisible brush that plays a func_breakable's break (sound and gibs) when fired.
-@SolidClass base(Targetname, ZHLT) = func_breakable_effect : "Breakable effect (the break of a func_breakable, nothing to break)"
+@SolidClass base(Targetname, ZHLT) = func_breakable_effect : "Breaking sound and flying debris"
 [
 	material(choices) : "Material type" : 0 =
 	[
@@ -3109,7 +3120,7 @@
 
 @SolidClass base(Global, Targetname, Targetx, RenderFields, Angles, ZHLT, LockedSounds, CustomObjectHint, MoveWith, BrushMaterial) = func_button : "Button"
 [
-	speed(integer) : "Speed" : 5 : "How fast it moves, in units per second. If left empty or set to 0, it moves at 40 units per second."
+	speed(integer) : "Speed" : 5 : "How fast it moves, in units per second. If you leave this key empty or set it to 0, it moves at 40 units per second."
 	health(integer) : "Health (shootable if > 0)"
 	lip(integer) : "Lip"
 	master(string) : "Master"
@@ -3129,7 +3140,7 @@
 		11 : "Buzz Off"
 		14 : "Lightswitch"
 	]
-	wait(integer) : "delay before reset (-1 stay)" : 3 : "Seconds before it can be used again. If left empty or set to 0, it waits 1 second."
+	wait(integer) : "delay before reset (-1 stay)" : 3 : "Seconds before it can be used again. If you leave this key empty or set it to 0, it waits 1 second."
 	delay(string) : "Delay before trigger" : "0"
 	spawnflags(flags) =
 	[
@@ -3187,12 +3198,12 @@
 		64 : "X Axis" : 0
 		128 : "Y Axis" : 0
 	]
-	distance(integer) : "Distance (deg)" : 90 : "Degrees it turns. If left empty or set to 0, it doesn't turn."
+	distance(integer) : "Distance (deg)" : 90 : "Degrees it turns. If you leave this key empty or set it to 0, it doesn't turn."
 ]
 
 @SolidClass base(RenderFields, ZHLT) = func_friction : "Surface with a change in friction"
 [
-	modifier(integer) : "Percentage of standard (0 - 100)" : 15 : "The friction on it, in percent of normal friction: 100 is normal and lower numbers are more slippery. If left empty, there is no friction at all."
+	modifier(integer) : "Percentage of standard (0 - 100)" : 15 : "The friction on it, in percent of normal friction: 100 is normal and lower numbers are more slippery. If you leave this key empty, there is no friction at all."
 ]
 
 @SolidClass base(Targetname, RenderFields, Global, ZHLT, BrushMaterial) = func_guntarget : "Moving target"
@@ -3210,7 +3221,7 @@
 
 @SolidClass base(Targetname, RenderFields, Effects, ZHLT, MoveWith) = func_illusionary : "Fake Wall/Light"
 [
-	skin(choices) : "Contents" : -1 : "What its brushes count as. If left empty, it works like Empty." =
+	skin(choices) : "Contents" : -1 : "Choose Empty or Volumetric Light for the brushes. If you leave this key empty, the game uses Empty." =
 	[
 		-1 : "Empty"
 		-7 : "Volumetric Light"
@@ -3233,12 +3244,19 @@
 
 @SolidClass base(Targetname, MoveWith) = func_ladder : "Ladder" []
 
-@SolidClass base(Targetname) = func_monsterclip : "Monster clip brush: blocks only monsters with the MonsterClip flag" []
+@SolidClass base(Targetname, MoveWith) = func_monsterclip : "Monster clip brush: only blocks monsters that have MonsterClip checked in their own flags. Check All monsters here to block every monster"
+[
+	spawnflags(flags) =
+	[
+		1 : "Start Off" : 0
+		4 : "All monsters" : 0
+	]
+]
 
 @SolidClass base(Targetname) = func_mortar_field : "Mortar Field"
 [
-	m_flSpread(integer) : "Spread Radius" : 64 : "How far from the aim point the shells land. If left empty, they all land on the same spot."
-	m_iCount(integer) : "Repeat Count" : 1 : "How many shells fall each time it's triggered. If left empty, no shells fall, but the incoming sound still plays."
+	m_flSpread(integer) : "Spread Radius" : 64 : "How far from the aim point the shells land. If you leave this key empty, they all land on the same spot."
+	m_iCount(integer) : "Repeat Count" : 1 : "How many shells fall each time it's triggered. If you leave this key empty, no shells fall, but the incoming sound still plays."
 	m_fControl(choices) : "Targeting" : 0 =
 	[
 		0 : "Random"
@@ -3251,8 +3269,8 @@
 
 @SolidClass base(Global, Targetname, RenderFields, Angles, ZHLT, BrushMaterial) = func_pendulum : "Swings back and forth"
 [
-	speed(integer) : "Speed" : 100 : "How fast it swings, in degrees per second. If left empty or set to 0, it swings at 100 degrees per second."
-	distance(integer) : "Distance (deg)" : 90 : "Degrees it swings. If left empty or set to 0, it never swings."
+	speed(integer) : "Speed" : 100 : "How fast it swings, in degrees per second. If you leave this key empty or set it to 0, it swings at 100 degrees per second."
+	distance(integer) : "Distance (deg)" : 90 : "Degrees it swings. If you leave this key empty or set it to 0, it never swings."
 	damp(integer) : "Damping (0-1000)" : 0
 	dmg(integer) : "Damage inflicted when blocked" : 0
 	spawnflags(flags) =
@@ -3273,7 +3291,7 @@
 		1 : "Toggle" : 0
 	]
 	height(integer) : "Travel altitude (can be negative)" : 0 : "How far it travels down. With 0, it travels the brush's height minus 8."
-	speed(integer) : "Speed" : 50 : "How fast it moves, in units per second. If left empty or set to 0, it moves at 150 units per second."
+	speed(integer) : "Speed" : 50 : "How fast it moves, in units per second. If you leave this key empty or set it to 0, it moves at 150 units per second."
 	fireonopening(target_destination) : "Fire On Open Start" : "" : "Fired when it starts moving up (to its top)."
 	fireonopening_triggerstate(choices) : "Fire On Open Start use type" : 0 =
 	[
@@ -3312,7 +3330,7 @@
 		64 : "X Axis" : 0
 		128 : "Y Axis" : 0
 	]
-	speed(integer) : "Speed" : 50 : "How fast it moves, in units per second. It turns in the same time as it travels. If left empty or set to 0, it moves at 150 units per second."
+	speed(integer) : "Speed" : 50 : "How fast it moves, in units per second. It turns in the same time as it travels. If you leave this key empty or set it to 0, it moves at 150 units per second."
 	height(integer) : "Travel altitude (can be negative)" : 0 : "How far it travels down. With 0, it travels the brush's height minus 8."
 	rotation(integer) : "Spin amount" : 0
 	fireonopening(target_destination) : "Fire On Open Start" : "" : "Fired when it starts moving up (to its top)."
@@ -3345,7 +3363,13 @@
 	]
 ]
 
-@SolidClass base(Targetname) = func_playerclip : "Player clip brush: only blocks players. Use the CLIP texture" []
+@SolidClass base(Targetname, MoveWith) = func_playerclip : "Player clip brush: only blocks players. Use the CLIP texture"
+[
+	spawnflags(flags) =
+	[
+		1 : "Start Off" : 0
+	]
+]
 
 @SolidClass base(Breakable) = func_pushable : "Pushable object: the breakable keys work only with the Breakable flag"
 [
@@ -3354,8 +3378,8 @@
 		16 : "Invert Hit Vector (trigger when hit)" : 0
 		128 : "Breakable" : 0
 	]
-	friction(integer) : "Friction (0-399)" : 50 : "Its top push speed is 400 minus this, in units per second, so 50 gives 350. If left empty, its top speed is 400."
-	buoyancy(integer) : "Buoyancy" : 20 : "How strongly it floats in water. If left empty, it sinks."
+	friction(integer) : "Friction (0-399)" : 50 : "Its top push speed is 400 minus this, in units per second, so 50 gives 350. If you leave this key empty, its top speed is 400."
+	buoyancy(integer) : "Buoyancy" : 20 : "How strongly it floats in water. If you leave this key empty, it sinks."
 	toggleable_push(choices) : "Toggleable push" : 0 : "With Yes, triggering it switches it between pushable and fixed in place, and a trigger then never breaks it." =
 	[
 		0 : "No"
@@ -3369,9 +3393,9 @@
 [
 	target(target_destination) : "Targeted object"
 	master(string) : "Master"
-	speed(integer) : "Speed" : 50 : "How fast it turns, in degrees per second. If left empty or set to 0, it turns at 40 degrees per second."
+	speed(integer) : "Speed" : 50 : "How fast it turns, in degrees per second. If you leave this key empty or set it to 0, it turns at 40 degrees per second."
 	health(integer) : "Health (shootable if > 0)"
-	sounds(choices) : "Sounds" : 21 : "The sound it makes when used. If left empty, it makes no sound." =
+	sounds(choices) : "Sounds" : 21 : "The sound it makes when used. If you leave this key empty, it makes no sound." =
 	[
 		21 : "Squeaky"
 		22 : "Squeaky Pneumatic"
@@ -3379,12 +3403,12 @@
 		24 : "Clean Ratchet"
 		25 : "Gas Clunk"
 	]
-	wait(choices) : "Delay before reset" : 3 : "Seconds before it can be used again. If left empty or set to 0, it waits 1 second." =
+	wait(choices) : "Delay before reset" : 3 : "Seconds before it can be used again. If you leave this key empty or set it to 0, it waits 1 second." =
 	[
 		-1 : "Stays pressed"
 	]
 	delay(string) : "Delay before trigger" : "0"
-	distance(integer) : "Distance (deg)" : 90 : "Degrees it turns when used. If left empty or set to 0, it doesn't turn, but it still fires."
+	distance(integer) : "Distance (deg)" : 90 : "Degrees it turns when used. If you leave this key empty or set it to 0, it doesn't turn, but it still fires."
 	spawnflags(flags) =
 	[
 		1 : "Not solid" : 0
@@ -3420,7 +3444,7 @@
 [
 	speed(integer) : "Rotation Speed" : 0
 	volume(integer) : "Volume (0 = silent, 10 = loudest)" : 10
-	fanfriction(integer) : "Friction (1 - 100%; 0 = 100)" : 20 : "How fast it speeds up and slows down. If left empty or set to 0, it reaches full speed and stops at once."
+	fanfriction(integer) : "Friction (1 - 100%; 0 = 100)" : 20 : "If you enable Spin up with acceleration, the brush gains or loses this percentage of its Rotation Speed every 0.1 seconds. Lower values take longer. Leave this key empty or set it to 0 to reach full speed or stop in one step."
 	sounds(choices) : "Fan Sounds" : 0 =
 	[
 		0 : "No Sound"
@@ -3446,7 +3470,7 @@
 	]
 	spawnorigin(string) : "X Y Z - Move here after lighting" : "0 0 0"
 	dmg(integer) : "Damage inflicted when blocked" : 0
-	m_iObeyTriggerMode(choices) : "Obey Trigger Mode" : 0 : "With No, any trigger starts or stops it. With Yes, On starts it, Off stops it and Toggle toggles it." =
+	m_iObeyTriggerMode(choices) : "Obey Trigger Mode" : 0 : "With No, any trigger starts or stops movement. With Yes, On starts movement and Off stops it. Toggle and Set switch between moving and stopped." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -3500,7 +3524,7 @@
 
 @SolidClass base(BaseTank) = func_tankmortar : "Brush Mortar Turret"
 [
-	iMagnitude(integer) : "Explosion Magnitude" : 100 : "How big the blast of each shot is. If left empty, it makes a small blast that does no damage."
+	iMagnitude(integer) : "Explosion Magnitude" : 100 : "How big the blast of each shot is. If you leave this key empty, it makes a small blast that does no damage."
 	firespread(choices) : "Bullet accuracy" : 0 =
 	[
 		0 : "Perfect Shot"
@@ -3537,10 +3561,10 @@
 		5 : "Rail 6"
 		6 : "Rail 7"
 	]
-	wheels(integer) : "Distance between the wheels" : 50 : "How far apart the front and back wheels are, which sets how the train turns along the path. If left empty or set to 0, a moving train steers as if they were 100 units apart, but it isn't turned along the path where it starts."
-	height(integer) : "Height above track" : 4 : "How far above the path_track points the train's origin rides. If left empty, it rides on the path."
+	wheels(integer) : "Distance between the wheels" : 50 : "How far apart the front and back wheels are, which sets how the train turns along the path. If you leave this key empty or set it to 0, a moving train steers as if they were 100 units apart, but it isn't turned along the path where it starts."
+	height(integer) : "Height above track" : 4 : "How far above the path_track points the train's origin rides. If you leave this key empty, it rides on the path."
 	startspeed(integer) : "Initial speed" : 0
-	speed(integer) : "Speed (units per second)" : 64 : "Its top speed in units per second. If left empty or set to 0, its top speed is 100."
+	speed(integer) : "Speed (units per second)" : 64 : "Its top speed in units per second. If you leave this key empty or set it to 0, its top speed is 100."
 	dmg(integer) : "Damage on crush" : 0 : "Damage done each frame something blocks it, and the speed the blocker is pushed away at. Riders aren't hurt. If set to 0, it does no damage."
 	volume(integer) : "Volume (10 = loudest)" : 10 : "How loud it is. With 0, it plays at 10, the loudest. For no sound, set Sound to None."
 	bank(string) : "Bank angle on turns" : "0"
@@ -3554,7 +3578,7 @@
 		3 : "Play Everywhere"
 	]
 	custommovesnd(sound) : "Custom move sound" : "" : "Plays this sound file instead of the Sound choice, pitched by speed."
-	customstopsnd(sound) : "Custom brake sound" : "" : "The sound it plays when it brakes. If left empty, it plays plats/ttrain_brake1.wav."
+	customstopsnd(sound) : "Custom brake sound" : "" : "The sound it plays when it brakes. If you leave this key empty, it plays plats/ttrain_brake1.wav."
 ]
 
 @SolidClass base(Targetname, Global, PlatSounds, RenderFields, ZHLT, BrushMaterial) = func_train : "Moving platform"
@@ -3562,11 +3586,11 @@
 	fireonstart(target_destination) : "Fire On Start" : "" : "Fired each time it sets off toward the next path_corner (at every corner)."
 	fireonstop(target_destination) : "Fire On Stop" : "" : "Fired each time it stops, at a corner with a wait, at the end of the path or when it is turned off."
 	target(target_destination) : "First stop target"
-	speed(integer) : "Speed (units per second)" : 64 : "How fast it moves, in units per second. If left empty or set to 0, it moves at 100 units per second."
+	speed(integer) : "Speed (units per second)" : 64 : "How fast it moves, in units per second. If you leave this key empty or set it to 0, it moves at 100 units per second."
 	avelocity(string) : "Angular Velocity (y z x)"
 	dmg(integer) : "Damage on crush" : 0 : "Damage to what blocks it, at most every 0.5 seconds. If set to 0, it does 2, or none with the No default damage flag."
 	skin(integer) : "Contents" : 0 : "What it is filled with: -3 is water, -4 slime and -5 lava. Works only with the Not solid flag."
-	m_iObeyTriggerMode(choices) : "Obey Trigger Mode" : 0 : "With No, any trigger starts or stops it. With Yes, On starts it, Off stops it and Toggle toggles it." =
+	m_iObeyTriggerMode(choices) : "Obey Trigger Mode" : 0 : "With No, any trigger starts or stops movement. With Yes, On starts movement and Off stops it. Toggle and Set switch between moving and stopped." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -3611,15 +3635,15 @@
 	acceleration(integer) : "Acceleration (1-10)" : 5
 	dmg(integer) : "Push-away speed" : 0 : "Speed (units per second) a blocker is thrown away from the vehicle, plus 300 upward. A blocker in front of, behind or beside it also takes 150 damage."
 	volume(integer) : "Volume (10 = loudest)" : 10 : "How loud it is. With 0, it plays at 10, the loudest."
-	reverse_speed(string) : "Custom reverse speed" : "" : "Top speed backwards, in units per second. If left empty or set to 0, it is 0.35 times the Speed."
+	reverse_speed(string) : "Custom reverse speed" : "" : "Top speed backwards, in units per second. If you leave this key empty or set it to 0, it is 0.35 times the Speed."
 	deceleration(integer) : "Custom deceleration per 0.1 seconds" : 0 : "Speed lost every 0.1 seconds when nobody accelerates or brakes. With 0, it is 20."
 	stop_sound_at_halt(choices) : "Stop sound at halt" : 0 : "Silences the engine while the vehicle stands still with no driver." =
 	[
 		0 : "No (default)"
 		1 : "When stopped and no driver"
 	]
-	brake_sound(sound) : "Custom brake sound" : "" : "Plays when the engine starts. If left empty, it plays plats/vehicle_brake1.wav, but only with the Sound choices Vehicle 1 to Vehicle 4."
-	ignition_sound(sound) : "Custom ignition sound" : "" : "Plays when a player takes the wheel. If left empty, it plays plats/vehicle_ignition.wav."
+	brake_sound(sound) : "Custom brake sound" : "" : "Plays when the engine starts. If you leave this key empty, it plays plats/vehicle_brake1.wav, but only with the Sound choices Vehicle 1 to Vehicle 4."
+	ignition_sound(sound) : "Custom ignition sound" : "" : "Plays when a player takes the wheel. If you leave this key empty, it plays plats/vehicle_ignition.wav."
 	touch_proxy_name(string) : "Touch proxy name" : "" : "The vehicle itself touches no triggers. With a name here, an invisible point with that name rides with the vehicle and touches the triggers that accept other entities."
 	_minlight(string) : "Minimum light level" : "0"
 ]
@@ -3657,13 +3681,13 @@
 		1 : "Starts Open" : 0
 		256 : "Use Only" : 0
 	]
-	skin(choices) : "Contents" : -3 : "The kind of liquid. If left empty, it isn't a liquid but a solid brush that moves like a door." =
+	skin(choices) : "Contents" : -3 : "The kind of liquid. If you leave this key empty, it isn't a liquid but a solid brush that moves like a door." =
 	[
 		-3 : "Water"
 		-4 : "Slime"
 		-5 : "Lava"
 	]
-	WaveHeight(string) : "Wave Height" : "3.2" : "How high the waves on its surface are. If left empty, the surface is flat."
+	WaveHeight(string) : "Wave Height" : "3.2" : "How high the waves on its surface are. If you leave this key empty, the surface is flat."
 	directuse(choices) : "Player use policy" : 0 : "How the player must look at it to use it, with Use Only. A liquid isn't solid, so with Direct only nobody can use it." =
 	[
 		0 : "Default"
@@ -3683,7 +3707,7 @@
 @SolidClass base(Targetname, Target, Angles, RenderFields, ZHLT, CustomObjectHint, MoveWith, BrushMaterial) = momentary_rot_button : "Direct wheel control"
 [
 	target(target_destination) : "Target" : : "The entities it moves. Without a target, it doesn't turn. Wheels with the same target turn together."
-	speed(integer) : "Speed" : 50 : "How fast it turns, in degrees per second. If left empty or set to 0, it turns at 100 degrees per second."
+	speed(integer) : "Speed" : 50 : "How fast it turns, in degrees per second. If you leave this key empty or set it to 0, it turns at 100 degrees per second."
 	master(string) : "Master"
 	sounds(choices) : "Sounds" : 0 =
 	[
@@ -3704,7 +3728,7 @@
 		25 : "Gas Clunk"
 	]
 	noise(sound) : "Custom sound" : "" : "Plays this sound file instead of the Sounds choice."
-	distance(integer) : "Distance (deg)" : 90 : "Degrees it turns from start to end, and a negative number turns it the other way. If left empty or set to 0, it doesn't turn."
+	distance(integer) : "Distance (deg)" : 90 : "Degrees it turns from start to end, and a negative number turns it the other way. If you leave this key empty or set it to 0, it doesn't turn."
 	returnspeed(integer) : "Auto-return speed" : 0 : "Degrees per second it turns back at with Auto Return. With 0, it doesn't turn back."
 	spawnflags(flags) =
 	[
@@ -3730,7 +3754,7 @@
 	]
 	master(string) : "Master"
 	frags(integer) : "Initial Value" : 0
-	health(integer) : "Limit Value" : 10 : "The count that fires its target. If left empty, it is 0. Counting up from 0 then never fires it, and with Fire if over limit every count does."
+	health(integer) : "Limit Value" : 10 : "The count that fires its target. If you leave this key empty, it is 0. Counting up from 0 then never fires it, and with Fire if over limit every count does."
 ]
 
 @PointClass base(Targetname, Target) iconsprite("sprites/editor/game_counter_set.spr") = game_counter_set : "Sets a game_counter"
@@ -3740,7 +3764,7 @@
 		1 : "Remove On fire" : 0
 	]
 	master(string) : "Master"
-	frags(integer) : "New Value" : 10 : "The value it gives the game_counter. If left empty, it sets the counter to 0."
+	frags(integer) : "New Value" : 10 : "The value it gives the game_counter. If you leave this key empty, it sets the counter to 0."
 ]
 
 // Every weapon_, ammo_ and item_ key is loaded with the map. While the map runs, a new item key only takes a class the
@@ -3752,34 +3776,34 @@
 		1 : "Use Only" : 0
 	]
 	master(string) : "Team Master"
-	weapon_ben(integer) : "weapon_ben" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_canon(integer) : "weapon_canon" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_chaingun(integer) : "weapon_chaingun" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_chainsaw(integer) : "weapon_chainsaw" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_fa18(integer) : "weapon_fa18" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_federal(integer) : "weapon_federal" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_glauncher(integer) : "weapon_glauncher" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_handgrenade(integer) : "weapon_handgrenade" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_k444(integer) : "weapon_k444" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_medikit(integer) : "weapon_medikit" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_nm33(integer) : "weapon_nm33" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_pm66(integer) : "weapon_pm66" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_rc28(integer) : "weapon_rc28" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_rpg(integer) : "weapon_rpg" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_satchel(integer) : "weapon_satchel" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_snark(integer) : "weapon_snark" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_spa(integer) : "weapon_spa" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_sw(integer) : "weapon_sw" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_sword(integer) : "weapon_sword" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_tripmine(integer) : "weapon_tripmine" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_warhammer(integer) : "weapon_warhammer" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
-	weapon_wong(integer) : "weapon_wong" : : "How many to give. If left empty, it gives none, and 0 or 1 gives one."
+	weapon_ben(integer) : "weapon_ben" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_canon(integer) : "weapon_canon" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_chaingun(integer) : "weapon_chaingun" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_chainsaw(integer) : "weapon_chainsaw" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_fa18(integer) : "weapon_fa18" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_federal(integer) : "weapon_federal" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_glauncher(integer) : "weapon_glauncher" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_handgrenade(integer) : "weapon_handgrenade" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_k444(integer) : "weapon_k444" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_medikit(integer) : "weapon_medikit" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_nm33(integer) : "weapon_nm33" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_pm66(integer) : "weapon_pm66" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_rc28(integer) : "weapon_rc28" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_rpg(integer) : "weapon_rpg" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_satchel(integer) : "weapon_satchel" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_snark(integer) : "weapon_snark" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_spa(integer) : "weapon_spa" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_sw(integer) : "weapon_sw" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_sword(integer) : "weapon_sword" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_tripmine(integer) : "weapon_tripmine" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_warhammer(integer) : "weapon_warhammer" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
+	weapon_wong(integer) : "weapon_wong" : : "How many to give. If you leave this key empty, it gives none, and 0 or 1 gives one."
 ]
 
 @PointClass base(Targetname) iconsprite("sprites/editor/game_player_hurt.spr") = game_player_hurt : "Hurts player who fires"
 [
 	target(target_destination) : "Target" : "" : "Fired after it hurts the player. The player is the activator."
-	dmg(string) : "Damage To Apply" : "999" : "Damage it does to the player, and a negative number heals that much. If left empty, it does no damage."
+	dmg(string) : "Damage To Apply" : "999" : "Damage it does to the player, and a negative number heals that much. If you leave this key empty, it does no damage."
 	spawnflags(flags) =
 	[
 		1 : "Remove On fire" : 0
@@ -4006,7 +4030,7 @@
 		2 : "Team Points" : 0
 	]
 
-	points(integer) : "Points to add (+/-)" : 1 : "Points it adds to the score, and a negative number takes them away. If left empty, it adds no points."
+	points(integer) : "Points to add (+/-)" : 1 : "Points it adds to the score, and a negative number takes them away. If you leave this key empty, it adds no points."
 	master(string) : "Master"
 ]
 
@@ -4045,7 +4069,7 @@
 
 @PointClass base(Angles) size(-4 -4 -4, 4 4 4) color(0 255 0) iconsprite("sprites/editor/info_intermission.spr") = info_intermission : "Intermission Spot: the view of a joining player (kept after the loadout until round 1 starts) or new spectator with nobody to watch, and the Bounty Killer death camera"
 [
-	target(target_destination) : "Look at (target)" : "" : "The entity the view looks at. If left empty, the spectator view uses Pitch Yaw Roll, and the death camera looks east."
+	target(target_destination) : "Look at (target)" : "" : "The entity the view looks at. If you leave this key empty, the spectator view uses Pitch Yaw Roll, and the death camera looks east."
 ]
 
 @PointClass base(Targetname, Angles) iconsprite("sprites/editor/info_landmark.spr") = info_landmark : "Landmark: a level transition point, or a reference point of a seamless trigger_teleport" []
@@ -4089,12 +4113,12 @@
 // An inventory item (keycard, key, part, coin). A player who touches it carries it; it disappears while it is held
 // and shows in the holder's inventory row on the HUD. player_hasinventory checks for it (e.g. as the master of a door)
 // and player_inventory takes it. If the holder dies it drops where they died; untouched for Return Time it goes back to
-// where you placed it. It also goes back at once when the holder leaves, becomes a spectator or a Game Master, is stripped
-// (player_weaponstrip), and at a round restart.
+// where you placed it. It returns immediately if the holder leaves, starts spectating, enters GM Mode or loses the item
+// through player_weaponstrip. It also returns when the round restarts.
 // Shared: the whole team holds it (any player can use it, and the world too); it stays across rounds.
 @PointClass base(ItemBase, ItemPickupFlags) studio() = item_pickup : "Inventory item (keycard, key)"
 [
-	model(studio) : "Model" : "models/w_security.mdl" : "The world model of the item. If left empty, it is the security card."
+	model(studio) : "Model" : "models/w_security.mdl" : "The world model of the item. If you leave this key empty, it is the security card."
 	item_name(string) : "Item name" : : "The name every player_inventory check uses for this item, up to 31 characters."
 	item_icon(choices) : "HUD icon" : "inv_key" : "Its icon in the inventory row, as a name from sprites/hud.txt." =
 	[
@@ -4166,17 +4190,17 @@
 		// Initially dark: a named sun starts off (its style "a") until triggered
 		1 : "Initially dark" : 0
 	]
-	pitch(integer) : "Pitch" : -90 : "A negative number points the sun down, and -90 points it straight down. If left empty, the sun uses the pitch of Angles, where 0 is level with the horizon."
+	pitch(integer) : "Pitch" : -90 : "A negative number points the sun down, and -90 points it straight down. If you leave this key empty, the sun uses the pitch of Angles, where 0 is level with the horizon."
 	_light(color255) : "Brightness" : "255 255 128 200" : "Sun color (R G B) and brightness. Also the in-game model lighting (sv_skycolor), which stays on when a named sun is dark."
 	_spread(integer) : "Sun Spread Angle [0-10]" : 0 : "For the compiler, the spread angle in degrees for soft sun shadows, where 0 gives hard shadows. ZHLT doesn't have this key."
-	_diffuse_light(color255) : "Ambient Color (Diffuse Light)" : "" : "For the compiler, the color and brightness of the sky's ambient light. If left empty, it uses the sun's."
-	_diffuse_light2(color255) : "Sun Diffuse" : "" : "For the compiler, the color and brightness of the sky light on the side of the sky away from the sun. The compiler blends from the Ambient Color near the sun to this one. If left empty, it uses the Ambient Color. ZHLT doesn't have this key."
+	_diffuse_light(color255) : "Ambient Color (Diffuse Light)" : "" : "For the compiler, the color and brightness of the sky's ambient light. If you leave this key empty, it uses the sun's."
+	_diffuse_light2(color255) : "Sun Diffuse" : "" : "The sky color and brightness opposite the sun. The compiler blends from Ambient Color near the sun to this color on the opposite side. If you leave this key empty, it uses Ambient Color. ZHLT ignores this key."
 	_fake(choices) : "Only Dynamic (only affects models)" : "" : "For the compiler. With Yes, it only sets the model lighting and adds no lightmap light. ZHLT doesn't have this key." =
 	[
 		"" : "No"
 		1 : "Yes"
 	]
-	style(choices) : "Appearance" : 0 : "Used by unnamed lights only. A named light uses Custom Appearance instead, and is normal if that is left empty." =
+	style(choices) : "Appearance" : 0 : "Only unnamed lights use this setting. Named lights use Custom Appearance. If you leave Custom Appearance empty, the light uses the normal pattern." =
 	[
 		0 : "Normal"
 		10 : "Fluorescent flicker"
@@ -4224,7 +4248,7 @@
 	pattern(string) : "Custom appearance (letters a-z, a = dark, m = normal, z = bright)"
 	m_iFade(integer) : "Fade time (seconds)" : 0
 	m_iWait(string) : "Hold time (seconds, -1 = permanent)" : "-1" : "Seconds the new appearance holds before the light's own comes back, and decimals such as 0.6 work. With -1, it holds for good."
-	round_reset(choices) : "Reset light styles at round start" : 0 : "With Yes, every light style goes back to its state at map start at each round start." =
+	round_reset(choices) : "Reset light styles at round start" : 0 : "With Yes, the game restores the map's original light styles at the start of each round." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -4236,13 +4260,13 @@
 @PointClass base(Targetname) color(255 255 128) iconsprite("sprites/editor/global_light_control.spr") = global_light_control : "Global Light Control"
 [
 	pattern(string) : "Pattern (letters a-z, a = dark, m = normal, z = bright)" : "m"
-	target_entity(target_destination) : "Only these named lights (blank = by the flags)" : : "Only the lights with this name, and the flags are then ignored. If left empty, the flags pick the lights."
+	target_entity(target_destination) : "Only these named lights (blank = by the flags)" : : "Only the lights with this name, and the flags are then ignored. If you leave this key empty, the flags pick the lights."
 	spawnflags(flags) =
 	[
 		65536 : "Also styles 1-63 (presets and named lights)" : 0
 		131072 : "Not the default style (unstyled lights)" : 0
 	]
-	round_reset(choices) : "Reset light styles at round start" : 0 : "With Yes, every light style goes back to its state at map start at each round start." =
+	round_reset(choices) : "Reset light styles at round start" : 0 : "With Yes, the game restores the map's original light styles at the start of each round." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -4383,7 +4407,7 @@
 		1 : "Start On" : 0
 		2 : "Debug Mode" : 0
 	]
-	round_reset(choices) : "Reset at round start" : 0 : "With Yes, it goes back to its state at map load at each round start." =
+	round_reset(choices) : "Reset at round start" : 0 : "With Yes, the game restores the entity's initial state at the start of each round." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -4394,7 +4418,7 @@
 @PointClass base(Targetname) color(170 221 85) iconsprite("sprites/editor/game_number.spr") = game_number : "Game Number"
 [
 	frags(string) : "Initial value" : "0"
-	round_reset(choices) : "Reset at round start" : 0 : "With Yes, it goes back to its state at map load at each round start." =
+	round_reset(choices) : "Reset at round start" : 0 : "With Yes, the game restores the entity's initial state at the start of each round." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -4430,7 +4454,7 @@
 		64 : "Invert source value" : 0
 	]
 	target(target_destination) : "Destination entity"
-	m_iszValueName(string) : "Key name" : "" : "The key to change. classname, model, sprite and sound keys can't be changed. monstermaker Monster Type and a new game_player_equip item only take a class the map already loads."
+	m_iszValueName(string) : "Key name" : "" : "The key to change. You can't change classname or model, or load new files. An ambient_generic can switch to a WAV the map has already loaded, but not to or from an MP3. Monster Type on a monstermaker and new items on a game_player_equip require classes the map already loads."
 	m_iszNewValue(string) : "New value"
 	m_iszValueType(choices) : "Type of value (operation)" : 0 =
 	[
@@ -4539,14 +4563,14 @@
 		3 : "Always"
 	]
 	m_fCheckInterval(string) : "Check interval (seconds)" : "0.1"
-	round_reset(choices) : "Reset at round start" : 0 : "With Yes, it goes back to its state at map load at each round start." =
+	round_reset(choices) : "Reset at round start" : 0 : "With Yes, the game restores the entity's initial state at the start of each round." =
 	[
 		0 : "No"
 		1 : "Yes"
 	]
 ]
 
-// Copies a key of the source entity into a key of the destination entity, once per trigger or constantly.
+// Copies a value from one entity to another, once per trigger or continuously.
 @PointClass base(Targetname) color(180 120 255) iconsprite("sprites/editor/trigger_copyvalue.spr") = trigger_copyvalue : "Trigger Copy Value"
 [
 	spawnflags(flags) =
@@ -4563,7 +4587,7 @@
 	netname(target_destination) : "Source entity"
 	m_iszSrcValueName(string) : "Source key"
 	target(target_destination) : "Destination entity"
-	m_iszDstValueName(string) : "Destination key" : "" : "The key to write to. classname, model, sprite and sound keys can't be changed. monstermaker Monster Type and a new game_player_equip item only take a class the map already loads."
+	m_iszDstValueName(string) : "Destination key" : "" : "The key to write to. You can't change classname or model, or load new files. An ambient_generic can switch to a WAV the map has already loaded, but not to or from an MP3. Monster Type on a monstermaker and new items on a game_player_equip require classes the map already loads."
 	m_iFloatConversion(choices) : "Float conversion (to string/integer)" : 0 =
 	[
 		0 : "6 decimal places (default)"
@@ -4645,7 +4669,7 @@
 	delay_between_triggers(string) : "Delay between entities (seconds)" : "0"
 	delay_between_runs(string) : "Delay between runs (toggle mode, seconds)" : "0"
 	trigger_after_run(target_destination) : "Trigger after each run"
-	round_reset(choices) : "Reset at round start" : 0 : "With Yes, it goes back to its state at map load at each round start." =
+	round_reset(choices) : "Reset at round start" : 0 : "With Yes, the game restores the entity's initial state at the start of each round." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -4689,7 +4713,7 @@
 	trigger_on_limit(target_destination) : "Trigger on limit (Timed only)"
 	trigger_on_exhaust(target_destination) : "Trigger when all fired (Unique only)"
 	first_target(integer) : "First target to fire (1-16, 0 = random)" : 0
-	round_reset(choices) : "Reset at round start" : 0 : "With Yes, it goes back to its state at map load at each round start." =
+	round_reset(choices) : "Reset at round start" : 0 : "With Yes, the game restores the entity's initial state at the start of each round." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -4725,7 +4749,7 @@
 	target16(target_destination) : "Target 16"
 	trigger_on_exhaust(target_destination) : "Trigger when all fired"
 	first_target(integer) : "First target to fire (1-16, 0 = random)" : 0
-	round_reset(choices) : "Reset at round start" : 0 : "With Yes, it goes back to its state at map load at each round start." =
+	round_reset(choices) : "Reset at round start" : 0 : "With Yes, the game restores the entity's initial state at the start of each round." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -4738,7 +4762,7 @@
 [
 	radius(string) : "Radius" : 192 : "Detects entities within this radius."
 	target(target_destination) : "Target (activator is detected entity)"
-	position(string) : "Source Position [LP]" : : "The center of the search. If left empty, the search is centered on this entity."
+	position(string) : "Source Position [LP]" : : "The center of the search. If you leave this key empty, the search is centered on this entity."
 	line_blocked(choices) : "Line is blocked by" : 2 =
 	[
 		0 : "Nothing"
@@ -4803,7 +4827,7 @@
 	]
 ]
 
-// Fires its target again and again at random delays while on. On starts, Off stops, Toggle toggles.
+// While the timer is on, it fires its target at random intervals.
 @PointClass base(Targetname, Target) color(180 120 255) iconsprite("sprites/editor/trigger_timer.spr") = trigger_timer : "Trigger Timer"
 [
 	target(target_destination) : "Target" : : "Fired at each delay, with the timer as the activator, or with Forward activator, the entity that turned it on."
@@ -4819,7 +4843,7 @@
 	max_delay(string) : "Maximum delay (seconds)" : "1.0"
 	trigger_number(integer) : "Trigger number limit (0 = none)" : 0
 	trigger_on_limit(target_destination) : "Trigger on limit"
-	round_reset(choices) : "Reset at round start" : 0 : "With Yes, it goes back to its state at map load at each round start." =
+	round_reset(choices) : "Reset at round start" : 0 : "With Yes, the game restores the entity's initial state at the start of each round." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -4852,7 +4876,7 @@
 		10 : "Calc Position of the entity [LP]"
 		11 : "Body"
 	]
-	message(string) : "Add offset [LV]" : : "If left empty, there is no offset."
+	message(string) : "Add offset [LV]" : : "If you leave this key empty, there is no offset."
 ]
 
 @PointClass base(Targetname) color(170 221 85) size(-12 -12 -12, 12 12 12) iconsprite("sprites/editor/calc_ratio.spr") = calc_ratio : "Calculate Number"
@@ -4924,16 +4948,16 @@
 
 @PointClass base(Targetname) color(170 179 43) size(-12 -12 -12, 12 12 12) iconsprite("sprites/editor/calc_vecfromnums.spr") = calc_vecfromnums : "Calculate Vector from Numbers"
 [
-	base_vector(string) : "Base vector [LV] / [LP] / color" : "" : "If left empty, it is 0 0 0."
+	base_vector(string) : "Base vector [LV] / [LP] / color" : "" : "If you leave this key empty, it is 0 0 0."
 	vector_type(choices) : "Base vector is" : 0 =
 	[
 		0 : "Velocity [LV]"
 		1 : "Position [LP]"
 		2 : "Color (an entity's render color)"
 	]
-	x_value(string) : "X value [LR]" : "" : "If left empty, it keeps the base vector's."
-	y_value(string) : "Y value [LR]" : "" : "If left empty, it keeps the base vector's."
-	z_value(string) : "Z value [LR]" : "" : "If left empty, it keeps the base vector's."
+	x_value(string) : "X value [LR]" : "" : "If you leave this key empty, it keeps the base vector's."
+	y_value(string) : "Y value [LR]" : "" : "If you leave this key empty, it keeps the base vector's."
+	z_value(string) : "Z value [LR]" : "" : "If you leave this key empty, it keeps the base vector's."
 ]
 
 @PointClass base(Targetname) color(170 179 43) size(-12 -12 -12, 12 12 12) iconsprite("sprites/editor/calc_subvelocity.spr") = calc_subvelocity : "Calculate Vector from Entity"
@@ -4946,8 +4970,8 @@
 		2 : "View angles (player)"
 		10 : "Calc Velocity of the entity [LV]"
 	]
-	noise(string) : "Scale factor [LR]" : : "If left empty, it is 1. Here *locus is the Entity to use, not the activator."
-	message(string) : "Add offset [LV]" : : "If left empty, there is no offset. Here *locus is the Entity to use, not the activator."
+	noise(string) : "Scale factor [LR]" : : "If you leave this key empty, it is 1. Here *locus is the Entity to use, not the activator."
+	message(string) : "Add offset [LV]" : : "If you leave this key empty, there is no offset. Here *locus is the Entity to use, not the activator."
 	spawnflags(flags) =
 	[
 		1 : "Normalize before scaling" : 0
@@ -4975,7 +4999,7 @@
 		3 : "Inverse square (X = 1/X*X)"
 		4 : "Square (X = X*X)"
 	]
-	noise(string) : "Length factor [LR]" : : "If left empty, it is 1."
+	noise(string) : "Length factor [LR]" : : "If you leave this key empty, it is 1."
 	frags(choices) : "Line is blocked by" : 0 =
 	[
 		0 : "Nothing"
@@ -4990,8 +5014,8 @@
 [
 	netname(string) : "Based on vector [LV]" : "*locus"
 	angles(string) : "Rotated by angle (Y Z X, degrees)" : "0 0 0"
-	noise(string) : "Length factor [LR]" : : "If left empty, it is 1."
-	message(string) : "Add offset [LV]" : : "If left empty, there is no offset."
+	noise(string) : "Length factor [LR]" : : "If you leave this key empty, it is 1."
+	message(string) : "Add offset [LV]" : : "If you leave this key empty, there is no offset."
 	spawnflags(flags) =
 	[
 		1 : "Normalize (length factor = exact length)" : 0
@@ -5073,7 +5097,7 @@
 	m_iszTargetName(string) : "Child's name (blank = no child)" : "" : "If set, each trigger makes a marker entity with this name that holds the values. Each marker counts toward the map's entity limit."
 	m_iszFireOnSpawn(target_destination) : "Fire on spawn (activator = the child, or this entity without one)"
 	m_fDuration(string) : "Child removed after (seconds)" : "0" : "How many seconds each child lasts. 0 removes it on the next frame, so it lasts only for Fire on spawn."
-	round_reset(choices) : "Reset at round start" : 0 : "With Yes, it goes back to its state at map load at each round start." =
+	round_reset(choices) : "Reset at round start" : 0 : "With Yes, the game restores the entity's initial state at the start of each round." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -5083,9 +5107,9 @@
 // Each trigger makes a beam between two Locus points or entities.
 @PointClass base(Targetname) color(170 179 43) size(-12 -12 -12, 12 12 12) iconsprite("sprites/editor/locus_beam.spr") = locus_beam : "Locus Beam"
 [
-	m_iszStart(string) : "Start at" : "" : "An entity name or a position, as Start & End are says. !activator is whoever triggered it. If left empty, no beam is made."
-	m_iszEnd(string) : "End at" : "*locus" : "An entity name, a position or a direction, as Start & End are says. With *locus, or if left empty, it is whoever triggered it."
-	impulse(choices) : "Start & End are" : 0 : "An entity end follows its entity while it moves." =
+	m_iszStart(string) : "Start at" : "" : "Enter an entity name or a position to match the Start & End are setting. Use !activator to start the beam at the activator. If you leave this key empty, the beam won't appear."
+	m_iszEnd(string) : "End at" : "*locus" : "Enter an entity name, position or direction to match the Start & End are setting. If you leave this key empty, the game uses *locus, the activator."
+	impulse(choices) : "Start & End are" : 0 : "Choose what to enter in Start at and End at. An endpoint follows an entity with a model. For an info_target or path_corner, the beam uses its position when triggered. Position & Direction adds the vector to the start." =
 	[
 		0 : "Entity & Entity [LE LE]"
 		1 : "Position & Entity [LP LE]"
@@ -5150,7 +5174,7 @@
 	]
 	item_name(string) : "Inventory item" : : "The item's name, for Inventory item count. With Fraction, it is 1 while the player has any, and 0 otherwise."
 
-	value_notion(choices) : "Number as" : 0 : "With Fraction, the value is a share of its maximum: health of the player's max health, armor of 100, ammo of the carry limit (plus the clip sizes with loaded clips) and speed of the player's base speed." =
+	value_notion(choices) : "Number as" : 0 : "Fraction divides health by the player's maximum health, armor by 100, ammo by the carry limit and speed by the player's base speed. Counting loaded ammo adds the clip sizes to the ammo limit." =
 	[
 		0 : "Absolute"
 		1 : "Fraction [0..1]"
@@ -5190,7 +5214,7 @@
 		32 : "SquadLeader" : 0
 	]
 	netname(string) : "Squad Name"
-	weapons(choices) : "Weapons" : 1 : "The weapons it carries. If left empty or set to 0, it carries the Chaingun and hand grenades, as with Chaingun + HG." =
+	weapons(choices) : "Weapons" : 1 : "The weapons it carries. If you leave this key empty or set it to 0, it carries the Chaingun and hand grenades, as with Chaingun + HG." =
 	[
 		1 : "Chaingun"
 		3 : "Chaingun + HG"
@@ -5287,7 +5311,7 @@
 		64 : "Start Inactive" : 0
 		1024 : "No Wreckage" : 0
 	]
-	rotorvolume(string) : "Rotor sound volume (0.1 - 1.0)" : "" : "How loud the rotor sound is. If left empty or set to 0, it plays at full volume."
+	rotorvolume(string) : "Rotor sound volume (0.1 - 1.0)" : "" : "How loud the rotor sound is. If you leave this key empty or set it to 0, it plays at full volume."
 	m_iObeyTriggerMode(choices) : "Obey Trigger Mode" : 0 : "With No, the first trigger starts it and later ones do nothing. With Yes, Off stops it in the air and On starts it again." =
 	[
 		0 : "No"
@@ -5414,7 +5438,7 @@
 		64 : "Wait until provoked" : 0
 	]
 
-	body(choices) : "Body" : -1 : "Which of the four looks it has. If left empty, it is always the Butcher." =
+	body(choices) : "Body" : -1 : "Which of the four looks it has. If you leave this key empty, it is always the Butcher." =
 	[
 		-1 : "Random"
 		0 : "Butcher"
@@ -5475,7 +5499,7 @@
 		32 : "SquadLeader" : 0
 	]
 	netname(string) : "Squad Name"
-	weapons(choices) : "Weapons" : 1 : "The weapons it carries. If left empty or set to 0, it carries the Federal and hand grenades, as with Federal + HG." =
+	weapons(choices) : "Weapons" : 1 : "The weapons it carries. If you leave this key empty or set it to 0, it carries the Federal and hand grenades, as with Federal + HG." =
 	[
 		1 : "Federal"
 		3 : "Federal + HG"
@@ -5595,13 +5619,13 @@
 
 @PointClass base(Monster) size(-16 -16 0, 16 16 72) studio("models/hgrunt.mdl") = monster_human_grunt : "Fed"
 [
-	standgroundrange(string) : "Stand Ground Range" : "" : "In combat it holds its spot until an enemy is this close, in units. If left empty or set to 0, it moves as usual."
+	standgroundrange(string) : "Stand Ground Range" : "" : "In combat it holds its spot until an enemy is this close, in units. If you leave this key empty or set it to 0, it moves as usual."
 	spawnflags(flags) =
 	[
 		32 : "SquadLeader" : 0
 	]
 	netname(string) : "Squad Name"
-	weapons(choices) : "Weapons" : 1 : "The weapons it carries. If left empty or set to 0, it carries the Federal and hand grenades, as with Federal + HG." =
+	weapons(choices) : "Weapons" : 1 : "The weapons it carries. If you leave this key empty or set it to 0, it carries the Federal and hand grenades, as with Federal + HG." =
 	[
 		1 : "Federal"
 		3 : "Federal + HG"
@@ -5765,7 +5789,7 @@
 		13 : "Got healed"
 	]
 	target(target_destination) : "Target" : : "Fired On when it switches on and when it dies, Off when it switches off."
-	maxsleep(string) : "Custom Search Time (before deactivate)" : "" : "Seconds it keeps searching after it lost its enemy, before it retires. If left empty or set to 0, it searches for 15 seconds."
+	maxsleep(string) : "Custom Search Time (before deactivate)" : "" : "Seconds it keeps searching after it lost its enemy, before it retires. If you leave this key empty or set it to 0, it searches for 15 seconds."
 	turnrate(integer) : "Custom Turning Rate (degrees per second)" : 0 : "How fast it starts turning, in degrees per second. Far off target, it speeds up to 10 times this. With 0, it is 30."
 	orientation(choices) : "Orientation" : 0 =
 	[
@@ -5837,7 +5861,7 @@
 
 @PointClass base(Monster, TalkMonster) size(-16 -16 0, 16 16 72) studio("models/scientist.mdl") = monster_scientist : "Scientist"
 [
-	body(choices) : "Body" : -1 : "Which head it has. If left empty, it always has the Glasses head." =
+	body(choices) : "Body" : -1 : "Which head it has. If you leave this key empty, it always has the Glasses head." =
 	[
 		-1 : "Random"
 		0 : "Glasses"
@@ -5849,7 +5873,7 @@
 
 @PointClass base(RenderFields, Angles, ModelScale, Colormap, EntityEffects) size(-16 -16 0, 16 16 72) studio("models/scientist.mdl") = monster_scientist_dead : "Dead Scientist"
 [
-	body(choices) : "Body" : -1 : "Which head it has. If left empty, it always has the Glasses head." =
+	body(choices) : "Body" : -1 : "Which head it has. If you leave this key empty, it always has the Glasses head." =
 	[
 		-1 : "Random"
 		0 : "Glasses"
@@ -5918,7 +5942,7 @@
 
 @PointClass base(Targetname, RenderFields, Angles, ModelScale) size(-14 -14 22, 14 14 72) studio("models/scientist.mdl") = monster_sitting_scientist : "Sitting Scientist: a seated scientist who talks; can't be hurt or used"
 [
-	classify(choices) : "Classification" : "" : "The side a trigger_sensor with a relationship filter sees it on. No monster sees it. If left empty or set to 0, it is Human military." =
+	classify(choices) : "Classification" : "" : "The side a trigger_sensor with a relationship filter sees it on. No monster sees it. If you leave this key empty or set it to 0, it is Human military." =
 	[
 		-1 : "None"
 		0 : "Default"
@@ -5946,7 +5970,7 @@
 	[
 		2 : "Gag" : 0
 	]
-	body(choices) : "Body" : -1 : "Which head it has. If left empty, it always has the Glasses head." =
+	body(choices) : "Body" : -1 : "Which head it has. If you leave this key empty, it always has the Glasses head." =
 	[
 		-1 : "Random"
 		0 : "Glasses"
@@ -6106,7 +6130,7 @@
 
 @PointClass base(Targetname, MonsterUnkillable, RenderFields, Angles, ModelScale, Skin) size(-8 -8 8, 8 8 8) studio("models/w_tripmine.mdl") = monster_tripmine : "Active Tripmine: place it on a wall, facing away from it; the beam goes out the way it faces"
 [
-	classify(choices) : "Classification" : "" : "The side it is on. A trigger_sensor with a relationship filter sees it on this side, and Feds and turrets that ignore friendly damage take none from its blast when they are its allies. If left empty or set to 0, it has no side." =
+	classify(choices) : "Classification" : "" : "The side it is on. A trigger_sensor with a relationship filter sees it on this side, and Feds and turrets that ignore friendly damage take none from its blast when they are its allies. If you leave this key empty or set it to 0, it has no side." =
 	[
 		0 : "Default"
 		1 : "Machine"
@@ -6153,7 +6177,7 @@
 		13 : "Got healed"
 	]
 	target(target_destination) : "Target" : : "Fired On when it switches on and when it dies, Off when it switches off."
-	maxsleep(string) : "Custom Search Time (before deactivate)" : "" : "Seconds it keeps searching after it lost its enemy, before it retires. If left empty or set to 0, it searches for 15 seconds."
+	maxsleep(string) : "Custom Search Time (before deactivate)" : "" : "Seconds it keeps searching after it lost its enemy, before it retires. If you leave this key empty or set it to 0, it searches for 15 seconds."
 	turnrate(integer) : "Custom Turning Rate (degrees per second)" : 0 : "How fast it starts turning, in degrees per second. Far off target, it speeds up to 10 times this. With 0, it is 30."
 	orientation(choices) : "Orientation" : 0 =
 	[
@@ -6199,7 +6223,7 @@
 		32 : "SquadLeader" : 0
 	]
 	netname(string) : "Squad Name"
-	weapons(choices) : "Weapons" : 1 : "The weapons it carries. If left empty or set to 0, it carries the MP5 and hand grenades, as with MP5 + HG." =
+	weapons(choices) : "Weapons" : 1 : "The weapons it carries. If you leave this key empty or set it to 0, it carries the MP5 and hand grenades, as with MP5 + HG." =
 	[
 		1 : "MP5"
 		3 : "MP5 + HG"
@@ -6226,7 +6250,7 @@
 		8 : "Saan Auto-Shotgun"
 		10 : "Saan Auto-Shotgun + HG"
 	]
-	Ff(choices) : "Children's Ignore Friendly Damage" : 0 : "With Yes, every Fed, Cop, Assassin, and turret from this maker ignores damage from its allies. If left empty, it is No." =
+	Ff(choices) : "Children's Ignore Friendly Damage" : 0 : "With Yes, every Fed, Cop, Assassin, and turret from this maker ignores damage from its allies. If you leave this key empty, it is No." =
 	[
 		0 : "No"
 		1 : "Yes"
@@ -6248,7 +6272,7 @@
 	]
 	childspawnflags(integer) : "Children's spawnflags" : 0 : "The spawnflags every child gets, as the sum of the monster's flag values."
 
-	monstertype(choices) : "Monster Type" : "monster_apache" : "The monster class it makes. If left empty, the maker is removed when the map starts. Rappelling Fed and Rappelling Fed Hunter make a rope spot, and firing the Children's Name sends a Fed down. Each spot counts as a live child for good, and the children's keys don't reach the Fed. While the map runs, it can only change to a class the map already loads, and never on a maker with # keys." =
+	monstertype(choices) : "Monster Type" : "monster_apache" : "Choose the monster to spawn. If you leave this key empty, the game removes the monstermaker. Rappelling Fed and Rappelling Fed Hunter create rope spots. Trigger Children's Name to send a Fed down. Each spot permanently counts as a live monster. Feds ignore child keys. During play, you can only switch to a loaded class, and only without # keys." =
 	[
 		"monster_apache" : "Apache"
 		"monster_barney" : "Cop"
@@ -6293,13 +6317,13 @@
 		1048576 : "Act out of PVS" : 0
 	]
 
-	monstercount(integer) : "Number of Monsters" : -1 : "How many monsters it makes in all, where -1 means no limit. The server setting mp_makermon scales this and Max live children. If left empty, there is no limit."
+	monstercount(integer) : "Number of Monsters" : -1 : "Sets the total number of monsters to spawn. Leave this key empty or set it to -1 for no limit. The server setting mp_makermon scales both this limit and Max live children."
 
 	body(integer) : "Children's body" : 0 : "The body every child gets. Feds and Zombie Grunts keep their own. With 0, each child keeps its own."
-	scale(string) : "Children's scale" : "" : "The model scale every child gets. If left empty, each child keeps its own size."
+	scale(string) : "Children's scale" : "" : "The model scale every child gets. If you leave this key empty, each child keeps its own size."
 
-	delay(string) : "Frequency" : "5" : "Seconds between two monsters, scaled by the server setting mp_speedmon. To make a new one only when the last one dies, set Max live children to 1. If left empty or set to 0, it makes them as fast as it can."
-	m_imaxlivechildren(integer) : "Max live children" : 5 : "It makes no new monster while this many of its monsters are alive, and 0 or less counts as 1. If left empty, there is no limit."
+	delay(string) : "Frequency" : "5" : "Sets the delay between spawns in seconds. The server setting mp_speedmon changes the spawn rate. Set Max live children to 1 to wait for each monster to die. If you leave this key empty or set it to 0, there is no delay between spawns."
+	m_imaxlivechildren(integer) : "Max live children" : 5 : "Sets how many monsters from this monstermaker can be alive at the same time. If you leave this key empty, there is no limit. Values of 0 or less count as 1."
 	spawnorigin(string) : "Spawn position [LP] (blank = here)" : "" : "Where each child appears: x y z, an entity name or !activator, worked out for each child."
 	face_position(string) : "Face position [LP]" : "" : "The point each child faces when it appears. *player is the nearest alive player."
 	warpball(target_destination) : "Warpball (an env_warpball)" : "" : "An env_warpball that plays where each child appears."
@@ -6309,8 +6333,8 @@
 		0 : "Default (Center)"
 		1 : "Center"
 	]
-	spawndelay(string) : "Delay before spawn" : "" : "Seconds between the warpball and the monster appearing. If left empty or set to 0, it appears at once."
-	delay_after_blocked(string) : "Delay after blocked" : "" : "Seconds before the next try when something stood on the spot. If left empty, it waits the Frequency."
+	spawndelay(string) : "Delay before spawn" : "" : "Sets the delay in seconds between the warpball and the monster appearing. If you leave this key empty or set it to 0, the monster appears immediately."
+	delay_after_blocked(string) : "Delay after blocked" : "" : "Sets how many seconds to wait before retrying a blocked spawn. If you leave this key empty, the delay is the same as Frequency."
 	target_activator(choices) : "Target's Activator" : 0 : "The activator that Target On Release gets." =
 	[
 		-1 : "Don't pass activator"
@@ -6321,7 +6345,7 @@
 	]
 	yawdeviation(integer) : "Max yaw deviation" : 0 : "Turns each child a random amount, up to this many degrees left or right."
 	trigger_on_death_notice(target_destination) : "Trigger on death notice" : "" : "Fired each time one of its children dies."
-	classify(choices) : "Children's classification" : "" : "The class every child fights as. If left empty or set to 0, each child keeps its own." =
+	classify(choices) : "Children's classification" : "" : "The class every child fights as. If you leave this key empty or set it to 0, each child keeps its own." =
 	[
 		-1 : "None"
 		0 : "Object default"
@@ -6459,14 +6483,14 @@
 // Makes the flashlight of the player who fires it flicker (On) or stop (Off).
 @PointClass base(Targetname) size(-8 -8 -8, 8 8 8) iconsprite("sprites/editor/player_flicker.spr") = player_flicker : "Player flashlight flicker" []
 
-// Gives, takes or sets an inventory item of the player who fires it (Shared: of the team's shared items, whoever or
-// whatever fires it). Taking an item that came from an item_pickup uses that pickup up: it is hidden until a round
-// restart (Shared: until a round start with Reset at round start on the item_pickup). Items given here have no
-// pickup: the player loses them on death, on leaving or at a round restart; for keys the team must not lose, use an
+// Gives, takes or sets an item in the activator's inventory. With Shared, it changes the team's inventory instead.
+// Taking an item from an item_pickup hides the pickup until the next round. A shared pickup stays hidden unless
+// you set Reset at round start on the item_pickup. Items given by player_inventory have no pickup. Players lose
+// personal items when they die, leave or restart the round. For keys the team needs to keep, use an
 // item_pickup or Shared.
 @PointClass base(Targetname) size(-8 -8 -8, 8 8 8) iconsprite("sprites/editor/player_inventory.spr") = player_inventory : "Player inventory (give / take / set an item)"
 [
-	item_name(string) : "Item name" : : "The item's name, up to 31 characters. If left empty, Remove or Set with a Count of 0 takes every item."
+	item_name(string) : "Item name" : : "The item's name, up to 31 characters. If you leave this key empty, Remove or Set with a Count of 0 takes every item."
 	item_icon(choices) : "HUD icon" : "inv_key" : "The icon from sprites/hud.txt that a new item gets." =
 	[
 		"inv_key" : "Key"
@@ -6500,8 +6524,8 @@
 	]
 ]
 
-// Fires Pass Target if the player who fires it has the inventory item, else Fail Target (Shared: if the team has it,
-// whoever or whatever fires it). As a master (e.g. of a door or button), it passes while that is so.
+// Fires Pass Target if the player has the item and Fail Target otherwise. With Shared, it checks the team's inventory
+// regardless of who triggered it. As a master, it allows the door or button to work while the item is held.
 @PointClass base(Targetname) size(-8 -8 -8, 8 8 8) iconsprite("sprites/editor/player_hasinventory.spr") = player_hasinventory : "Player has inventory item"
 [
 	item_name(string) : "Item name"
@@ -6543,7 +6567,7 @@
 @PointClass base(Scripted) size(-16 -16 0, 16 16 72) color(255 0 255) studio("models/editor/aiscripted_sequence.mdl") = aiscripted_sequence : "AI Scripted Sequence"
 [
 	m_iszPlay(string) : "Action Animation" : ""
-	m_iszIdle(string) : "Idle Animation" : "" : "The animation the monster plays from the moment it reaches the script until the script is triggered. With it, a named script takes its monster when the map starts. If left empty, a named script doesn't take its monster until it's triggered."
+	m_iszIdle(string) : "Idle Animation" : "" : "The animation the monster plays from the moment it reaches the script until the script is triggered. With it, a named script takes its monster when the map starts. If you leave this key empty, a named script doesn't take its monster until it's triggered."
 	m_iFinishSchedule(choices) : "AI Schedule when done" : 0 =
 	[
 		0 : "Default AI"
@@ -6600,9 +6624,9 @@
 	]
 	sentence(string) : "Sentence Name" : ""
 	entity(string) : "Speaker Type"
-	duration(string) : "Sentence Time" : "3" : "Seconds the speaker counts as talking, and the next sentence can start after this time plus Delay Before Refire. If left empty, the speaker stops counting as talking as soon as it starts."
-	radius(integer) : "Search Radius" : 512 : "When Speaker Type is a class name, how far from this entity the speaker is looked for, and the listener too unless Listener search radius is set. If left empty, a speaker given by class name is never found, and neither is a listener given by class name unless Listener search radius is set."
-	refire(string) : "Delay Before Refire" : "3" : "Seconds after Sentence Time before it can be spoken again. If left empty, it can be spoken again as soon as Sentence Time is over."
+	duration(string) : "Sentence Time" : "3" : "Seconds the speaker counts as talking, and the next sentence can start after this time plus Delay Before Refire. If you leave this key empty, the speaker stops counting as talking as soon as it starts."
+	radius(integer) : "Search Radius" : 512 : "When Speaker Type is a class name, how far from this entity the speaker is looked for, and the listener too unless Listener search radius is set. If you leave this key empty, a speaker given by class name is never found, and neither is a listener given by class name unless Listener search radius is set."
+	refire(string) : "Delay Before Refire" : "3" : "Seconds after Sentence Time before it can be spoken again. If you leave this key empty, it can be spoken again as soon as Sentence Time is over."
 	listener(string) : "Listener Type"
 	volume(string) : "Volume 0-10" : "10"
 	attenuation(choices) : "Sound Radius" : 0 =
@@ -6622,21 +6646,21 @@
 	]
 	fire_after(target_destination) : "Fire after speaking" : "" : "Fired Sentence Time seconds after the sentence starts, plus Delay before fire after."
 	fire_after_delay(string) : "Delay before fire after" : "" : "Seconds to wait after the sentence before Fire after speaking."
-	listener_radius(string) : "Listener search radius" : "" : "How far the listener is looked for. If left empty or set to 0, it uses the Search Radius."
+	listener_radius(string) : "Listener search radius" : "" : "How far the listener is looked for. If you leave this key empty or set it to 0, it uses the Search Radius."
 	allow_use(choices) : "Allow use" : 0 : "With Yes, players can use the speaker while it says this sentence." =
 	[
 		0 : "No"
 		1 : "Yes"
 	]
-	search_origin(string) : "Search origin [LP]" : "" : "Where the speaker is looked for when Speaker Type is a class name. If left empty, it is looked for around this entity."
+	search_origin(string) : "Search origin [LP]" : "" : "Where the speaker is looked for when Speaker Type is a class name. If you leave this key empty, it is looked for around this entity."
 ]
 
 // A scripted_sequence whose monster performs an action (attack, reload, jump) at a target.
 @PointClass base(Scripted) size(-16 -16 0, 16 16 72) color(255 0 255) iconsprite("sprites/editor/scripted_action.spr") = scripted_action : "Scripted Action"
 [
 	m_iszAttack(string) : "Entity to attack (blank = this; name, !activator or classname)"
-	m_iszIdle(string) : "Idle Animation" : "" : "The animation the monster plays while it waits at the script for the trigger. With it, a named script takes its monster when the map starts. If left empty, a named script doesn't take its monster until it's triggered."
-	m_fAction(choices) : "Action to perform" : 0 : "Most monsters have only some of these actions. If the monster doesn't have the action, the script ends at once." =
+	m_iszIdle(string) : "Idle Animation" : "" : "The animation the monster plays while it waits at the script for the trigger. With it, a named script takes its monster when the map starts. If you leave this key empty, a named script doesn't take its monster until it's triggered."
+	m_fAction(choices) : "Action to perform" : 0 : "Choose an action the monster can perform. If the monster can't perform it, the script ends immediately, just as it does with No action." =
 	[
 		0 : "Ranged Attack"
 		1 : "Ranged Attack 2"
@@ -6711,7 +6735,7 @@
 @PointClass base(Targetname, Angles) size(-16 -16 -16, 16 16 16) color(255 0 255) iconsprite("sprites/editor/scripted_tanksequence.spr") = scripted_tanksequence : "Scripted Tank Sequence"
 [
 	m_iszEntity(target_destination) : "Tank to affect"
-	m_iTurn(choices) : "Turn to" : 2 : "How the tank turns during the sequence. If left empty, it doesn't turn, as with Don't turn." =
+	m_iTurn(choices) : "Turn to" : 2 : "How the tank turns during the sequence. If you leave this key empty, it doesn't turn, as with Don't turn." =
 	[
 		0 : "Don't turn"
 		1 : "Match sequence angle"
@@ -6719,14 +6743,14 @@
 		3 : "Face enemy"
 	]
 	m_iszEnemy(string) : "Enemy to face (name, !activator or classname)"
-	m_iShoot(choices) : "Fire gun" : 1 : "When the tank fires during the sequence. If left empty, it doesn't fire, as with Don't fire." =
+	m_iShoot(choices) : "Fire gun" : 1 : "When the tank fires during the sequence. If you leave this key empty, it doesn't fire, as with Don't fire." =
 	[
 		0 : "Don't fire"
 		1 : "Once (at end)"
 		2 : "Constantly"
 		3 : "While facing target"
 	]
-	m_iUntil(choices) : "Halt condition" : 1 : "What ends the sequence by itself and fires Trigger on halt. With None, only a trigger or the Time limit ends it. If left empty, it works like None." =
+	m_iUntil(choices) : "Halt condition" : 1 : "What ends the sequence by itself and fires Trigger on halt. With None, only a trigger or the Time limit ends it. If you leave this key empty, it works like None." =
 	[
 		0 : "None"
 		1 : "Tank faces target"
@@ -6894,8 +6918,8 @@
 
 @PointClass base(Targetname, Targetx, MoveWith) studio("models/editor/trigger_camera.mdl") = trigger_camera : "Trigger Camera"
 [
-	target(target_destination) : "Look target" : : "What the camera looks at: the first entity with this name. It also fires when the camera ends, unless Don't fire look target is set. If left empty without Follow Player, the camera does nothing."
-	wait(integer) : "Hold time" : 10 : "Seconds the camera keeps the player's view. Ignore Hold Time ignores it. If left empty or set to 0, the view ends at once."
+	target(target_destination) : "Look target" : : "The camera looks at the first entity with this name and triggers it when the camera stops unless you set Don't fire look target. If you leave this key empty, the camera needs Follow Player to work."
+	wait(integer) : "Hold time" : 10 : "Sets how many seconds the player sees the camera's view. If you leave this key empty or set it to 0, the view ends immediately. With Ignore Hold Time, the camera runs until you turn it off."
 	moveto(string) : "Path Corner"
 	movement_continuation(choices) : "Movement continuation" : 0 : "What the camera does with its path when it's used again. With Move to path start and continue, it flies from where it is into the start of its path. With Restart from initial position, it jumps back to where it was when it was first used. With Continue movement from last position, it flies on to the path corner it was heading for." =
 	[
@@ -6923,7 +6947,7 @@
 	speed(string) : "Initial Speed" : "0"
 	acceleration(string) : "Acceleration units/sec^2" : "500"
 	deceleration(string) : "Stop Deceleration units/sec^2" : "500"
-	turnspeed(string) : "Camera Rotation Speed" : "40" : "How fast the camera turns to its target. Instant Follow Turn ignores it. If left empty or set to 0, it turns at 40."
+	turnspeed(string) : "Camera Rotation Speed" : "40" : "How fast the camera turns to its target. Instant Follow Turn ignores it. If you leave this key empty or set it to 0, it turns at 40."
 	stop_by_player_input(choices) : "Stop by player input" : 0 : "With USE input, the player can end the camera with the use key." =
 	[
 		0 : "No"
@@ -6935,7 +6959,7 @@
 // Plays a CD track (or stops the music) for every player, once: then it removes itself.
 @SolidClass base(Targetname) = trigger_cdaudio : "Trigger CD Audio"
 [
-	health(choices) : "Track #" : -1 : "The track every player hears. It plays once, then the entity removes itself. If left empty, no track plays." =
+	health(choices) : "Track #" : -1 : "The track every player hears. It plays once, then the entity removes itself. If you leave this key empty, no track plays." =
 	[
 		-1 : "Stop"
 		1 : "Track 1"
@@ -6996,7 +7020,7 @@
 	]
 ]
 
-// An alias with several names at once: add one key per name (SmartEdit off), the name as the key; the value is the
+// With SmartEdit off, add one key for each target name. Use the target name as the key and set its value to the
 // weight (Choose one) or the percent chance (% chance for each).
 @PointClass base(Targetname) color(180 120 255) iconsprite("sprites/editor/multi_alias.spr") = multi_alias : "Multi-target alias"
 [
@@ -7042,7 +7066,7 @@
 @PointClass base(Targetname) iconsprite("sprites/editor/trigger_changeparent.spr") = trigger_changeparent : "Trigger Change Parent"
 [
 	target(target_destination) : "Entity to re-parent" : "" : "Every entity with this name gets the new parent."
-	m_iszNewParent(target_destination) : "New parent" : "" : "The new parent's name, or name.N for attachment N of a studio model. If left empty, the entities lose their parent and stay where they are."
+	m_iszNewParent(target_destination) : "New parent" : "" : "The new parent's name, or name.N for attachment N of a studio model. If you leave this key empty, the entities lose their parent and stay where they are."
 ]
 
 @SolidClass base(Targetname, Targetx, Master) = trigger_counter : "Trigger counter"
@@ -7055,8 +7079,8 @@
 	count(integer) : "Count before activation" : 2 : "Fires its target after this many triggers. game_counter has more options."
 ]
 
-// A player touching it gets its gravity (players only). Fired by name: On turns it on, Off turns it off, Toggle
-// toggles. Reset on leave: the gravity goes back to 1 when the player leaves the brush, dies or turns spectator,
+// Only players who touch the brush get its gravity. Trigger it by name to turn it on or off.
+// With Reset on leave, gravity returns to 1 when the player leaves the brush, dies or starts spectating,
 // or when the trigger is turned off or removed while the player is inside.
 @SolidClass base(Targetname, Master) = trigger_gravity : "Trigger Gravity"
 [
@@ -7065,7 +7089,7 @@
 		2 : "Start Off" : 0
 		4 : "Reset on leave" : 0
 	]
-	gravity(string) : "Gravity Multiplier (1.0 default)" : "1.0" : "A multiplier of sv_gravity: 0.5 is half, 2 is double and 0.01 almost none. If left empty or set to 0, gravity is normal. Without Reset on leave, a player keeps it after leaving, until they touch another trigger_gravity or respawn."
+	gravity(string) : "Gravity Multiplier (1.0 default)" : "1.0" : "A multiplier of sv_gravity: 0.5 is half, 2 is double and 0.01 almost none. If you leave this key empty or set it to 0, gravity is normal. Without Reset on leave, a player keeps it after leaving, until they touch another trigger_gravity or respawn."
 ]
 
 @SolidClass base(Targetname, Targetx, Master, MoveWith) = trigger_hurt : "Trigger player hurt"
@@ -7082,9 +7106,9 @@
 		256 : "Ignore Armor" : 0
 		512 : "No Camera Punch" : 0
 	]
-	dmg(integer) : "Damage" : 10 : "Damage per second, dealt as half of it every 0.5 seconds, or all of it with Full dmg every 0.5 seconds. A negative number heals. If left empty, it does no damage."
+	dmg(integer) : "Damage" : 10 : "Damage per second, dealt as half of it every 0.5 seconds, or all of it with Full dmg every 0.5 seconds. A negative number heals. If you leave this key empty, it does no damage."
 	untouchable_ent_name(string) : "Untouchable entity name" : "" : "Nothing with this class name or name gets hurt."
-	min_health(string) : "Minimum health threshold" : "" : "Damage never takes health below this. If left empty or set to 0, there is no minimum."
+	min_health(string) : "Minimum health threshold" : "" : "Damage never takes health below this. If you leave this key empty or set it to 0, there is no minimum."
 	gib_policy(choices) : "Gibbing policy" : 0 : "What happens to a body killed by this trigger." =
 	[
 		0 : "Default"
@@ -7116,7 +7140,7 @@
 		2097152 : "SLOWBURN"
 		4194304 : "SLOWFREEZE"
 	]
-	m_iObeyTriggerMode(choices) : "Obey Trigger Mode" : 0 : "With No, any trigger turns it on or off. With Yes, On turns it on, Off turns it off and Toggle toggles it." =
+	m_iObeyTriggerMode(choices) : "Obey Trigger Mode" : 0 : "With No, every trigger reverses the current state. With Yes, the entity ignores On when already on and Off when already off. Toggle and Set reverse the current state." =
 	[
 		0 : "No (always toggle)"
 		1 : "Yes"
@@ -7169,8 +7193,8 @@
 		1 : "Always gib"
 		2 : "Never gib"
 	]
-	delay(string) : "Delay (Constant only)" : "1" : "Seconds between two hurts while it is on. If left empty or set to 0, it hurts every 0.1 seconds."
-	min_health(string) : "Minimum health" : : "Damage never takes health below this. If left empty or set to 0, there is no minimum."
+	delay(string) : "Delay (Constant only)" : "1" : "Seconds between two hurts while it is on. If you leave this key empty or set it to 0, it hurts every 0.1 seconds."
+	min_health(string) : "Minimum health" : : "Damage never takes health below this. If you leave this key empty or set it to 0, there is no minimum."
 	armordmg(string) : "Armor damage" : : "With Do armor damage, the armor taken from a player each time, down to 0. A negative number gives armor, up to 100."
 ]
 
@@ -7239,7 +7263,7 @@
 [
 	speed(integer) : "Jump Speed" : 200 : "How fast the monster is thrown in the trigger's direction. With 0, it is 200."
 	height(integer) : "Jump Height" : 150 : "Upward speed added to the throw. With 0, it is 150."
-	m_iObeyTriggerMode(choices) : "Obey Trigger Mode" : 0 : "A named one starts off. With No, any trigger turns it on or off. With Yes, On turns it on, Off turns it off and Toggle toggles it." =
+	m_iObeyTriggerMode(choices) : "Obey Trigger Mode" : 0 : "A named trigger_monsterjump starts off. With No, every trigger reverses the current state. With Yes, the entity ignores On when already on and Off when already off. Toggle and Set reverse the current state." =
 	[
 		0 : "No (always toggle)"
 		1 : "Yes"
@@ -7248,7 +7272,7 @@
 
 @SolidClass base(Trigger) = trigger_multiple : "Trigger: Activate multiple"
 [
-	wait(integer) : "Delay before reset" : 10 : "Seconds before it can fire again. A negative number makes it fire once and then remove itself. If left empty or set to 0, it can fire again after 0.2 seconds."
+	wait(integer) : "Delay before reset" : 10 : "Seconds before it can fire again. A negative number makes it fire once and then remove itself. If you leave this key empty or set it to 0, it can fire again after 0.2 seconds."
 	noise(sound) : "Sound to play" : "" : "Played at the trigger each time it fires."
 	spawnflags(flags) =
 	[
@@ -7290,10 +7314,10 @@
 		8 : "No clients" : 0
 		16 : "No monsters" : 0
 	]
-	speed(integer) : "Speed of push" : 40 : "How fast it pushes, in units per second. If left empty or set to 0, it pushes at 100 units per second."
+	speed(integer) : "Speed of push" : 40 : "How fast it pushes, in units per second. If you leave this key empty or set it to 0, it pushes at 100 units per second."
 	m_iszPushSpeed(string) : "Speed factor [LR]" : "" : "Multiplies the push for each toucher, and !activator is the toucher."
 	m_iszPushVel(string) : "Push direction [LV] (blank = angles)" : "" : "A push direction that replaces the angles, times Speed of push."
-	m_iObeyTriggerMode(choices) : "Obey Trigger Mode" : 0 : "With No, any trigger turns it on or off. With Yes, On turns it on, Off turns it off and Toggle toggles it." =
+	m_iObeyTriggerMode(choices) : "Obey Trigger Mode" : 0 : "With No, every trigger reverses the current state. With Yes, the entity ignores On when already on and Off when already off. Toggle and Set reverse the current state." =
 	[
 		0 : "No (always toggle)"
 		1 : "Yes"
@@ -7323,7 +7347,7 @@
 // A player falling through it takes no fall damage on landing.
 @SolidClass base(Targetname, Master) = trigger_safe_fall : "Trigger Safe Fall (no fall damage)" []
 
-// Runs an entry of the map's sequence file, sequences/<map name>.seq, or of sequences/global.seq: timed lines that fire targets,
+// Runs an entry from sequences/<map name>.seq or sequences/global.seq. The entry can fire targets,
 // show HUD text and play sounds. On or Toggle starts it over, Off stops it.
 @PointClass base(Targetname) color(180 120 255) iconsprite("sprites/editor/trigger_sequence.spr") = trigger_sequence : "Trigger Sequence (sequences/<map>.seq)"
 [
@@ -7336,7 +7360,7 @@
 
 @SolidClass base(Targetname, Target, Master) = trigger_teleport : "Trigger teleport"
 [
-	target(target_destination) : "Target" : "" : "The info_teleport_destination it sends anything that touches it to. If left empty, it does nothing."
+	target(target_destination) : "Target" : "" : "The info_teleport_destination it sends anything that touches it to. If you leave this key empty, it does nothing."
 	message(target_destination) : "Landmark (seamless)" : "" : "A point entity in the trigger for a seamless teleport: the toucher keeps its place relative to Target, its speed and its view."
 	spawnflags(flags) =
 	[
@@ -7355,7 +7379,7 @@
 	]
 ]
 
-// Changes the speed of a moving func_tracktrain, at once or step by step over a time. A stopped train stays stopped.
+// Changes a moving func_tracktrain's speed immediately or gradually over the time you set. A stopped train stays stopped.
 @PointClass base(Targetname) size(-8 -8 -8, 8 8 8) iconsprite("sprites/editor/train_setspeed.spr") = train_setspeed : "Set Track Train Speed"
 [
 	train(target_destination) : "Track train"

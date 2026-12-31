@@ -36,7 +36,7 @@ bool IsMovie(int slot);
 //! (screens showing the same file at the same frame share one; without a decode thread at most maxDecodes, the
 //! nearest, run on the main thread). Once a frame per screen.
 void UpdatePictures(const int *slots, int count, int maxDecodes);
-//! HUD_Shutdown: stops the decode thread.
+//! HUD_Shutdown: stops the decode threads and the sound's (after Video_Shutdown).
 void Shutdown();
 //! WorldScreen_Frame, once a frame: the sound of every movie screen, from where it is (center).
 void Frame(const float centers[][3], const bool active[], int count);

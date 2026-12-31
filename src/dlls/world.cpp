@@ -49,6 +49,7 @@ extern CBaseEntity				*g_pLastSpawn;
 extern void GlobalMp3_Reset( void );	// sound.cpp
 extern void Limitator_ResetForMap( void );	// SBO 2.0: limitator.cpp
 extern void GuideMonsterTargets_Reset( void );	// guide_monsters.cpp
+extern void MonsterClip_Reset( void );	// monsters.cpp
 DLL_GLOBAL edict_t				*g_pBodyQueueHead;
 DLL_GLOBAL string_t				g_iszChapterTitle;	// SBO 2.0: worldspawn "chaptertitle" (CBasePlayer::UpdateClientData)
 CGlobalState					gGlobalState;
@@ -544,6 +545,7 @@ void CWorld :: Precache( void )
 	WaterHit_Reset();		// SBO 2.1: this map's water brushes are looked up on the first shot (water_hit.cpp)
 	Inventory_MapStart();	// SBO 2.0 inventory: a new map starts with no items held anywhere
 	UTIL_PrecachedClasses_Reset();	// SBO 2.1: filled again by this map's precaches and entities (util.h)
+	MonsterClip_Reset();	// SBO: no func_monsterclip with "All monsters" yet (monsters.cpp)
 
 	// SBO 2.1 (Half-Life Unified SDK, game_end): each map starts with an empty global state table. The engine clears it
 	// only on "map", not on "changelevel", so an entity with a "globalname" that was removed (a broken func_breakable)

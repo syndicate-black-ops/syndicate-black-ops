@@ -13,8 +13,10 @@
 // (the screen was not looked at, a late joiner, a loop wrap), the decoder seeks to the keyframe before the clock and
 // decodes from there (CVideoDecoder::SeekTo). Without a worker thread the job runs at once.
 //
-// Sound: one SDL2 device for every movie screen (video/video_audio.cpp: VideoAudio_OpenDevice), 44100 Hz stereo,
-// kept MIX_AHEAD seconds ahead. Each audible screen adds its Vorbis sound (the video's track or its sound file),
+// Sound: one SDL2 output for every movie screen (video/video_audio.cpp: VIDEOAUDIO_SCREENS), 44100 Hz stereo,
+// kept MIX_AHEAD seconds ahead. A thread opens it when the map's first movie with sound arrives (while the player
+// joins); until it is open the movies play without sound, which then starts where the clock is. It stays open for the
+// next maps. Each audible screen adds its Vorbis sound (the video's track or its sound file),
 // resampled to 44100 (nearest), with a gain: volume (0..10, "health" as ambient_generic's) x linear falloff to
 // zero at the radius x the engine's "volume"; left / right from the direction to the screen against the view's right
 // vector. Flag WSCREEN_FLAG_SOUND2D: the same gain everywhere, no falloff or panning; WSCREEN_FLAG_NOSOUND: none.
@@ -114,7 +116,9 @@ Worker *s_pWorker = nullptr;
 bool s_bNoWorker = false;          // no thread could start: jobs run on the main thread
 
 int s_iFrame = 0;                  // WorldScreen_Frame counter (one picture update per screen per frame)
-unsigned int s_iDevice = 0;        // the mixer's SDL2 device
+bool s_bSoundAsked = false;        // this map has asked for the sound output: a failure is tried again on the next map
+bool s_bSoundAgain = false;        // this map has asked for a new one in place of a lost one
+bool s_bSoundNews = false;         // the outcome is not in the console yet
 bool s_bWarnedNoDevice = false;
 
 int LoadFile(const char *path)
@@ -315,6 +319,40 @@ void Upload(int slot)
 	m.uploadFrame = s_iFrame;
 }
 
+// A movie with sound is there: the sound output, opened by its thread. Once a map
+void AskForSound()
+{
+	if (s_bSoundAsked)
+		return;
+	s_bSoundAsked = true;
+	const int state = VideoAudio_State(VIDEOAUDIO_SCREENS);
+	if (state == VIDEOAUDIO_OPEN || state == VIDEOAUDIO_OPENING)
+		return;
+	s_bSoundNews = true;
+	VideoAudio_Open(VIDEOAUDIO_SCREENS, MIX_RATE);
+}
+
+// The sound output can be used now. Says once what became of the request.
+bool SoundReady()
+{
+	const int state = VideoAudio_State(VIDEOAUDIO_SCREENS);
+	if (state == VIDEOAUDIO_OPENING)
+		return false;
+	if (s_bSoundNews)
+	{
+		s_bSoundNews = false;
+		if (state == VIDEOAUDIO_OPEN)
+			worldscreen::DebugPrintf("worldscreen: sound output open after %d ms (in the background)\n",
+			    VideoAudio_OpenTime(VIDEOAUDIO_SCREENS));
+		else if (!s_bWarnedNoDevice)
+		{
+			worldscreen::Printf("worldscreen: no sound device for the movie screens: %s\n", VideoAudio_Error(VIDEOAUDIO_SCREENS));
+			s_bWarnedNoDevice = true;
+		}
+	}
+	return state == VIDEOAUDIO_OPEN;
+}
+
 float VolumeCvar()
 {
 	float v = gEngfuncs.pfnGetCvarFloat("volume");
@@ -374,6 +412,8 @@ bool Define(int slot, const char *movie, float elapsed, int flags, int volume, i
 	m.radius = radius < 1 ? 1 : radius;
 	m.start = gEngfuncs.GetClientTime() - (elapsed > 0 ? elapsed : 0);
 	m.audioSynced = false;
+	if (!(flags & WSCREEN_FLAG_NOSOUND) && m.dec->AudioRate())
+		AskForSound();
 	wide = m.dec->Width();
 	tall = m.dec->Height();
 	worldscreen::DebugPrintf("worldscreen: screen %d plays %s (%dx%d, %.2f fps, %.1f s, %s%s), at %.1f s\n", slot, path, wide,
@@ -419,11 +459,8 @@ void RemoveAll()
 {
 	for (int i = 0; i < WORLDSCREEN_MAX; i++)
 		Remove(i);
-	if (s_iDevice)
-	{
-		VideoAudio_CloseDevice(s_iDevice);
-		s_iDevice = 0;
-	}
+	VideoAudio_Clear(VIDEOAUDIO_SCREENS); // nothing of the last map's sound in the next one; the output stays open
+	s_bSoundAsked = s_bSoundAgain = false;
 }
 
 bool IsMovie(int slot)
@@ -574,11 +611,14 @@ void Shutdown()
 		delete s_pWorker;
 		s_pWorker = nullptr;
 	}
+	VideoAudio_Shutdown(); // game_playvideo's output too: HUD_Shutdown has stopped its video before
+	s_bSoundAsked = s_bSoundAgain = s_bSoundNews = false;
 }
 
 void Frame(const float centers[][3], const bool active[], int count)
 {
 	s_iFrame++;
+	const bool ready = SoundReady();
 
 	// the screens that can be heard now
 	float forward[3], right[3], up[3];
@@ -623,19 +663,23 @@ void Frame(const float centers[][3], const bool active[], int count)
 
 	if (!any)
 		return;
-	if (!s_iDevice)
+	if (!ready)
 	{
-		s_iDevice = VideoAudio_OpenDevice(MIX_RATE);
-		if (!s_iDevice)
+		AskForSound();
+		return; // no sound until it is open; it then seeks to the clock (AUDIO_SLACK)
+	}
+	if (VideoAudio_IsLost(VIDEOAUDIO_SCREENS))
+	{
+		if (!s_bSoundAgain)
 		{
-			if (!s_bWarnedNoDevice)
-				worldscreen::Printf("worldscreen: no sound device for the movie screens: %s\n", VideoAudio_Error());
-			s_bWarnedNoDevice = true;
-			return;
+			s_bSoundAgain = s_bSoundNews = true;
+			worldscreen::DebugPrintf("worldscreen: the sound output is lost, opening it again\n");
+			VideoAudio_Open(VIDEOAUDIO_SCREENS, MIX_RATE, true);
 		}
+		return;
 	}
 
-	const int queued = VideoAudio_DeviceQueued(s_iDevice);
+	const int queued = VideoAudio_Queued(VIDEOAUDIO_SCREENS);
 	int n = (int)(MIX_RATE * MIX_AHEAD) - queued;
 	if (n < 256)
 		return;
@@ -694,7 +738,7 @@ void Frame(const float centers[][3], const bool active[], int count)
 	static short out[MIX_MAX * 2];
 	for (int k = 0; k < n * 2; k++)
 		out[k] = (short)(mix[k] > 32767 ? 32767 : (mix[k] < -32768 ? -32768 : mix[k]));
-	VideoAudio_DeviceQueue(s_iDevice, out, n);
+	VideoAudio_Queue(VIDEOAUDIO_SCREENS, out, n);
 }
 
 void PrintStatus()
@@ -714,7 +758,8 @@ void PrintStatus()
 			snprintf(from, sizeof(from), ", drawn with screen %d's texture", shown);
 		worldscreen::Printf("  movie %d: %s %s at %.2f / %.2f s%s, picture %.2f s, %d pictures, %d seeks, sound %d seeks%s%s\n",
 		    i, m.name, Active(m) ? "playing" : "stopped", t, m.duration, ended ? " (ended)" : "", m.pictureTime,
-		    m.decodes, m.seeks, m.audioSeeks, s_iDevice ? "" : " (no device open)", from);
+		    m.decodes, m.seeks, m.audioSeeks,
+		    VideoAudio_State(VIDEOAUDIO_SCREENS) == VIDEOAUDIO_OPEN ? "" : " (no device open)", from);
 	}
 }
 } // namespace wsvideo

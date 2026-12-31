@@ -17,6 +17,10 @@
 //  The entity itself is not sent to the clients (no model, EF_NODRAW).
 // New keys (written for SBO; the idea from XDM's env_rendersystem): "target", an entity the effect moves with,
 // and "attachment", one of that model's attachment points. Spawn Use copies are one-shot client systems.
+//
+// SBO 2.4.3 func_particlevolume: the same in a brush. The main type sprays at random places inside the brush, which the
+// clients find in the map's own brush model. The same message, with the model and "density" (the spray rate's
+// factor). It follows a parent as any movewith child (docs/MOVEWITH.md), not with "target".
 //=========================================================
 
 #include	"extdll.h"
@@ -25,8 +29,11 @@
 #include	"player.h"
 #include	"aurora_shared.h"
 #include	"client_sendqueue.h"
+#include	"movewith.h"
+#include	"movewith_shared.h"
 
 #include	<string.h>
+#include	<stdlib.h>
 
 extern int gmsgAurora;
 
@@ -43,30 +50,59 @@ extern int gmsgAurora;
 static float s_flBroadcastStart = -1;
 static int s_iBroadcastBytes = 0;
 
-class CEnvParticle : public CPointEntity
+// where the clients draw the effect from
+struct particle_place_t
+{
+	BOOL	bHidden;		// it follows an entity that isn't there
+	Vector	vecOrigin;		// in the world, or in the frame of iParent
+	Vector	vecAngles;
+	int		iParent;		// entity index, 0 = none
+	int		iAttachment;	// of iParent, 0 .. 3, -1 = its origin
+};
+
+// what both entities have: the script and its downloads, on and off, the state sent to the clients
+class CParticleBase : public CPointEntity
 {
 public:
 	void Spawn( void );
 	void Precache( void );
-	void KeyValue( KeyValueData *pkvd );
 	void Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
 	void Think( void );
 	void UpdateOnRemove( void );
 
-	void ResolveTarget( BOOL bFirst );	// finds "target"; bFirst: measures the offset from it
 	BOOL IsValid( void ) const { return m_bValid; }
 	int MessageSize( void ) const;
 	void WriteState( int iDest, edict_t *pClient );
 
-private:
+protected:
 	void StateChanged( void );
-	void SpawnCopy( CBaseEntity *pActivator );
-	void PrecacheScript( void );
+	virtual void GetPlace( particle_place_t &place ) = 0;
+	virtual int Density( void ) const { return 0; }		// * AURORA_DENSITY_UNIT; 0: not a volume
+	const char *Script( void ) const;
 
-	BOOL m_bValid;			// a usable script name
+	BOOL m_bValid;			// a usable script name, and a volume has its brush
 	BOOL m_bOn;
 	BOOL m_bDirty;			// a state change not sent yet
 	float m_flNextSend;
+	string_t m_iszScript;	// the last usable "message"
+
+private:
+	void PrecacheScript( void );
+};
+
+class CEnvParticle : public CParticleBase
+{
+public:
+	void Spawn( void );
+	void KeyValue( KeyValueData *pkvd );
+	void Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
+	void Think( void );
+
+	void ResolveTarget( BOOL bFirst );	// finds "target"; bFirst: measures the offset from it
+
+private:
+	void GetPlace( particle_place_t &place );
+	void SpawnCopy( CBaseEntity *pActivator );
 
 	int m_iAttachment;		// "attachment" (0 .. 3), -1 = the target's origin
 	BOOL m_bAttachmentKey;	// the key was given (a missing key reads as 0, the first attachment, otherwise)
@@ -101,6 +137,19 @@ void CEnvParticle::KeyValue( KeyValueData *pkvd )
 		CPointEntity::KeyValue( pkvd );
 }
 
+static BOOL Particle_ValidScript( const char *szScript )
+{
+	return szScript[0] && strlen( szScript ) < AURORA_MAX_SCRIPT && !strstr( szScript, ".." )
+		&& szScript[0] != '/' && szScript[0] != '\\' && !strchr( szScript, ':' );
+}
+
+// "message", or the last usable one when trigger_changevalue wrote a name that isn't: it would not fit in the message
+const char *CParticleBase::Script( void ) const
+{
+	const char *szScript = STRING( pev->message );
+	return Particle_ValidScript( szScript ) ? szScript : STRING( m_iszScript );
+}
+
 void CEnvParticle::Spawn( void )
 {
 	// "attachment": 0 .. 3, the model's attachment as model viewers number them; -1 or no key: the target's origin
@@ -108,21 +157,26 @@ void CEnvParticle::Spawn( void )
 		m_iAttachment = -1;
 	else if ( m_iAttachment < -1 || m_iAttachment > 3 )
 	{
-		ALERT( at_console, "env_particle \"%s\": attachment %d, only 0 to 3 (or -1, none) exist\n", STRING( pev->targetname ), m_iAttachment );
+		ALERT( at_console, "%s \"%s\": attachment %d, only 0 to 3 (or -1, none) exist\n", STRING( pev->classname ), STRING( pev->targetname ), m_iAttachment );
 		m_iAttachment = -1;
 	}
 
+	CParticleBase::Spawn();
+}
+
+void CParticleBase::Spawn( void )
+{
 	pev->solid = SOLID_NOT;
 	pev->movetype = MOVETYPE_NONE;
 	pev->effects |= EF_NODRAW;		// the client draws it from the Aurora message; the entity is never sent
 	UTIL_SetOrigin( pev, pev->origin );
 
-	const char *szScript = STRING( pev->message );
-	m_bValid = szScript[0] && strlen( szScript ) < AURORA_MAX_SCRIPT && !strstr( szScript, ".." )
-		&& szScript[0] != '/' && szScript[0] != '\\' && !strchr( szScript, ':' );
+	m_bValid = Particle_ValidScript( STRING( pev->message ) );
 	if ( !m_bValid )
-		ALERT( at_console, "env_particle \"%s\": no usable particle script (\"message\", e.g. aurora/smoke.aur, at most %d characters)\n",
-			STRING( pev->targetname ), AURORA_MAX_SCRIPT - 1 );
+		ALERT( at_console, "%s \"%s\": no usable particle script (\"message\", e.g. aurora/smoke.aur, at most %d characters)\n",
+			STRING( pev->classname ), STRING( pev->targetname ), AURORA_MAX_SCRIPT - 1 );
+	else
+		m_iszScript = pev->message;
 
 	// Spirit: the "Start On" flag counts only with a name; without one nothing can switch it on. With Spawn Use the
 	// entity's own effect follows the same rule (Spirit: its Use makes copies and never switches it).
@@ -133,7 +187,7 @@ void CEnvParticle::Spawn( void )
 
 // The script and its sprites go in the download list (sv_allowdownload / sv_downloadurl), like env_tutor's icon.
 // The client loads them itself (COM_LoadFile, SPR_Load); nothing here is a model precache.
-void CEnvParticle::PrecacheScript( void )
+void CParticleBase::PrecacheScript( void )
 {
 	const char *szScript = STRING( pev->message );
 
@@ -141,7 +195,7 @@ void CEnvParticle::PrecacheScript( void )
 	char *pFile = (char *)LOAD_FILE_FOR_ME( (char *)szScript, &iLength );
 	if ( !pFile )
 	{
-		ALERT( at_console, "env_particle \"%s\": particle script %s not found\n", STRING( pev->targetname ), szScript );
+		ALERT( at_console, "%s \"%s\": particle script %s not found\n", STRING( pev->classname ), STRING( pev->targetname ), szScript );
 		return;
 	}
 
@@ -204,7 +258,7 @@ void CEnvParticle::PrecacheScript( void )
 					PRECACHE_GENERIC( (char *)STRING( ALLOC_STRING( szToken ) ) );
 			}
 			else
-				ALERT( at_console, "env_particle \"%s\": %s: sprite %s not found\n", STRING( pev->targetname ), szScript, szToken );
+				ALERT( at_console, "%s \"%s\": %s: sprite %s not found\n", STRING( pev->classname ), STRING( pev->targetname ), szScript, szToken );
 		}
 		else if ( !stricmp( szToken, "sprite" ) )
 		{
@@ -215,7 +269,7 @@ void CEnvParticle::PrecacheScript( void )
 	FREE_FILE( pFile );
 }
 
-void CEnvParticle::Precache( void )
+void CParticleBase::Precache( void )
 {
 	if ( m_bValid )
 		PrecacheScript();
@@ -268,46 +322,62 @@ void CEnvParticle::ResolveTarget( BOOL bFirst )
 	m_vecAngleOffset = pev->angles - pTarget->pev->angles;
 }
 
-int CEnvParticle::MessageSize( void ) const
+int CParticleBase::MessageSize( void ) const
 {
-	return 1 + 2 + 12 + 6 + 3 + (int)strlen( STRING( pev->message ) ) + 1;
+	return 1 + 2 + 12 + 6 + 3 + ( Density() ? 4 : 0 ) + (int)strlen( Script() ) + 1;
 }
 
-void CEnvParticle::WriteState( int iDest, edict_t *pClient )
+void CEnvParticle::GetPlace( particle_place_t &place )
 {
 	CBaseEntity *pTarget = m_hTarget;
 	const BOOL bFollow = !FStringNull( pev->target );
 
-	int iFlags = 0;
 	// a target that doesn't exist (yet, or any more): hidden
-	if ( m_bOn && ( !bFollow || pTarget ) )
-		iFlags |= AURORA_MSG_ON;
-	if ( bFollow && pTarget )
-		iFlags |= AURORA_MSG_FOLLOW;
+	place.bHidden = bFollow && !pTarget;
+	place.iParent = ( bFollow && pTarget ) ? pTarget->entindex() : 0;
+	place.iAttachment = m_iAttachment;
+	place.vecOrigin = place.iParent ? m_vecOffset : pev->origin;
+	place.vecAngles = place.iParent ? m_vecAngleOffset : pev->angles;
+}
 
-	const Vector &vecOrigin = ( iFlags & AURORA_MSG_FOLLOW ) ? m_vecOffset : pev->origin;
-	const Vector &vecAngles = ( iFlags & AURORA_MSG_FOLLOW ) ? m_vecAngleOffset : pev->angles;
+void CParticleBase::WriteState( int iDest, edict_t *pClient )
+{
+	particle_place_t place;
+	GetPlace( place );
+
+	int iFlags = 0;
+	if ( m_bOn && !place.bHidden )
+		iFlags |= AURORA_MSG_ON;
+	if ( place.iParent )
+		iFlags |= AURORA_MSG_FOLLOW;
+	if ( Density() )
+		iFlags |= AURORA_MSG_VOLUME;
 
 	MESSAGE_BEGIN( iDest, gmsgAurora, NULL, pClient );
 		WRITE_BYTE( iFlags );
 		WRITE_SHORT( entindex() );
-		WRITE_FLOAT_BITS( vecOrigin.x );
-		WRITE_FLOAT_BITS( vecOrigin.y );
-		WRITE_FLOAT_BITS( vecOrigin.z );
-		WRITE_COORD( vecAngles.x );
-		WRITE_COORD( vecAngles.y );
-		WRITE_COORD( vecAngles.z );
-		if ( iFlags & AURORA_MSG_FOLLOW )
+		WRITE_FLOAT_BITS( place.vecOrigin.x );
+		WRITE_FLOAT_BITS( place.vecOrigin.y );
+		WRITE_FLOAT_BITS( place.vecOrigin.z );
+		WRITE_COORD( place.vecAngles.x );
+		WRITE_COORD( place.vecAngles.y );
+		WRITE_COORD( place.vecAngles.z );
+		if ( place.iParent )
 		{
-			WRITE_SHORT( pTarget->entindex() );
-			WRITE_CHAR( m_iAttachment );
+			WRITE_SHORT( place.iParent );
+			WRITE_CHAR( place.iAttachment );
 		}
-		WRITE_STRING( STRING( pev->message ) );
+		if ( Density() )
+		{
+			WRITE_SHORT( pev->modelindex );
+			WRITE_SHORT( Density() );
+		}
+		WRITE_STRING( Script() );
 	MESSAGE_END();
 }
 
 // to everybody, at most every AURORA_SEND_INTERVAL: a trigger firing every frame sends the last state only
-void CEnvParticle::StateChanged( void )
+void CParticleBase::StateChanged( void )
 {
 	m_bDirty = TRUE;
 
@@ -334,6 +404,12 @@ void CEnvParticle::Think( void )
 		pev->nextthink = gpGlobals->time + 1.0f;
 	}
 
+	CParticleBase::Think();
+}
+
+// sends a change; the next think is only moved when it has to wait
+void CParticleBase::Think( void )
+{
 	if ( m_bDirty && m_bValid )
 	{
 		if ( gpGlobals->time < m_flNextSend )
@@ -362,16 +438,18 @@ void CEnvParticle::Think( void )
 
 void CEnvParticle::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
 {
-	if ( !m_bValid )
-		return;
-
-	if ( pev->spawnflags & SF_PARTICLE_SPAWNUSE )
+	if ( m_bValid && ( pev->spawnflags & SF_PARTICLE_SPAWNUSE ) )
 	{
 		SpawnCopy( pActivator );
 		return;
 	}
 
-	if ( !ShouldToggle( useType, m_bOn ) )
+	CParticleBase::Use( pActivator, pCaller, useType, value );
+}
+
+void CParticleBase::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
+{
+	if ( !m_bValid || !ShouldToggle( useType, m_bOn ) )
 		return;
 
 	m_bOn = !m_bOn;
@@ -401,11 +479,11 @@ void CEnvParticle::SpawnCopy( CBaseEntity *pActivator )
 		WRITE_COORD( pWhere->pev->angles.x );
 		WRITE_COORD( pWhere->pev->angles.y );
 		WRITE_COORD( pWhere->pev->angles.z );
-		WRITE_STRING( STRING( pev->message ) );
+		WRITE_STRING( Script() );
 	MESSAGE_END();
 }
 
-void CEnvParticle::UpdateOnRemove( void )
+void CParticleBase::UpdateOnRemove( void )
 {
 	if ( m_bValid )
 	{
@@ -416,6 +494,175 @@ void CEnvParticle::UpdateOnRemove( void )
 	}
 
 	CPointEntity::UpdateOnRemove();
+}
+
+//=========================================================
+// func_particlevolume
+//=========================================================
+class CFuncParticleVolume : public CParticleBase
+{
+public:
+	void Spawn( void );
+	void KeyValue( KeyValueData *pkvd );
+	void Think( void );
+	void RuntimeKeyValueChanged( const char *keyName );
+	CKeyValue GetKeyValue( const char *keyName );
+	STATE GetState( CBaseEntity *pActivator ) { return m_bValid && m_bOn ? STATE_ON : STATE_OFF; }
+
+private:
+	void GetPlace( particle_place_t &place );
+	int Density( void ) const { return (int)( m_flDensity * AURORA_DENSITY_UNIT + 0.5f ); }
+	void CheckDensity( void );
+	void CheckPlace( void );
+
+	float m_flDensity;
+	BOOL m_bDensityKey;		// "density" was given
+	BOOL m_bDensityNumber;	// and begins with a number
+	BOOL m_bChild;			// it has, or had, a parent: its place is watched
+	BOOL m_bPlaceSent;
+	particle_place_t m_Sent;	// the place the clients have
+};
+
+LINK_ENTITY_TO_CLASS( func_particlevolume, CFuncParticleVolume );
+
+void CFuncParticleVolume::KeyValue( KeyValueData *pkvd )
+{
+	if ( FStrEq( pkvd->szKeyName, "density" ) )
+	{
+		char *pszEnd;
+		m_flDensity = strtod( pkvd->szValue, &pszEnd );
+		m_bDensityNumber = pszEnd != pkvd->szValue && m_flDensity == m_flDensity;	// not "nan"
+		m_bDensityKey = TRUE;
+		pkvd->fHandled = TRUE;
+	}
+	else
+		CParticleBase::KeyValue( pkvd );
+}
+
+void CFuncParticleVolume::CheckDensity( void )
+{
+	const float flKey = m_flDensity;
+
+	if ( !m_bDensityKey || !m_bDensityNumber )
+		m_flDensity = 1;
+	else if ( m_flDensity < AURORA_DENSITY_MIN )
+		m_flDensity = AURORA_DENSITY_MIN;
+	else if ( m_flDensity > AURORA_DENSITY_MAX )
+		m_flDensity = AURORA_DENSITY_MAX;
+
+	if ( m_bDensityKey && ( !m_bDensityNumber || flKey != m_flDensity ) )
+		ALERT( at_console, "func_particlevolume \"%s\": density is a number from %g to %g, %g is used\n", STRING( pev->targetname ),
+			AURORA_DENSITY_MIN, AURORA_DENSITY_MAX, m_flDensity );
+	m_bDensityKey = m_bDensityNumber = TRUE;
+}
+
+void CFuncParticleVolume::Spawn( void )
+{
+	pev->angles = g_vecZero;	// the brush is as the mapper built it: the key would turn it
+
+	const char *szModel = STRING( pev->model );
+	const BOOL bBrush = szModel[0] == '*';
+	if ( bBrush )
+		SET_MODEL( ENT( pev ), szModel );
+
+	CParticleBase::Spawn();
+	CheckDensity();
+
+	if ( !bBrush )
+	{
+		ALERT( at_console, "func_particlevolume \"%s\": it has no brush\n", STRING( pev->targetname ) );
+		m_bValid = FALSE;
+	}
+
+	if ( MoveWith_HasParentKey( edict() ) )
+	{
+		m_bChild = TRUE;
+		pev->nextthink = gpGlobals->time + AURORA_SEND_INTERVAL;
+	}
+}
+
+// The clients put it on its parent's drawn pose. With axis locks, or a parent they don't get (it is not drawn), the
+// server's place of the brush is sent instead.
+void CFuncParticleVolume::GetPlace( particle_place_t &place )
+{
+	place.bHidden = FALSE;
+	place.iParent = 0;
+	place.iAttachment = -1;
+
+	int iParent;
+	if ( MoveWith_ClientFollows( this ) && MoveWith_ClientLink( this, &iParent, &place.vecOrigin, &place.vecAngles ) )
+	{
+		place.iParent = iParent & MOVEWITH_STATE_PARENT_MASK;
+		place.iAttachment = ( ( iParent >> MOVEWITH_STATE_ATTACHMENT_SHIFT ) & MOVEWITH_STATE_ATTACHMENT_MASK ) - 1;
+		return;
+	}
+
+	place.vecOrigin = pev->origin;
+	for ( int i = 0; i < 3; i++ )
+		place.vecAngles[i] = fmod( pev->angles[i], 360.0f );	// a turning parent's sum outgrows WRITE_COORD
+}
+
+// a child whose link changed (another parent, or its parent is gone), or that the clients can't place themselves
+void CFuncParticleVolume::CheckPlace( void )
+{
+	particle_place_t place;
+	GetPlace( place );
+
+	BOOL bMoved = m_bPlaceSent && ( place.iParent != m_Sent.iParent || place.iAttachment != m_Sent.iAttachment
+		|| ( place.vecOrigin - m_Sent.vecOrigin ).Length() > 0.2f );
+	for ( int i = 0; i < 3 && m_bPlaceSent && !bMoved; i++ )
+		bMoved = fabs( UTIL_AngleDiff( place.vecAngles[i], m_Sent.vecAngles[i] ) ) > 0.2f;
+
+	if ( bMoved )
+		m_bDirty = TRUE;
+	if ( m_bDirty || !m_bPlaceSent )
+		m_Sent = place;		// what this think sends, or a joining player got
+	m_bPlaceSent = TRUE;
+}
+
+void CFuncParticleVolume::Think( void )
+{
+	pev->nextthink = m_bChild ? gpGlobals->time + AURORA_SEND_INTERVAL : 0;
+
+	// a volume that is off has nothing to place: the clients get its place when it is switched on
+	if ( m_bChild && m_bValid && m_bOn )
+		CheckPlace();
+
+	CParticleBase::Think();
+}
+
+// trigger_changevalue wrote a key, or trigger_changeparent gave it another parent ("movewith")
+void CFuncParticleVolume::RuntimeKeyValueChanged( const char *keyName )
+{
+	if ( FStrEq( keyName, "density" ) )
+		CheckDensity();
+	else if ( FStrEq( keyName, "message" ) )
+	{
+		if ( Particle_ValidScript( STRING( pev->message ) ) )
+			m_iszScript = pev->message;
+		else
+			ALERT( at_console, "func_particlevolume \"%s\": no usable particle script, %s stays\n", STRING( pev->targetname ), Script() );
+	}
+	else if ( FStrEq( keyName, "origin" ) )
+		UTIL_SetOrigin( pev, pev->origin );
+	else if ( FStrEq( keyName, "movewith" ) || FStrEq( keyName, "parent" ) || FStrEq( keyName, "parentflags" ) )
+		m_bChild = TRUE;
+
+	if ( m_bValid )
+		StateChanged();
+}
+
+CKeyValue CFuncParticleVolume::GetKeyValue( const char *keyName )
+{
+	if ( FStrEq( keyName, "density" ) )
+	{
+		CKeyValue keyvalue = g_emptyKeyValue;
+		keyvalue.keyType = KEY_TYPE_FLOAT;
+		keyvalue.keyName = "density";
+		keyvalue.fVal = m_flDensity;
+		return keyvalue;
+	}
+	return CParticleBase::GetKeyValue( keyName );
 }
 
 //=========================================================
@@ -440,17 +687,18 @@ void EnvParticle_ServerActivate( void )
 	}
 }
 
-// the client's HUD was (re)initialised (client_sendqueue.cpp): every env_particle, from the first entity index on,
-// AURORA_QUEUE_BYTES every AURORA_SEND_INTERVAL
+// the client's HUD was (re)initialised (client_sendqueue.cpp): every env_particle and func_particlevolume, from the first
+// entity index on, AURORA_QUEUE_BYTES every AURORA_SEND_INTERVAL
 static int EnvParticle_SendQueued( CBasePlayer *pPlayer, int &iCursor, int &iBudget )
 {
 	for ( int i = iCursor; i < gpGlobals->maxEntities; i++ )
 	{
 		edict_t *pEdict = INDEXENT( i );
-		if ( !pEdict || pEdict->free || !pEdict->pvPrivateData || !FClassnameIs( &pEdict->v, "env_particle" ) )
+		if ( !pEdict || pEdict->free || !pEdict->pvPrivateData
+			|| ( !FClassnameIs( &pEdict->v, "env_particle" ) && !FClassnameIs( &pEdict->v, "func_particlevolume" ) ) )
 			continue;
 
-		CEnvParticle *pParticle = (CEnvParticle *)CBaseEntity::Instance( pEdict );
+		CParticleBase *pParticle = (CParticleBase *)CBaseEntity::Instance( pEdict );
 		if ( !pParticle || !pParticle->IsValid() )
 			continue;
 

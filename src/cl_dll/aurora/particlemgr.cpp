@@ -222,7 +222,7 @@ void ParticleSystemManager::SortSystems( const Vector &vecView )
 	m_pFirstSystem = s_List[0];
 }
 
-// SBO 2.4 env_sky: a system whose emitter stands in a sky room runs and shows in that room's sky pass only, every other
+// SBO 2.4 env_sky: a system whose emitter (a func_particlevolume: its brush) stands in a sky room runs and shows in that room's sky pass only, every other
 // one in the views of the map only. The emitter goes by the rule of the other sky entities (dlls/client.cpp
 // AddToFullPack; the server doesn't send an env_particle as an entity): it is in the PVS of the sky camera, and not in
 // that of the player's own view (he flies through the sky room: the system is around him). The emitter, not its
@@ -372,6 +372,17 @@ static int __MsgFunc_Aurora( const char *pszName, int iSize, void *pbuf )
 			placement.iTarget = 0;
 	}
 
+	int iVolumeModel = 0;
+	float flDensity = 1;
+	if ( iFlags & AURORA_MSG_VOLUME )
+	{
+		iVolumeModel = READ_SHORT();
+		flDensity = READ_SHORT() / AURORA_DENSITY_UNIT;
+		if ( iVolumeModel <= 0 )
+			return 1;
+		flDensity = flDensity < AURORA_DENSITY_MIN ? AURORA_DENSITY_MIN : ( flDensity > AURORA_DENSITY_MAX ? AURORA_DENSITY_MAX : flDensity );
+	}
+
 	const char *szScript = READ_STRING();
 	if ( !Aurora_ValidScript( szScript ) )
 		return 1;
@@ -394,9 +405,9 @@ static int __MsgFunc_Aurora( const char *pszName, int iSize, void *pbuf )
 		return 1;
 
 	// a system the client has already (the server sends them again on a demo start or "fullupdate", and on every
-	// switch): the same script keeps its particles
+	// switch): the same script, in the same brush, keeps its particles
 	ParticleSystem *pSystem = g_ParticleSystems.FindSystem( iId );
-	if ( pSystem && stricmp( pSystem->m_szFile, szScript ) )
+	if ( pSystem && ( stricmp( pSystem->m_szFile, szScript ) || pSystem->VolumeModel() != iVolumeModel ) )
 	{
 		g_ParticleSystems.RemoveSystem( pSystem );
 		pSystem = NULL;
@@ -408,6 +419,8 @@ static int __MsgFunc_Aurora( const char *pszName, int iSize, void *pbuf )
 		g_ParticleSystems.AddSystem( pSystem );
 	}
 
+	if ( iVolumeModel )
+		pSystem->SetVolume( iVolumeModel, flDensity );
 	pSystem->SetPlacement( placement );
 	pSystem->SetOn( bOn );
 

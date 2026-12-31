@@ -63,6 +63,7 @@ clang	-Wpointer-bool-conversion	src/dlls/sound.cpp	address of array 'name' will 
 clang	-Wsometimes-uninitialized	src/cl_dll/inputw32.cpp	variable 'mx' is used uninitialized whenever 'if' condition is false	1	
 clang	-Wsometimes-uninitialized	src/cl_dll/inputw32.cpp	variable 'my' is used uninitialized whenever 'if' condition is false	1	
 clang	-Wsometimes-uninitialized	src/dlls/soundent.cpp	variable 'iThisSound' is used uninitialized whenever 'if' condition is false	1	
+clang-tidy	bugprone-empty-catch	src/cl_dll/video/video_audio.cpp	empty catch statements hide issues; to handle exceptions appropriately, consider re-throwing, handling, or avoiding catch altogether	1	a thread that cannot be started: the work is done on the calling thread, intended
 clang-tidy	bugprone-empty-catch	src/cl_dll/worldscreen/worldscreen_video.cpp	empty catch statements hide issues; to handle exceptions appropriately, consider re-throwing, handling, or avoiding catch altogether	1	a thread that cannot be started: the decoder goes on with the ones it has
 clang-tidy	bugprone-incorrect-roundings	src/cl_dll/colorcorrection_core.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	1	(int)(x + 0.5) on positive values, quiet check
 clang-tidy	bugprone-incorrect-roundings	src/cl_dll/colorcorrection_ops.cpp	casting (double + N.N) to integer leads to incorrect rounding; consider using lround (#include <cmath>) instead	1	(int)(x + 0.5) on positive values, quiet check
@@ -203,7 +204,7 @@ clang-tidy	bugprone-suspicious-string-compare	src/dlls/objecthint.cpp	function '
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/player.cpp	function 'strcmp' is called without explicitly comparing result	2	
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/point_camera.cpp	function 'strcasecmp' is called without explicitly comparing result	3	stricmp used as "differs"; condition read and correct
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/sbo_test.cpp	function 'strcasecmp' is called without explicitly comparing result	1	strcmp used as "differs"; condition read and correct
-clang-tidy	bugprone-suspicious-string-compare	src/dlls/sbo_test.cpp	function 'strncmp' is called without explicitly comparing result	9	strcmp result used as "differs": checked, conditions correct
+clang-tidy	bugprone-suspicious-string-compare	src/dlls/sbo_test.cpp	function 'strncmp' is called without explicitly comparing result	10	strcmp result used as "differs": checked, conditions correct
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/sequence.cpp	function 'strcasecmp' is called without explicitly comparing result	1	
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/sound.cpp	function 'strcmp' is called without explicitly comparing result	1	
 clang-tidy	bugprone-suspicious-string-compare	src/dlls/sound.cpp	function 'strncmp' is called without explicitly comparing result	1	strcmp result used as "differs": checked, conditions correct
@@ -1076,8 +1077,8 @@ cppcheck	memsetClass	src/dlls/sbo_test.cpp	Using 'memset' on class that contains
 cppcheck	memsetClassFloat	src/cl_dll/StudioModelRenderer.cpp	Using memset() on class which contains a floating point number.	1	
 cppcheck	memsetClassFloat	src/cl_dll/ammohistory.cpp	Using memset() on struct which contains a floating point number.	1	
 cppcheck	memsetClassFloat	src/cl_dll/ammohistory.h	Using memset() on struct which contains a floating point number.	1	
-cppcheck	memsetClassFloat	src/cl_dll/aurora/particlesys.cpp	Using memset() on class which contains a floating point number.	2	
-cppcheck	memsetClassFloat	src/cl_dll/aurora/particlesys.cpp	Using memset() on struct which contains a floating point number.	1	
+cppcheck	memsetClassFloat	src/cl_dll/aurora/particlesys.cpp	Using memset() on class which contains a floating point number.	5	plain structs set to zero: 0.0f is all zero bits
+cppcheck	memsetClassFloat	src/cl_dll/aurora/particlesys.cpp	Using memset() on struct which contains a floating point number.	4	plain structs set to zero: 0.0f is all zero bits
 cppcheck	memsetClassFloat	src/cl_dll/camera_feed.cpp	Using memset() on class which contains a floating point number.	2	plain structs; zero bytes are 0.0
 cppcheck	memsetClassFloat	src/cl_dll/camera_feed.cpp	Using memset() on struct which contains a floating point number.	4	plain structs; zero bytes are 0.0
 cppcheck	memsetClassFloat	src/cl_dll/colorcorrection_core.cpp	Using memset() on struct which contains a floating point number.	1	memset to zero of plain structs with floats / Vector (SDK idiom)
@@ -1163,6 +1164,7 @@ cppcheck	normalCheckLevelMaxBranches	src/cl_dll/aurora/aurora_doc.cpp	Limiting a
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/aurora/aurora_editor.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note (analysis depth limit), not a finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/aurora/particlemgr.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/aurora/particlesys.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
+cppcheck	normalCheckLevelMaxBranches	src/cl_dll/aurora/particlevolume.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck's own note, no finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/break_gibs.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note: analysis depth limit, not a finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/camera_feed.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	a note about cppcheck's own limit
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/colorcorrection.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note (analysis depth limit), not a finding
@@ -1242,6 +1244,7 @@ cppcheck	normalCheckLevelMaxBranches	src/cl_dll/vgui2/sbo_server_menu_proto.cpp	
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/vgui2/sbo_text_scheme.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/vgui2/sbo_update_http.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note: analysis depth limit, not a finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/video/stb_vorbis_impl.c	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note: analysis depth limit, not a finding
+cppcheck	normalCheckLevelMaxBranches	src/cl_dll/video/video_audio.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck's own note, no finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/video/video_decoder.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note: analysis depth limit, not a finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/video/video_player.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	cppcheck note: analysis depth limit, not a finding
 cppcheck	normalCheckLevelMaxBranches	src/cl_dll/view.cpp	Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.	1	

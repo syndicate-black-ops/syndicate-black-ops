@@ -434,6 +434,10 @@ public:
 void MonsterWays_Changed( void );
 void MonsterWays_Blocked( edict_t *pentBlocker );	// CheckLocalMove: this was in the way
 
+// SBO: func_monsterclip "All monsters" (monsters.cpp)
+void MonsterClip_All( void );
+BOOL MonsterClip_OnlyAll( CBaseEntity *pOther );
+
 
 
 #endif // BASEMONSTER_H

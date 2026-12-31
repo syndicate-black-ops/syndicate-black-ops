@@ -141,8 +141,9 @@ set(SBO_CLIENT_SOURCES
   ${SBO_SRC_DIR}/cl_dll/particleman/CFrustum.cpp
   ${SBO_SRC_DIR}/cl_dll/particleman/CMiniMem.cpp
   ${SBO_SRC_DIR}/cl_dll/particleman/IParticleMan_Active.cpp
-  # Spirit of Half-Life's Aurora particle systems (env_particle, docs/AURORA.md)
+  # Spirit of Half-Life's Aurora particle systems (env_particle, func_particlevolume, docs/AURORA.md)
   ${SBO_SRC_DIR}/cl_dll/aurora/particlesys.cpp
+  ${SBO_SRC_DIR}/cl_dll/aurora/particlevolume.cpp
   ${SBO_SRC_DIR}/cl_dll/aurora/particlemgr.cpp
   # the in-game particle editor's preview and script document (particleeditorui, docs/AURORA.md "Editor")
   ${SBO_SRC_DIR}/cl_dll/aurora/aurora_editor.cpp

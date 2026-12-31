@@ -414,11 +414,12 @@ GUIDE_TE = {29: _te_textmessage, 0: _te_beampoints, 19: _te_ring, 20: _te_ring, 
 
 def aurora(r):
     # env_particle.cpp WriteState / SpawnCopy / UpdateOnRemove (game_shared/aurora_shared.h): byte flags (1 on,
-    # 2 one-shot copy, 4 removed, 8 follows an entity), short entity; not removed: origin (3 floats as long bits),
-    # angles (3 coords), with 8: short target entity, char attachment; string script
+    # 2 one-shot copy, 4 removed, 8 follows an entity, 16 a func_particlevolume), short entity; not removed: origin
+    # (3 floats as long bits), angles (3 coords), with 8: short target entity, char attachment, with 16: short model
+    # index, short density * 100; string script
     flags = r.byte()
     out = {'flags': flags, 'on': int(bool(flags & 1)), 'oneshot': int(bool(flags & 2)), 'removed': int(bool(flags & 4)),
-           'follow': int(bool(flags & 8)), 'ent': r.short()}
+           'follow': int(bool(flags & 8)), 'volume': int(bool(flags & 16)), 'ent': r.short()}
     if flags & 4:
         return out
     out['origin'] = [round(r.float(), 3) for _ in range(3)]
@@ -427,6 +428,9 @@ def aurora(r):
         out['target'] = r.short()
         a = r.byte()
         out['attachment'] = a - 256 if a > 127 else a
+    if flags & 16:
+        out['model'] = r.short()
+        out['density'] = r.short() / 100.0
     out['script'] = r.string()
     return out
 

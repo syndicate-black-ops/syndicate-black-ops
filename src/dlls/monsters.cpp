@@ -89,6 +89,66 @@ void MonsterWays_Changed( void )
 	s_iMonsterWays++;
 }
 
+// SBO: func_monsterclip "All monsters" (bmodels.cpp). The engine shows a monster clip brush only to what has
+// FL_MONSTERCLIP. On a map with such a brush every monster gets it where "MonsterClip" gives it (MonsterInit), and a
+// func_monsterclip without "All monsters" lets those through that don't have MonsterClip themselves. On any other map
+// no monster gets it and no brush answers otherwise.
+#define CLIP_EDICTS		2048
+static struct
+{
+	int		iSerial;		// of the edict + 1: a monster that went through MonsterInit
+	BOOL	fMonsterClip;	// it has MonsterClip itself (its spawnflags may change later)
+} s_ClipMonsters[ CLIP_EDICTS ];
+static BOOL s_fClipAll = FALSE;
+
+static BOOL ClipMonster_Is( edict_t *pent, int i )
+{
+	return i > 0 && i < CLIP_EDICTS && s_ClipMonsters[i].iSerial == pent->serialnumber + 1;
+}
+
+static void ClipMonster_Init( entvars_t *pev )
+{
+	edict_t *pent = ENT( pev );
+	int i = ENTINDEX( pent );
+	if ( i > 0 && i < CLIP_EDICTS )
+	{
+		s_ClipMonsters[i].fMonsterClip = ( pev->spawnflags & SF_MONSTER_HITMONSTERCLIP )
+			|| ( ClipMonster_Is( pent, i ) && s_ClipMonsters[i].fMonsterClip );
+		s_ClipMonsters[i].iSerial = pent->serialnumber + 1;
+	}
+	if ( s_fClipAll )
+		pev->flags |= FL_MONSTERCLIP;
+}
+
+// a new map (CWorld::Precache)
+void MonsterClip_Reset( void )
+{
+	memset( s_ClipMonsters, 0, sizeof( s_ClipMonsters ) );
+	s_fClipAll = FALSE;
+}
+
+// a brush with "All monsters" spawns: also for the monsters that came before it
+void MonsterClip_All( void )
+{
+	s_fClipAll = TRUE;
+	for ( int i = 1; i < CLIP_EDICTS && i < gpGlobals->maxEntities; i++ )
+	{
+		edict_t *pent = INDEXENT( i );
+		if ( pent && !pent->free && ClipMonster_Is( pent, i ) )
+			pent->v.flags |= FL_MONSTERCLIP;
+	}
+}
+
+// this monster has FL_MONSTERCLIP only for the brushes with "All monsters"
+BOOL MonsterClip_OnlyAll( CBaseEntity *pOther )
+{
+	if ( !s_fClipAll )
+		return FALSE;
+
+	int i = pOther->entindex();
+	return ClipMonster_Is( pOther->edict(), i ) && !s_ClipMonsters[i].fMonsterClip;
+}
+
 #ifdef SBO_TEST_COMMANDS
 #define TEST_WAYS	4096
 static int s_iTestWays[ TEST_WAYS ][2];
@@ -2270,6 +2330,7 @@ void CBaseMonster :: MonsterInit ( void )
 	SetBits (pev->flags, FL_MONSTER);
 	if ( pev->spawnflags & SF_MONSTER_HITMONSTERCLIP )
 		pev->flags |= FL_MONSTERCLIP;
+	ClipMonster_Init( pev );	// SBO: func_monsterclip "All monsters"
 	
 	m_afMemory			= MEMORY_CLEAR;	// SBO 2.4.0: before ClearSchedule, which leaves a killed monster's schedule alone
 

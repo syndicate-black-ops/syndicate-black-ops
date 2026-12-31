@@ -12,7 +12,9 @@ METAL = '666MURMETAL'
 
 BRUSH = {
     'func_breakable': {'health': '100'}, 'func_button': {}, 'func_door': {'wait': '-1'}, 'func_door_rotating': {'wait': '-1'},
-    'func_illusionary': {}, 'func_illusionary_toggle': {}, 'func_plat': {}, 'func_recharge': {}, 'func_rot_button': {},
+    'func_illusionary': {}, 'func_illusionary_toggle': {}, 'func_monsterclip': {},
+    'func_particlevolume': {'message': 'aurora/mist.aur'}, 'func_plat': {}, 'func_playerclip': {},
+    'func_recharge': {}, 'func_rot_button': {},
     'func_tank': {}, 'func_tanklaser': {'laserentity': 'beam'}, 'func_tankmortar': {}, 'func_tankrocket': {}, 'func_tankcontrols': {},
     'func_wall': {}, 'func_wall_toggle': {}, 'func_water': {}, 'momentary_door': {}, 'momentary_rot_button': {},
     'trigger_hurt': {'dmg': '0'},

@@ -22,6 +22,8 @@
 #include "particlesys.h"
 #include "particlemgr.h"
 #include "aurora_shared.h"
+#include "movewith_shared.h"
+#include "movewith_client.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
@@ -617,6 +619,42 @@ static void Shim_UpdateEntities( void )
 		g_Target.attachment[i] = Vector( &g_Params[P_ATT0_X + i * 3] );
 }
 
+// the brush models are the map's: the editor has none (the offline tests put their own function here)
+static struct model_s *Shim_GetModelByIndex( int )
+{
+	return NULL;
+}
+
+// movewith_client.cpp's, for the one followed target
+bool MoveWith_PlaceOnParent( int iParent, const float *localOrigin, const float *localAngles, float *origin, float *angles )
+{
+	const cl_entity_t *parent = Shim_GetEntityByIndex( iParent & MOVEWITH_STATE_PARENT_MASK );
+	if ( !parent || !parent->model || parent->curstate.messagenum != g_LocalPlayer.curstate.messagenum )
+		return false;
+
+	mwmatrix_t parentRot, localRot, rot;
+	float parentAngles[3] = { parent->angles.x, parent->angles.y, parent->angles.z };
+	if ( parent->model->type == mod_studio )
+		parentAngles[0] = -parentAngles[0];
+	MW_AngleMatrix( parentAngles, parentRot );
+	MW_AngleMatrix( localAngles, localRot );
+	MW_MatMul( parentRot, localRot, rot );
+
+	const int iAttachment = ( iParent >> MOVEWITH_STATE_ATTACHMENT_SHIFT ) & MOVEWITH_STATE_ATTACHMENT_MASK;
+	float offset[3];
+	MW_Rotate( parentRot, localOrigin, offset );
+	for ( int i = 0; i < 3; i++ )
+	{
+		if ( iAttachment >= 1 && iAttachment <= 4 && parent->model->type == mod_studio )
+			origin[i] = parent->attachment[iAttachment - 1][i];
+		else
+			origin[i] = parent->origin[i] + offset[i];
+	}
+	const float nearAngles[3] = { angles[0], angles[1], angles[2] };
+	MW_MatrixAngles( rot, nearAngles, angles );
+	return true;
+}
+
 static float Shim_GetClientTime( void )
 {
 	return g_Params[P_TIME];
@@ -808,6 +846,7 @@ static void Shim_Setup( void )
 	gEngfuncs.GetClientTime = Shim_GetClientTime;
 	gEngfuncs.PM_PointContents = Shim_PointContents;
 	gEngfuncs.GetSpritePointer = Shim_GetSpritePointer;
+	gEngfuncs.hudGetModelByIndex = Shim_GetModelByIndex;
 	gEngfuncs.pfnHookUserMsg = Shim_HookUserMsg;
 	gEngfuncs.pfnSPR_Load = Shim_SPR_Load;
 	gEngfuncs.pTriAPI = &g_TriAPI;
@@ -905,9 +944,9 @@ AE_API const char *ae_sprite_name( int hSprite )
 	return g_Sprites[hSprite - 1].name.c_str();
 }
 
-// the "Aurora" message as env_particle writes it (aurora_shared.h)
-AE_API void ae_message( int flags, int id, float ox, float oy, float oz, float ax, float ay, float az, int target,
-	int attachment, const char *script )
+// the "Aurora" message as func_particlevolume writes it (aurora_shared.h; density: times AURORA_DENSITY_UNIT)
+AE_API void ae_message_volume( int flags, int id, float ox, float oy, float oz, float ax, float ay, float az, int target,
+	int attachment, int model, int density, const char *script )
 {
 	if ( !g_pfnAurora )
 		return;
@@ -939,12 +978,28 @@ AE_API void ae_message( int flags, int id, float ox, float oy, float oz, float a
 			buf.push_back( (byte)( ( target >> 8 ) & 0xff ) );
 			buf.push_back( (byte)(signed char)attachment );
 		}
+		if ( flags & AURORA_MSG_VOLUME )
+		{
+			const int volume[2] = { model, density };
+			for ( int i = 0; i < 2; i++ )
+			{
+				buf.push_back( (byte)( volume[i] & 0xff ) );
+				buf.push_back( (byte)( ( volume[i] >> 8 ) & 0xff ) );
+			}
+		}
 		const size_t len = strlen( script );
 		buf.insert( buf.end(), script, script + len );
 		buf.push_back( 0 );
 	}
 
 	g_pfnAurora( "Aurora", (int)buf.size(), &buf[0] );
+}
+
+// as env_particle writes it
+AE_API void ae_message( int flags, int id, float ox, float oy, float oz, float ax, float ay, float az, int target,
+	int attachment, const char *script )
+{
+	ae_message_volume( flags & ~AURORA_MSG_VOLUME, id, ox, oy, oz, ax, ay, az, target, attachment, 0, 0, script );
 }
 
 // one client frame at the clock in ae_params(): update and draw every system; returns the number of quads

@@ -329,22 +329,44 @@ LINK_ENTITY_TO_CLASS( func_illusionary_toggle, CFuncIllusionaryToggle );
 // otherwise it will be invisible and not solid.  This can be used to keep 
 // specific monsters out of certain areas
 //
+// SBO: "Start Off" (1), and triggers switch it on and off as a func_wall_toggle (Half-Life's ignores them). Monsters
+// look for a way past it again (MonsterWays_Changed in TurnOn / TurnOff). "All monsters" (4) blocks them all, with or
+// without their flag (monsters.cpp, MonsterClip_All)
+//
 // -------------------------------------------------------------------------------
-class CFuncMonsterClip : public CFuncWall
+#define SF_MONSTERCLIP_ALL		4		// 2 is a func_wall's "Use Angles"
+
+class CFuncMonsterClip : public CFuncWallToggle
 {
 public:
 	void	Spawn( void );
-	void	Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value ) {}		// Clear out func_wall's use function
+	BOOL	ShouldCollide( CBaseEntity *pOther ) { return ( pev->spawnflags & SF_MONSTERCLIP_ALL ) || !MonsterClip_OnlyAll( pOther ); }
+	void	Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
+	void	Hide( void );
 };
 
 LINK_ENTITY_TO_CLASS( func_monsterclip, CFuncMonsterClip );
 
 void CFuncMonsterClip::Spawn( void )
 {
-	CFuncWall::Spawn();
+	CFuncWallToggle::Spawn();
+	Hide();
+	pev->flags |= FL_MONSTERCLIP;
+	if ( pev->spawnflags & SF_MONSTERCLIP_ALL )
+		MonsterClip_All();
+}
+
+void CFuncMonsterClip::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
+{
+	CFuncWallToggle::Use( pActivator, pCaller, useType, value );
+	Hide();		// TurnOn shows a func_wall_toggle
+}
+
+// never drawn, on or off (showtriggers shows it while it is on)
+void CFuncMonsterClip::Hide( void )
+{
 	if ( CVAR_GET_FLOAT("showtriggers") == 0 )
 		pev->effects = EF_NODRAW;
-	pev->flags |= FL_MONSTERCLIP;
 }
 
 
@@ -356,15 +378,15 @@ void CFuncMonsterClip::Spawn( void )
 // everything else asks the engine, which asks ShouldCollide: monsters, corpses, grenades, projectiles and
 // func_pushables pass. Shots and lines of sight pass because the CLIP texture leaves hull 0 empty.
 //
-// The clients need it to predict the player, so it is invisible as func_ladder is and never EF_NODRAW
-// (AddToFullPack would leave it out).
+// The clients need it to predict the player, so it is invisible as func_ladder is and not EF_NODRAW (AddToFullPack
+// would leave it out) while it is on. Off ("Start Off" (1), triggers), it is what a hidden func_wall_toggle is: not
+// solid and not sent, so no player is stopped at it by their own game.
 //
 // -------------------------------------------------------------------------------
-class CFuncPlayerClip : public CFuncWall
+class CFuncPlayerClip : public CFuncWallToggle
 {
 public:
 	void	Spawn( void );
-	void	Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value ) {}		// Clear out func_wall's use function
 	BOOL	ShouldCollide( CBaseEntity *pOther ) { return pOther->IsPlayer(); }
 };
 
@@ -372,13 +394,14 @@ LINK_ENTITY_TO_CLASS( func_playerclip, CFuncPlayerClip );
 
 void CFuncPlayerClip::Spawn( void )
 {
-	CFuncWall::Spawn();
+	CFuncWallToggle::Spawn();
 	if ( CVAR_GET_FLOAT("showtriggers") == 0 )
 	{
 		pev->rendermode = kRenderTransTexture;
 		pev->renderamt = 0;
 	}
-	pev->effects &= ~EF_NODRAW;
+	if ( IsOn() )
+		pev->effects &= ~EF_NODRAW;
 }
 
 

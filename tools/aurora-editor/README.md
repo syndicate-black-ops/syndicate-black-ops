@@ -1,6 +1,6 @@
 # Aurora particle editor (web)
 
-A browser editor for SBO's Aurora particle scripts (`aurora/*.aur`, the `env_particle` entity). Level designers open a shipped script or a template, change it in a form or as text, and see it
+A browser editor for SBO's Aurora particle scripts (`aurora/*.aur`, the `env_particle` and `func_particlevolume` entities). Level designers open a shipped script or a template, change it in a form or as text, and see it
 run the way the game runs it; then download the `.aur` (or a zip with the sprites they uploaded) and put an
 `env_particle` in the map.
 

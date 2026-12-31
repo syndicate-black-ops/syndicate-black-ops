@@ -4,6 +4,7 @@
 !src/cl_dll/parsemsg.h
 !src/cl_dll/parsemsg.cpp
 !src/game_shared/aurora_shared.h
+!src/game_shared/movewith_shared.h
 !gamedir/syndicate/aurora/
 !gamedir/syndicate/sprites/
 !tools/aurora-editor/

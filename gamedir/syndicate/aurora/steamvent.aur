@@ -16,11 +16,11 @@
 {
   "name" "steam"
   "sprite" "sprites/steam1.spr"
-  "rendermode" "additive"
+  "rendermode" "solid"
   "gravity" "30"
   "drag" "1.2"
   "lifetime" "2.5..3"
-  "startalpha" "0.35"
+  "startalpha" "0.6"
   "endalpha" "0"
   "startsize" "6"
   "endsize" "48..64"

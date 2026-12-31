@@ -591,9 +591,13 @@ static void EnvStatic_ZoneMessage( int iZone, int box[6] )
 }
 
 // a prop was shown or hidden: one message to everybody
+extern int CountPlayers( void );	// multiplay_gamerules.cpp
+
 static void EnvStatic_SendVisible( int iProp )
 {
-	if ( !gmsgStaticProp )
+	// nobody in the game yet (the map's own start): a client gets the props as they are at its HUD init
+	// (EnvStatic_SendQueued), and stock HLDS prints "Unknown User Msg" for a broadcast before the first client has joined
+	if ( !gmsgStaticProp || CountPlayers() == 0 )
 		return;
 
 	MESSAGE_BEGIN( MSG_ALL, gmsgStaticProp );

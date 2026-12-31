@@ -403,7 +403,7 @@ void LinkUserMessages( void )
 	gmsgMatFile = REG_USER_MSG( "MatFile", -1 );	// SBO 2.0: string, the map's materials file ("" none), < 64 bytes
 	gmsgWaterHit = REG_USER_MSG( "WaterHit", -1 );	// SBO 2.1: byte count (at most MAT_WATERHIT_MAX), count x (3 coords, byte player hit)
 	gmsgGrassInfo = REG_USER_MSG( "GrassInfo", -1 );	// CS:CZ DS: string sprite, 3 coords, long density
-	gmsgAurora = REG_USER_MSG( "Aurora", -1 );	// SBO 2.0: env_particle state, at most 88 bytes (game_shared/aurora_shared.h)
+	gmsgAurora = REG_USER_MSG( "Aurora", -1 );	// SBO 2.0: env_particle, func_particlevolume state, at most 92 bytes (game_shared/aurora_shared.h)
 	// SBO 2.0: point_worldtext: a text's state, and the pieces of a long text before it (game_shared/worldtext_shared.h)
 	gmsgWorldText = REG_USER_MSG( "WorldText", -1 );
 	gmsgWorldTextP = REG_USER_MSG( "WorldTextP", -1 );

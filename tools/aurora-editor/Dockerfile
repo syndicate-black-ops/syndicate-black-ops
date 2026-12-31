@@ -11,7 +11,7 @@
 
 # ---- the game's particle code (overridable) ----
 FROM scratch AS aurora_src
-COPY src/cl_dll/aurora/particlesys.h src/cl_dll/aurora/particlesys.cpp src/cl_dll/aurora/particlemgr.h src/cl_dll/aurora/particlemgr.cpp /
+COPY src/cl_dll/aurora/particlesys.h src/cl_dll/aurora/particlesys.cpp src/cl_dll/aurora/particlevolume.h src/cl_dll/aurora/particlevolume.cpp src/cl_dll/aurora/particlemgr.h src/cl_dll/aurora/particlemgr.cpp /
 
 FROM scratch AS extra_assets
 COPY tools/aurora-editor/assets-empty/ /
@@ -24,7 +24,7 @@ FROM emscripten/emsdk:3.1.74 AS core
 WORKDIR /build
 COPY tools/aurora-editor/core/ core/
 COPY --from=aurora_src / stage/
-COPY src/cl_dll/parsemsg.h src/cl_dll/parsemsg.cpp src/game_shared/aurora_shared.h stage/
+COPY src/cl_dll/parsemsg.h src/cl_dll/parsemsg.cpp src/game_shared/aurora_shared.h src/game_shared/movewith_shared.h stage/
 COPY gamedir/syndicate/aurora/ scripts/
 COPY tools/aurora-editor/tests/parity.mjs tests/parity.mjs
 RUN sh core/build.sh wasm stage out && sh core/build.sh native stage native \

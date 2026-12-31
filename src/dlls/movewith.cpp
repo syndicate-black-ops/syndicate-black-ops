@@ -574,8 +574,8 @@ static BOOL MW_RefusedChildClass( edict_t *pent )
 }
 
 // classes each player's game draws from a copy it is sent once (a place, a plane or a volume): moving the server's
-// entity would move nothing the players see. point_worldtext and a vgui_screen without "surface" follow a parent on
-// the clients instead (MoveWith_ClientLink).
+// entity would move nothing the players see. point_worldtext, func_particlevolume and a vgui_screen without "surface"
+// follow a parent on the clients instead (MoveWith_ClientLink).
 static BOOL MW_ClientCopyClass( edict_t *pent )
 {
 	static const char *s_szCopied[] = { "env_mirror", "env_static", "func_rainvolume", "func_snowvolume",
@@ -725,11 +725,14 @@ static BOOL MW_LinkNode( edict_t *pChild, edict_t *pParent, int iAttachment, BOO
 	// a button that turns about its own axis keeps its own movement on the parent also when it isn't solid
 	// (momentary_rot_button, func_rot_button "Not solid"): steered as a pusher, which moves it without pushing
 	BOOL bOwnTurn = FClassnameIs( &pChild->v, "momentary_rot_button" ) || FClassnameIs( &pChild->v, "func_rot_button" );
+	// a brush that a trigger makes solid again (off or invisible when the map starts): steered as a pusher in both states
+	BOOL bSwitched = FClassnameIs( &pChild->v, "func_playerclip" ) || FClassnameIs( &pChild->v, "func_monsterclip" )
+		|| FClassnameIs( &pChild->v, "func_wall_toggle" );
 	if ( bBrush )
 	{
 		if ( solid == SOLID_TRIGGER )
 			n.kind = MW_KIND_TRIGGER;
-		else if ( solid == SOLID_NOT && pChild->v.skin == 0 && !bOwnTurn )
+		else if ( solid == SOLID_NOT && pChild->v.skin == 0 && !bOwnTurn && !bSwitched )
 			n.kind = MW_KIND_POSITION;
 		else
 			n.kind = MW_KIND_PUSH;
@@ -3003,7 +3006,7 @@ void MoveWith_SetAvelocity( CBaseEntity *pEntity, const Vector &vecAvelocity )
 	n->ownAvelocity = vecAvelocity;
 }
 
-// point_worldtext and a point-mode vgui_screen: the clients draw them from a copy, placed on the parent's drawn pose
+// point_worldtext, func_particlevolume and a point-mode vgui_screen: the clients draw them from a copy, placed on the parent's drawn pose
 // every frame. The parent must be an entity the clients receive. *piParent: as entity_state_t::iuser4 (parent index,
 // attachment << MOVEWITH_STATE_ATTACHMENT_SHIFT); the local pose: world = parent x local (origin on the attachment
 // when there is one; angles as Quake angles, movewith_shared.h). FALSE: not such a child (drawn where it is).
@@ -3028,7 +3031,7 @@ BOOL MoveWith_ClientLink( CBaseEntity *pEntity, int *piParent, Vector *pLocalOri
 	return TRUE;
 }
 
-// point_camera: the clients can keep such a child on its parent: they receive it, and no axis of the child is locked
+// point_camera, func_particlevolume: the clients can keep such a child on its parent: they receive it, and no axis of the child is locked
 BOOL MoveWith_ClientFollows( CBaseEntity *pEntity )
 {
 	edict_t *pParent;
@@ -3190,7 +3193,7 @@ static BOOL MW_ChangeParent( CBaseEntity *pChild, CBaseEntity *pParent, int iAtt
 	MoveWithNode *n = MW_NodeOf( pChild->edict() );
 	if ( n && iszNewParent )
 		n->iszParent = iszNewParent;
-	// as for a run-time key: a class the clients draw from a copy resends it (point_worldtext, vgui_screen)
+	// as for a run-time key: a class the clients draw from a copy resends it (point_worldtext, func_particlevolume, vgui_screen)
 	pChild->RuntimeKeyValueChanged( "movewith" );
 	return TRUE;
 }

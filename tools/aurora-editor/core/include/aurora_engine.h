@@ -1,4 +1,4 @@
-// Aurora editor: the engine surface that src/cl_dll/aurora/particlesys.cpp and particlemgr.cpp use, and nothing
+// Aurora editor: the engine surface that src/cl_dll/aurora/particlesys.cpp, particlevolume.cpp and particlemgr.cpp use, and nothing
 // else. Every SDK header those files include (hud.h, cl_util.h, const.h, ...) is a stub in this folder that
 // includes this file, so the game's own sources compile unchanged for the editor (WebAssembly) and for the native
 // parity test. The functions behind gEngfuncs are in ../shim.cpp. Values of the constants are the HL SDK's.
@@ -76,12 +76,39 @@ void AngleVectors( const float *angles, float *forward, float *right, float *up 
 // com_model.h
 typedef enum { mod_brush, mod_sprite, mod_alias, mod_studio } modtype_t;
 
+typedef struct mplane_s
+{
+	vec3_t normal;
+	float dist;
+	byte type;			// 0 .. 2: along that axis
+	byte signbits;
+	byte pad[2];
+} mplane_t;
+
+typedef struct
+{
+	int planenum;
+	short children[2];	// negative: contents
+} dclipnode_t;
+
+typedef struct hull_s
+{
+	dclipnode_t *clipnodes;
+	mplane_t *planes;
+	int firstclipnode;
+	int lastclipnode;
+	vec3_t clip_mins;
+	vec3_t clip_maxs;
+} hull_t;
+
 struct model_s
 {
 	char name[64];
 	int needload;
 	modtype_t type;
 	int numframes;
+	vec3_t mins, maxs;
+	hull_t hulls[4];
 };
 typedef struct model_s model_t;
 
@@ -177,6 +204,7 @@ struct cl_enginefuncs_s
 	float ( *GetClientTime )( void );
 	int ( *PM_PointContents )( float *point, int *truecontents );
 	const struct model_s *( *GetSpritePointer )( HSPRITE hSprite );
+	struct model_s *( *hudGetModelByIndex )( int index );
 	int ( *pfnHookUserMsg )( const char *szMsgName, pfnUserMsgHook pfn );
 	HSPRITE ( *pfnSPR_Load )( const char *szPicName );
 	triangleapi_s *pTriAPI;

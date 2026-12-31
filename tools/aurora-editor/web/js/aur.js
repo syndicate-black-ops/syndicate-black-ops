@@ -44,8 +44,8 @@ export function nextToken(src, pos) {
 const TOP_KEYS = new Set(['particles', 'maintype', 'lightmodel', 'killcondition']);
 export const TYPE_KEYS = new Set(['name', 'gravity', 'windyaw', 'windstrength', 'sprite', 'startalpha', 'endalpha',
 	'startred', 'endred', 'startgreen', 'endgreen', 'startblue', 'endblue', 'startsize', 'sizedelta', 'endsize',
-	'startangle', 'angledelta', 'startframe', 'endframe', 'framerate', 'lifetime', 'spraytype', 'overlaytype',
-	'sprayrate', 'sprayforce', 'spraypitch', 'sprayyaw', 'drag', 'bounce', 'bouncefriction', 'collision',
+	'startangle', 'angledelta', 'facepitch', 'faceyaw', 'startframe', 'endframe', 'framerate', 'lifetime',
+	'spraytype', 'overlaytype', 'sprayrate', 'sprayforce', 'spraypitch', 'sprayyaw', 'drag', 'bounce', 'bouncefriction', 'collision',
 	'rendermode', 'drawcondition']);
 
 // The script's structure as the game walks it. options.xashKeys: the core reads lightmodel / killcondition.

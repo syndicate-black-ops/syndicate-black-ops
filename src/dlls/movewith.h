@@ -78,7 +78,7 @@ void MoveWith_SetVelocity( CBaseEntity *pEntity, const Vector &vecVelocity );
 Vector MoveWith_GetAvelocity( CBaseEntity *pEntity );
 void MoveWith_SetAvelocity( CBaseEntity *pEntity, const Vector &vecAvelocity );
 
-// point_worldtext / point-mode vgui_screen with a parent the clients receive: the parent (as iuser4: index and
+// point_worldtext / func_particlevolume / point-mode vgui_screen with a parent the clients receive: the parent (as iuser4: index and
 // attachment) and the local pose the clients place it with on the parent's drawn pose. FALSE: drawn where it is.
 BOOL MoveWith_ClientLink( CBaseEntity *pEntity, int *piParent, Vector *pLocalOrigin, Vector *pLocalAngles );
 BOOL MoveWith_ClientFollows( CBaseEntity *pEntity );	// FALSE: its place comes from the server only

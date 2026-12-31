@@ -5,14 +5,15 @@
 #   build.sh native <stage-dir> <out-dir>    aurora-native (the parity test's reference; g++)
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
-SOURCES="particlesys.cpp particlemgr.cpp parsemsg.cpp"
+SOURCES="particlesys.cpp particlevolume.cpp particlemgr.cpp parsemsg.cpp"
 case "$1" in
 stage)
 	mkdir -p "$3"
 	cp "$2"/src/cl_dll/aurora/particlesys.h "$2"/src/cl_dll/aurora/particlesys.cpp \
+	   "$2"/src/cl_dll/aurora/particlevolume.h "$2"/src/cl_dll/aurora/particlevolume.cpp \
 	   "$2"/src/cl_dll/aurora/particlemgr.h "$2"/src/cl_dll/aurora/particlemgr.cpp \
 	   "$2"/src/cl_dll/parsemsg.h "$2"/src/cl_dll/parsemsg.cpp \
-	   "$2"/src/game_shared/aurora_shared.h "$3"/
+	   "$2"/src/game_shared/aurora_shared.h "$2"/src/game_shared/movewith_shared.h "$3"/
 	;;
 wasm)
 	mkdir -p "$3"

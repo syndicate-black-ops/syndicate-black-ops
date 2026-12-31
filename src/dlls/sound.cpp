@@ -311,9 +311,16 @@ static BOOL GlobalMp3_IsSafePath( const char *path )
 	return MapMusic_IsSafePath( path ) ? TRUE : FALSE;
 }
 
+extern int CountPlayers( void );	// multiplay_gamerules.cpp
+
 static void GlobalMp3_Send( edict_t *target )
 {
 	if ( !gmsgMapMusic )
+		return;
+
+	// Music that starts with the map, before a client is in the game: a client gets the current state at its HUD init
+	// (s_MusicSender), and stock HLDS prints "Unknown User Msg" for a broadcast before the first client has joined
+	if ( !target && CountPlayers() == 0 )
 		return;
 
 	MESSAGE_BEGIN( target ? MSG_ONE : MSG_ALL, gmsgMapMusic, NULL, target );

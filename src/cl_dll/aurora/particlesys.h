@@ -7,6 +7,7 @@
 
 class ParticleType;
 class ParticleSystem;
+class AuroraVolume;
 
 // "collision" key (Spirit had it commented out, so the "bounce" that followed it was read as a key name)
 #define COLLISION_NONE		0
@@ -18,7 +19,7 @@ class ParticleSystem;
 #define AURORA_MAX_PER_SYSTEM		2048	// "particles" is clamped to 1 .. this
 #define AURORA_MAX_ACTIVE			8192	// particles alive in all systems together; new ones wait for a free slot
 #define AURORA_MAX_ALLOCATED		65536	// particles allocated by all systems together (about 11 MB)
-#define AURORA_MAX_SPRAY_PER_FRAME	16		// children one particle sprays in one frame (rates above the frame rate)
+#define AURORA_MAX_SPRAY_PER_FRAME	16		// children one particle sprays in one frame (rates above the frame rate); not a volume's
 #define AURORA_MAX_TYPES			64		// particle types in one script
 #define AURORA_MAX_OVERLAYS			4		// overlay layers on one particle
 #define AURORA_MAX_ATTACHMENTS		4		// a studio model's attachments the client has (cl_entity_t attachment[4])
@@ -57,6 +58,12 @@ struct particle
 
 	float m_fAngle;
 	float m_fAngleStep;
+
+	bool m_bFixedFace;			// "facepitch" / "faceyaw": it does not turn to the viewer
+	float m_fFacePitch;
+	float m_fFaceYaw;
+	Vector m_vecFaceRight;		// the picture's right and up in the world, seen from its front
+	Vector m_vecFaceUp;
 
 	float m_fSize;
 	float m_fSizeStep;
@@ -149,6 +156,9 @@ public:
 	RandomRange m_StartAngle;
 	RandomRange m_AngleDelta;
 
+	RandomRange m_FacePitch;	// either one defined: the picture's front points there
+	RandomRange m_FaceYaw;
+
 	RandomRange m_SprayRate;
 	RandomRange m_SprayForce;
 	RandomRange m_SprayPitch;
@@ -186,6 +196,16 @@ struct AuroraPlacement
 	int iAttachment;		// the target's attachment 0 .. 3, -1 = its origin
 };
 
+// Where a volume's brush model is this frame
+struct AuroraPose
+{
+	Vector origin;
+	float rot[3][3];		// movewith_shared.h
+
+	Vector Turn( const Vector &v ) const;	// a direction of the brush in the world
+	Vector Place( const Vector &v ) const { return origin + Turn( v ); }
+};
+
 class ParticleSystem
 {
 public:
@@ -193,6 +213,11 @@ public:
 	~ParticleSystem( void );
 
 	void AllocateParticles( int iParticles );
+	void GrowParticles( int iParticles );	// more of them; the ones alive stay
+
+	// func_particlevolume: the main type sprays at random spots inside a brush model, flDensity times as many
+	void SetVolume( int iModel, float flDensity );
+	int VolumeModel() const { return m_iVolumeModel; }	// 0: one point
 	void CalculateDistance( const Vector &vecView );
 
 	ParticleType *GetType( const char *szName );
@@ -221,19 +246,16 @@ public:
 	bool UpdateParticle( particle *part, float frametime );
 	void StepParticle( particle *part, float frametime );
 	void DrawParticle( particle *part, const Vector &right, const Vector &up );
+	void TurnFace( particle *part ) const;	// "facepitch" / "faceyaw" with the emitter's turn: the picture's right and up
 
-	// the emitter: position and turn this frame; false while it can't be placed (its target isn't in this frame)
+	// the emitter: position and turn this frame; false while it can't be placed (its target isn't in this frame). A
+	// volume's is the middle of its brush
 	bool GetEmitter( Vector &origin, Vector &angles );
-	bool EmitterInPVS( void );		// is that point in the PVS of the view being drawn?
-	bool IsInPVS( void ) const;		// placed, and the emitter or the particles are
+	bool EmitterInPVS( void );		// is that point, or the volume's box, in the PVS of the view being drawn?
+	bool IsInPVS( void ) const;		// placed, and the emitter (the volume's box) or the particles are
 
 	// the entity's placement; with a followed target and Attachment point None, the script's "attachment"
-	void SetPlacement( const AuroraPlacement &placement )
-	{
-		m_Placement = placement;
-		if ( m_Placement.iTarget && m_Placement.iAttachment < 0 )
-			m_Placement.iAttachment = m_iScriptAttachment;
-	}
+	void SetPlacement( const AuroraPlacement &placement );
 	void SetOn( bool bOn ) { m_bOn = bOn; }
 	bool IsOn() const { return m_bOn; }
 
@@ -252,7 +274,7 @@ public:
 
 	particle *m_pActiveParticle;
 	float m_fViewerDist;
-	int m_iId;					// the env_particle's entity index; 0 for a one-shot copy (Spawn Use)
+	int m_iId;					// the entity's index; 0 for a one-shot copy (Spawn Use)
 	bool m_bOneShot;
 	float m_flStopTime;			// one-shot: the client time the emitter stops
 	char m_szFile[64];
@@ -266,6 +288,10 @@ public:
 	float m_flCameraTime;		// the client time it last ran in a camera's view (Aurora_DrawCameraView)
 
 private:
+	bool GetVolumePose( AuroraPose &pose, Vector &angles );
+	void VolumeBox( const AuroraPose &pose, Vector &mins, Vector &maxs ) const;	// around the brush, in the world
+	bool VolumeSpot( float frametime, Vector &origin, Vector &velocity ) const;
+
 	// the block of allocated particles
 	particle *m_pAllParticles;
 	int m_iAllocated;
@@ -280,6 +306,15 @@ private:
 
 	AuroraPlacement m_Placement;
 	bool m_bOn;
+
+	AuroraVolume *m_pVolume;	// NULL: it sprays from one point
+	bool m_bVolumeUsable;		// the brush has an inside
+	int m_iVolumeModel;
+	float m_flDensity;			// the main type's spray rate is multiplied by it
+	int m_iScriptParticles;		// "particles"
+	AuroraPose m_Pose;			// this frame's
+	AuroraPose m_LastPose;		// the last frame's: a spot's speed comes from the two
+	bool m_bLastPose;
 
 	int m_iLightModel;			// "lightmodel": 0 unlit, 1 (and 2) tinted by the world light
 	int m_iKillCondition;		// "killcondition": CONTENT_EMPTY / WATER / SOLID, 0 = none

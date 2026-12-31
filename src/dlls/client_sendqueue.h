@@ -1,7 +1,7 @@
 //=========================================================
 // SBO 2.0: per-client queued senders -- map state a client gets after its HUD was (re)initialised, a few messages at
 // a time, so a map with hundreds of entries never fills a client's reliable channel (from Aurora's env_particle
-// sender). Users: env_particle (Aurora systems), env_static (props), point_worldtext (texts), ambient_music /
+// sender). Users: env_particle and func_particlevolume (Aurora systems), env_static (props), point_worldtext (texts), ambient_music /
 // ambient_generic (sound.cpp: the map's music and play mode sounds for a client that joined), vgui_screen (world
 // screens and their kept control state), env_dlight (the dynamic lights that are on), head_scale.cpp (players' head scales),
 // killfeed_icons.cpp (the killfeed icons plugins set), inventory.cpp (the player's items and the shared pool),

@@ -16,7 +16,7 @@
 {
   "name" "mist"
   "sprite" "sprites/steam1.spr"
-  "rendermode" "additive"
+  "rendermode" "solid"
   "gravity" "6"
   "drag" "0.8"
   "windyaw" "80..100"
@@ -30,7 +30,7 @@
   "endred" "0.8"
   "endgreen" "0.9"
   "endblue" "1"
-  "startalpha" "0.18"
+  "startalpha" "0.35"
   "endalpha" "0"
   "startframe" "0..15"
   "framerate" "3"
