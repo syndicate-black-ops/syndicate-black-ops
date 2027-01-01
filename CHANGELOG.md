@@ -4,6 +4,21 @@ All notable changes to Syndicate Black Ops for players, mappers and server opera
 newest release is first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.4.4]
+
+Hot patch for visual bugs
+
+### Fixed
+
+- Fixed water splashes sometimes not showing when bullets hit water
+
+### For mappers
+
+- Fixed grass (`grassDensity`) disappearing while still in view
+- Fixed grass getting thinner as players walk away from where they joined
+- Fixed grass missing after a teleport
+- Grass now grows in the same places for every player. It was placed at random before, so it looked different each time you came back
+
 ## [2.4.3]
 
 ### Fixed

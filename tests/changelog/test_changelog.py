@@ -31,6 +31,7 @@ check("CHANGELOG.md has no tabs or CR", "\t" not in real and "\r" not in real)
 
 GOOD = "# Changelog\n\nIntro.\n\n## [2.1.0]\n\n### New\n\n- a\n\n### Fixed\n\n- b\n\n## [2.0.0] - 2026-11-06\n\n### Changed\n\n- c\n"
 check("good sample", ur.check_changelog_text(GOOD, "2.1.0") == [])
+check("introduction above the first group", ur.check_changelog_text(GOOD.replace("## [2.1.0]\n\n", "## [2.1.0]\n\nIntro.\n\n"), "2.1.0") == [])
 check("wrong packaged version", any("build packages" in e for e in ur.check_changelog_text(GOOD, "2.2.0")))
 bad = {
     "bad heading (no brackets)": GOOD.replace("## [2.1.0]", "## 2.1.0"),

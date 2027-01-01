@@ -18,7 +18,7 @@
 //The triangle API uses OpenGL constants for certain functions.
 
 #ifndef GL_PROJECTION_MATRIX
-#define GL_PROJECTION_MATRIX 0x0BA1
+#define GL_PROJECTION_MATRIX 0x0BA7	// SBO: was 0x0BA1 (GL_NORMALIZE), which left the matrix unset
 #endif
 #ifndef GL_MODELVIEW_MATRIX
 #define GL_MODELVIEW_MATRIX 0x0BA6
@@ -53,34 +53,25 @@ void CFrustum::NormalizeFrustumPlane(float frustum[6][4], int side)
 
 void CFrustum::CalculateFrustum()
 {
-	float proj[16];
+	float proj[16]{};
 	gEngfuncs.pTriAPI->GetMatrix(GL_PROJECTION_MATRIX, proj);
 
-	float modl[16];
+	float modl[16]{};
 	gEngfuncs.pTriAPI->GetMatrix(GL_MODELVIEW_MATRIX, modl);
 
 	float frustum[16]{};
 
-	//TODO: clean this up. It's a 4x4 matrix multiplication.
-	frustum[0] = proj[0] * modl[0] + proj[1] * modl[4] + proj[2] * modl[8] + proj[3] * modl[12];
-	frustum[1] = proj[1] * modl[0] + proj[1] * modl[5] + proj[2] * modl[9] + proj[3] * modl[13];
-	frustum[2] = proj[2] * modl[0] + proj[1] * modl[6] + proj[2] * modl[10] + proj[3] * modl[14];
-	frustum[3] = modl[3] * proj[0] + modl[1] * proj[7] + modl[2] * proj[11] + modl[3] * proj[15];
-
-	frustum[4] = proj[0] * modl[4] + proj[4] * modl[5] + proj[6] * modl[8] + proj[7] * modl[12];
-	frustum[5] = proj[1] * modl[4] + proj[5] * modl[5] + proj[6] * modl[9] + proj[7] * modl[13];
-	frustum[6] = proj[2] * modl[4] + proj[5] * modl[6] + proj[6] * modl[10] + proj[7] * modl[14];
-	frustum[7] = modl[3] * proj[4] + modl[5] * proj[7] + modl[6] * proj[11] + modl[7] * proj[15];
-
-	frustum[8] = proj[0] * modl[8] + proj[4] * modl[9] + proj[8] * modl[10] + proj[12] * modl[11];
-	frustum[9] = proj[1] * modl[8] + proj[5] * modl[9] + proj[9] * modl[10] + proj[11] * modl[13];
-	frustum[10] = proj[2] * modl[8] + proj[6] * modl[9] + proj[10] * modl[10] + proj[11] * modl[14];
-	frustum[11] = modl[3] * proj[8] + modl[7] * proj[9] + modl[10] * proj[11] + modl[11] * proj[15];
-
-	frustum[12] = proj[0] * modl[12] + proj[4] * modl[13] + proj[8] * modl[14] + proj[12] * modl[15];
-	frustum[13] = proj[1] * modl[12] + proj[5] * modl[13] + proj[9] * modl[14] + proj[13] * modl[15];
-	frustum[14] = proj[2] * modl[12] + proj[6] * modl[13] + proj[10] * modl[14] + proj[14] * modl[15];
-	frustum[15] = modl[3] * proj[12] + proj[7] * modl[13] + proj[11] * modl[14] + proj[15] * modl[15];
+	// SBO: clip = projection * modelview, both column-major (the ported product used wrong elements).
+	for (int column = 0; column < 4; ++column)
+	{
+		for (int row = 0; row < 4; ++row)
+		{
+			for (int k = 0; k < 4; ++k)
+			{
+				frustum[column * 4 + row] += proj[k * 4 + row] * modl[column * 4 + k];
+			}
+		}
+	}
 
 	g_flFrustum[RIGHT][0] = frustum[3] - frustum[0];
 	g_flFrustum[RIGHT][1] = frustum[7] - frustum[4];

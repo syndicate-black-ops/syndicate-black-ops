@@ -18,11 +18,13 @@
 // SBO: cl_util.h's fabs() macro breaks the C++ library headers
 #pragma push_macro("fabs")
 #undef fabs
+#include <memory>
 #include <vector>
 #pragma pop_macro("fabs")
 
 class CPartRainDrop;
 class CPartWind;
+struct GrassCell;
 
 struct ParticleParams
 {
@@ -173,7 +175,7 @@ private:
 
 	void ResetGrass();
 	void UpdateGrass(const Vector& vecOrigin);
-	void PlaceGrass(const Vector& vecOrigin, float innerRadius, float outerRadius, int quantity);
+	bool PlantGrassCell(const std::shared_ptr<GrassCell>& cell, int band, int& traces);
 	bool MapHasGrassTextures() const;
 
 	int m_iSavedWeatherType = 0;
@@ -211,10 +213,10 @@ private:
 	float m_flGrassFadeDist = 0.0f;
 	float m_flGrassMinHeight = 0.0f;
 	float m_flGrassMaxHeight = 0.0f;
-	float m_flGrassDensity = 0.0f;		// pieces per pass (CS:CZ DS: the ring passes after the first)
+	float m_flGrassDensity = 0.0f;
 	bool m_bGrassActive = false;
-	bool m_bGrassPlaceInitial = false;
-	float m_flGrassNextUpdate = 0.0f;
+	bool m_bGrassUpdate = false;		// look for cells to plant, also if the view stands still
+	int m_iGrassBand = 0;				// the view at the last look
 	Vector m_vecGrassOrigin;
 	model_t* m_pGrassSprite1 = nullptr;
 	model_t* m_pGrassSprite2 = nullptr;

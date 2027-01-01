@@ -135,7 +135,11 @@ bool CBaseParticle::CheckVisibility()
 
 	if ((m_iRenderFlags & CULL_FRUSTUM_SPHERE) != 0)
 	{
-		if (!g_cFrustum.SphereInsideFrustum(m_vOrigin.x, m_vOrigin.y, m_vOrigin.z, radius))
+		// SBO: as far as the picture's corners (Draw), so it is not skipped at the edge of the view while it still shows
+		const float side = 0.5f * m_flSize * m_flStretchX;
+		const float upward = m_flSize * std::max(0.5f, (float)fabs(m_flStretchY - 0.5f));
+
+		if (!g_cFrustum.SphereInsideFrustum(m_vOrigin.x, m_vOrigin.y, m_vOrigin.z, sqrtf(side * side + upward * upward)))
 		{
 			return false;
 		}

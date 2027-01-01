@@ -401,7 +401,7 @@ def check_changelog_text(text, version=None):
                     errs.append("[%s]: an entry before the first group" % v)
                 entries += 1
                 any_entry = True
-            elif line.strip() and not line.startswith("  "):
+            elif line.strip() and not line.startswith("  ") and group is not None:  # before it: an introduction
                 errs.append("[%s]: not an entry or a group heading: %r" % (v, line))
         if not any_entry:
             errs.append("[%s]: no entries" % v)

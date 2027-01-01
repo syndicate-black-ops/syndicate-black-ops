@@ -30,6 +30,9 @@
 #include <cstdint>
 #include <cstring>
 #include <algorithm>
+#include <memory>
+#include <unordered_map>
+#include <vector>
 
 #include "hud.h"
 #include "cl_util.h"
@@ -913,30 +916,89 @@ void CEnvironment::Update()
 // behavior from static analysis of Valve's binaries, no code).
 // The server sends the worldspawn keys (GrassInfo); grass grows only on textures of material A (grass) of the
 // map's material data, so only on maps that opt in to SBO's tags or tag their own.
+// Every spot of the map has its own fixed grass (SBO; CS:CZ DS plants at random around the player and again at random
+// where he walks): the ground is divided in square cells, a cell's numbers come from its place alone, and the cells
+// near the view are planted. So a place looks the same on every visit, after a teleport, and for every player.
 // ---------------------------------------------------------------------------------------------------------------
 
 #define GRASS_MAX_PIECES	3000		// of CMiniMem::MaxParticles (16384), so weather and impacts keep room
-#define GRASS_MAX_PER_PASS	1500
+#define GRASS_MAX_PER_PASS	1500		// traces
+#define GRASS_CELL			128.0f
+#define GRASS_BAND			32.0f		// the ground is searched from fixed heights, this far apart
+#define GRASS_STEP			50.0f		// the view moved this far: look for cells to plant and to drop
+#define GRASS_BEYOND		50.0f		// planted this far past the fade distance (not visible there yet)
+#define GRASS_KEEP			64.0f		// and dropped this much further out
 
+struct GrassCell
+{
+	int x, y;
+	bool dropped = false;			// its pieces go with their next Think
+	std::vector<int> bands;			// the heights it was planted from
+	std::vector<Vector> pieces;		// where they stand
+};
+
+static std::unordered_map<uint64_t, std::shared_ptr<GrassCell>> s_GrassCells;
 static int s_iGrassPieces = 0;
+static bool s_bGrassLost = false;	// the particle manager was emptied under a planted cell
+
+static uint64_t GrassCellKey( int x, int y )
+{
+	return ( (uint64_t)(uint32_t)x << 32 ) | (uint32_t)y;
+}
+
+// the distance on the ground from the view to the nearest point of the cell
+static float GrassCellDistance( int x, int y, const Vector& vecOrigin )
+{
+	const float flX = x * GRASS_CELL, flY = y * GRASS_CELL;
+	const float dx = (std::max)( 0.0f, (std::max)( flX - vecOrigin.x, vecOrigin.x - ( flX + GRASS_CELL ) ) );
+	const float dy = (std::max)( 0.0f, (std::max)( flY - vecOrigin.y, vecOrigin.y - ( flY + GRASS_CELL ) ) );
+
+	return sqrtf( dx * dx + dy * dy );
+}
+
+// a cell's own numbers: the same ones every time
+class CGrassRandom
+{
+public:
+	CGrassRandom( int x, int y ) : m_State( GrassCellKey( x, y ) ) {}
+
+	uint32_t Next()		// splitmix64
+	{
+		uint64_t z = ( m_State += 0x9E3779B97F4A7C15ull );
+		z = ( z ^ ( z >> 30 ) ) * 0xBF58476D1CE4E5B9ull;
+		z = ( z ^ ( z >> 27 ) ) * 0x94D049BB133111EBull;
+		return (uint32_t)( ( z ^ ( z >> 31 ) ) >> 32 );
+	}
+	float Float( float low, float high ) { return low + ( high - low ) * (float)( Next() / 4294967296.0 ); }
+
+private:
+	uint64_t m_State;
+};
 
 class CPartGrass : public CBaseParticle
 {
 public:
 	CPartGrass() { s_iGrassPieces++; }
-	~CPartGrass() override { s_iGrassPieces--; }
+	~CPartGrass() override
+	{
+		s_iGrassPieces--;
+		if ( m_Cell && !m_Cell->dropped )
+		{
+			m_Cell->dropped = true;
+			s_bGrassLost = true;
+		}
+	}
 
 	void Think( float flTime ) override
 	{
-		// fades out towards the fade distance; removed well past it (the player walked away)
-		const float flDist = ( m_vOrigin - Vector( v_origin ) ).Length2D();
-
-		if ( flDist > m_flFadeDist + 200.0f )
+		if ( m_Cell && m_Cell->dropped )
 		{
 			m_flDieTime = flTime;
 			return;
 		}
 
+		// fades out towards the fade distance
+		const float flDist = ( m_vOrigin - Vector( v_origin ) ).Length2D();
 		float flAlpha = ( m_flFadeDist - flDist ) / ( m_flFadeDist * 0.25f );
 		flAlpha = flAlpha < 0.0f ? 0.0f : ( flAlpha > 1.0f ? 1.0f : flAlpha );
 		m_flBrightness = 255.0f * flAlpha;
@@ -944,7 +1006,13 @@ public:
 		CBaseParticle::Think( flTime );
 	}
 
+	bool CheckVisibility() override
+	{
+		return m_flBrightness > 0.0f && CBaseParticle::CheckVisibility();
+	}
+
 	float m_flFadeDist = 1000.0f;
+	std::shared_ptr<GrassCell> m_Cell;
 };
 
 int CEnvironment::MsgFunc_GrassInfo( const char *pszName, int iSize, void *pbuf )
@@ -994,16 +1062,18 @@ int CEnvironment::MsgFunc_GrassInfo( const char *pszName, int iSize, void *pbuf 
 		return 1;
 
 	m_bGrassActive = true;
-	m_bGrassPlaceInitial = true;
+	m_bGrassUpdate = true;
 	return 1;
 }
 
 void CEnvironment::ResetGrass()
 {
 	m_bGrassActive = false;
-	m_bGrassPlaceInitial = false;
-	m_flGrassNextUpdate = 0.0f;
+	m_bGrassUpdate = false;
 	m_pGrassSprite1 = m_pGrassSprite2 = nullptr;
+	for ( auto& entry : s_GrassCells )
+		entry.second->dropped = true;
+	s_GrassCells.clear();
 }
 
 // any texture of the world model with material A
@@ -1032,25 +1102,46 @@ bool CEnvironment::MapHasGrassTextures() const
 	return false;
 }
 
-void CEnvironment::PlaceGrass( const Vector& vecOrigin, float innerRadius, float outerRadius, int quantity )
+static bool GrassHasPiece( const GrassCell& cell, const Vector& vecPos )
 {
-	if ( quantity > GRASS_MAX_PER_PASS )
-		quantity = GRASS_MAX_PER_PASS;
-
-	for ( int i = 0; i < quantity && s_iGrassPieces < GRASS_MAX_PIECES; i++ )
+	for ( const Vector& piece : cell.pieces )
 	{
-		// a random point of the square, outside the inner square
-		Vector vecStart = vecOrigin;
-		vecStart.x += gEngfuncs.pfnRandomFloat( -outerRadius, outerRadius );
-		vecStart.y += gEngfuncs.pfnRandomFloat( -outerRadius, outerRadius );
-		if ( innerRadius > 0.0f && fabs( vecStart.x - vecOrigin.x ) < innerRadius && fabs( vecStart.y - vecOrigin.y ) < innerRadius )
-			continue;
-		vecStart.z += 36.0f;
+		if ( piece.x == vecPos.x && piece.y == vecPos.y && fabs( piece.z - vecPos.z ) < 2.0f )
+			return true;
+	}
+	return false;
+}
+
+// one cell, searched from one height. False: no room for (all of) its pieces, to be tried again
+bool CEnvironment::PlantGrassCell( const std::shared_ptr<GrassCell>& cell, int band, int& traces )
+{
+	// density: pieces in a circle of the fade distance + 50 (CS:CZ DS's first pass: x 1.273 in the square around it)
+	const float flRadius = m_flGrassFadeDist + GRASS_BEYOND;
+	const float flExpected = m_flGrassDensity * 1.273f * ( GRASS_CELL * GRASS_CELL ) / ( 4.0f * flRadius * flRadius );
+	CGrassRandom random( cell->x, cell->y );
+	const int iCount = (int)( flExpected + random.Float( 0.0f, 1.0f ) );
+
+	if ( s_iGrassPieces + iCount > GRASS_MAX_PIECES )
+		return false;
+
+	for ( int i = 0; i < iCount; i++ )
+	{
+		// every number of a piece is drawn, whatever its trace hits: the pieces after it do not depend on it
+		Vector vecStart;
+		vecStart.x = ( cell->x + random.Float( 0.0f, 1.0f ) ) * GRASS_CELL;
+		vecStart.y = ( cell->y + random.Float( 0.0f, 1.0f ) ) * GRASS_CELL;
+		vecStart.z = band * GRASS_BAND + 36.0f;
+		const float flHeight = random.Float( m_flGrassMinHeight, m_flGrassMaxHeight );
+		const float flYaw = random.Float( 0.0f, 359.0f );
+		model_t *pSprite = ( random.Next() & 1 ) ? m_pGrassSprite1 : m_pGrassSprite2;
+		if ( !pSprite )
+			pSprite = m_pGrassSprite1 ? m_pGrassSprite1 : m_pGrassSprite2;
 
 		Vector vecEnd = vecStart;
-		vecEnd.z -= 800.0f;
+		vecEnd.z -= 800.0f + GRASS_BAND;
 
 		pmtrace_t trace;
+		traces++;
 		gEngfuncs.pEventAPI->EV_SetTraceHull( 2 );
 		gEngfuncs.pEventAPI->EV_PlayerTrace( vecStart, vecEnd, PM_WORLD_ONLY, -1, &trace );
 		if ( trace.startsolid || trace.allsolid || trace.fraction >= 1.0f )
@@ -1065,25 +1156,26 @@ void CEnvironment::PlaceGrass( const Vector& vecOrigin, float innerRadius, float
 		if ( !pszTexture || MAT_FindTextureType( name ) != CHAR_TEX_GRASS )
 			continue;
 
-		model_t *pSprite = gEngfuncs.pfnRandomLong( 0, 1 ) ? m_pGrassSprite1 : m_pGrassSprite2;
-		if ( !pSprite )
-			pSprite = m_pGrassSprite1 ? m_pGrassSprite1 : m_pGrassSprite2;
+		Vector vecPos = vecStart;
+		vecPos.z = trace.endpos[ 2 ] + 10.0f;
+		if ( GrassHasPiece( *cell, vecPos ) )		// found from another height already
+			continue;
 
 		CPartGrass *pGrass = new CPartGrass();
 		if ( !pGrass )		// the particle cap
-			return;
+			return false;
 
-		const float flHeight = gEngfuncs.pfnRandomFloat( m_flGrassMinHeight, m_flGrassMaxHeight );
-		Vector vecPos = trace.endpos;
-		vecPos.z += 10.0f;
-
-		pGrass->InitializeSprite( vecPos, Vector( 0.0f, gEngfuncs.pfnRandomFloat( 0.0f, 359.0f ), 0.0f ), pSprite, flHeight, 255.0f );
+		pGrass->InitializeSprite( vecPos, Vector( 0.0f, flYaw, 0.0f ), pSprite, flHeight, 255.0f );
+		pGrass->m_flBrightness = 0.0f;		// until its first Think
 		pGrass->m_flFadeDist = m_flGrassFadeDist;
+		pGrass->m_Cell = cell;
 		pGrass->m_iRendermode = kRenderTransAlpha;
 		pGrass->SetLightFlag( LIGHT_COLOR );
 		pGrass->SetCullFlag( CULL_PVS | CULL_FRUSTUM_SPHERE );
 		pGrass->m_flDieTime = gEngfuncs.GetClientTime() + 99999.0f;
+		cell->pieces.push_back( vecPos );
 	}
+	return true;
 }
 
 void CEnvironment::UpdateGrass( const Vector& vecOrigin )
@@ -1091,26 +1183,80 @@ void CEnvironment::UpdateGrass( const Vector& vecOrigin )
 	if ( !m_bGrassActive || !IEngineStudio.IsHardware || !IEngineStudio.IsHardware() )
 		return;
 
-	const float flTime = gEngfuncs.GetClientTime();
-	if ( flTime < m_flGrassNextUpdate )
-		return;
-	m_flGrassNextUpdate = flTime + 0.3f;
+	// The search starts 4 to 36 units above the view, and once more a band higher: all ground in sight is below one of
+	// them, and the heights are the same ones on every visit.
+	const int iBand = (int)floorf( vecOrigin.z / GRASS_BAND );
 
-	if ( m_bGrassPlaceInitial )
-	{
-		// the first pass: the square of half-size fade distance + 50, then the density of a ring pass
-		m_bGrassPlaceInitial = false;
-		m_vecGrassOrigin = vecOrigin;
-		PlaceGrass( vecOrigin, 0.0f, m_flGrassFadeDist + 50.0f, (int)( m_flGrassDensity * 1.273f ) );
-		m_flGrassDensity *= ( m_flGrassFadeDist * 100.0f + 2500.0f ) / ( m_flGrassFadeDist * m_flGrassFadeDist );
+	if ( !m_bGrassUpdate && !s_bGrassLost && iBand == m_iGrassBand && ( vecOrigin - m_vecGrassOrigin ).Length2D() < GRASS_STEP )
 		return;
+	m_bGrassUpdate = false;
+	s_bGrassLost = false;
+	m_iGrassBand = iBand;
+	m_vecGrassOrigin = vecOrigin;
+
+	const float flRadius = m_flGrassFadeDist + GRASS_BEYOND;
+
+	for ( auto it = s_GrassCells.begin(); it != s_GrassCells.end(); )
+	{
+		GrassCell& cell = *it->second;
+		if ( cell.dropped || GrassCellDistance( cell.x, cell.y, vecOrigin ) > flRadius + GRASS_KEEP )
+		{
+			cell.dropped = true;
+			it = s_GrassCells.erase( it );
+		}
+		else
+			++it;
 	}
 
-	// moved 50 units or more: the ring the player walks into
-	if ( ( vecOrigin - m_vecGrassOrigin ).Length2D() < 50.0f )
-		return;
-	m_vecGrassOrigin = vecOrigin;
-	PlaceGrass( vecOrigin, m_flGrassFadeDist, m_flGrassFadeDist + 50.0f, (int)( m_flGrassDensity + 0.5f ) );
+	struct Wanted
+	{
+		float dist;
+		int x, y, band;
+	};
+	static std::vector<Wanted> wanted;
+	wanted.clear();
+
+	const int iMaxX = (int)floorf( ( vecOrigin.x + flRadius ) / GRASS_CELL ), iMaxY = (int)floorf( ( vecOrigin.y + flRadius ) / GRASS_CELL );
+	for ( int y = (int)floorf( ( vecOrigin.y - flRadius ) / GRASS_CELL ); y <= iMaxY; y++ )
+	{
+		for ( int x = (int)floorf( ( vecOrigin.x - flRadius ) / GRASS_CELL ); x <= iMaxX; x++ )
+		{
+			const float flDist = GrassCellDistance( x, y, vecOrigin );
+			if ( flDist > flRadius )
+				continue;
+
+			const auto it = s_GrassCells.find( GrassCellKey( x, y ) );
+			for ( int band = iBand; band <= iBand + 1; band++ )
+			{
+				if ( it == s_GrassCells.end() || std::find( it->second->bands.begin(), it->second->bands.end(), band ) == it->second->bands.end() )
+					wanted.push_back( { flDist, x, y, band } );
+			}
+		}
+	}
+
+	// the nearest first
+	std::sort( wanted.begin(), wanted.end(), []( const Wanted& a, const Wanted& b ) { return a.dist < b.dist; } );
+
+	int traces = 0;
+	for ( const Wanted& want : wanted )
+	{
+		if ( traces >= GRASS_MAX_PER_PASS )
+		{
+			m_bGrassUpdate = true;		// the rest in the next frame
+			break;
+		}
+
+		auto& cell = s_GrassCells[ GrassCellKey( want.x, want.y ) ];
+		if ( !cell )
+		{
+			cell = std::make_shared<GrassCell>();
+			cell->x = want.x;
+			cell->y = want.y;
+		}
+		if ( !PlantGrassCell( cell, want.band, traces ) )
+			break;			// full: again after the next step
+		cell->bands.push_back( want.band );
+	}
 }
 
 bool CEnvironment::ShouldUpdateWind() const
